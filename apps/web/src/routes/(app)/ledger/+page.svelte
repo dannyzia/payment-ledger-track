@@ -207,9 +207,11 @@
       : 'All shop transactions with search, filters, and daily subtotals.'}
   />
 
+  <!-- The search field takes the full width below sm: a 360px phone otherwise
+       clips its placeholder behind the Filters button. -->
   <div class="mb-6 flex items-center justify-end gap-4">
-    <div class="flex items-center gap-3 max-w-md w-full">
-      <div class="flex-1">
+    <div class="flex flex-col sm:flex-row sm:items-center gap-3 max-w-md w-full">
+      <div class="flex-1 min-w-0">
         <input
           type="search"
           placeholder="Search ID, customer, ref, #LOCAL..."
@@ -222,7 +224,7 @@
         onclick={() => {
           filterDrawerOpen = true;
         }}
-        class="relative min-w-[44px]"
+        class="relative min-w-[44px] w-full sm:w-auto"
       >
         Filters
         {#if activeFilterCount > 0}
@@ -248,10 +250,10 @@
       {#each dayGroups as day (day.date)}
         <section aria-labelledby={`day-${day.date}`} class="day-group flex flex-col gap-3">
           <div
-            class="flex items-center justify-between px-2 tab-caps text-[11px] text-[var(--muted)]"
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 tab-caps text-[11px] text-[var(--muted)]"
           >
-            <h2 id={`day-${day.date}`}>{day.date}</h2>
-            <div class="flex items-center gap-3 carbon-nums">
+            <h2 id={`day-${day.date}`} class="shrink-0">{day.date}</h2>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 carbon-nums">
               <span>Units: {day.totalSubQty}</span>
               <span class="text-[var(--carbon)]"
                 >Gross: {formatPoishaToBdt(day.totalGrossPoisha)}</span
