@@ -1,5 +1,5 @@
-# Gate 5 H8 — physical Android: the floating menu docks without covering the primary action,
-# and a drag re-clamps it inside the viewport instead of letting it leave the screen.
+# Gate 5 H8 — physical Android: the floating menu lives in the reserved bottom dock, drags
+# along that band without leaving it, and its primary action stays tappable throughout.
 appId: com.cosmo.ledgertrack
 name: '04 Floating menu and geometry'
 ---
@@ -17,19 +17,19 @@ name: '04 Floating menu and geometry'
 - assertVisible: 'Stamp & File'
 - takeScreenshot: 16-entry-before-drag
 
-# Drag the handle from the lower-right region up to the upper-left corner.
+# The shell reserves the pill's band as layout space, so the pill slides along the bottom of
+# the screen instead of being lifted over the form: drag it right-to-left, then back.
 - swipe:
-    start: '88%,82%'
-    end: '12%,18%'
+    start: '88%,87%'
+    end: '12%,87%'
     duration: 900
 - assertVisible: 'Toggle navigation menu'
 - assertVisible: 'Stamp & File'
-- takeScreenshot: 17-entry-after-drag-topleft
+- takeScreenshot: 17-entry-after-drag-bottom-left
 
-# Drag it back down to the lower-left corner; the primary action must survive both moves.
 - swipe:
-    start: '12%,18%'
-    end: '12%,85%'
+    start: '12%,87%'
+    end: '88%,87%'
     duration: 900
 - assertVisible: 'Toggle navigation menu'
 - assertVisible: 'Stamp & File'

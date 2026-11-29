@@ -2,6 +2,12 @@ export interface DragOptions {
   storageKey?: string;
   positionMode?: 'free' | 'bottom' | 'left' | 'right';
   onSnap?: (position: { x: number; y: number; isLowerHalf: boolean; source?: string }) => void;
+  /**
+   * Height of a band the shell reserves at the bottom of the viewport (the mobile action
+   * dock). The pill is confined to that band, so it can only move along empty chrome and
+   * never sits on top of page content. Omit for a freely floating pill.
+   */
+  reservedBottom?: number;
 }
 
 export interface Rect {
@@ -13,6 +19,13 @@ export interface Rect {
 
 const INTERACTIVE_SELECTOR =
   'a, button, input, select, textarea, [role="button"], [contenteditable="true"]';
+
+/** Minimum gap between a freely floating pill and the viewport edge. */
+const EDGE_PAD = 12;
+/** Gap between the pill and the bottom of the reserved dock band. */
+const DOCK_PAD = 10;
+/** Breathing room between the pill's top edge and the top of the reserved band. */
+const DOCK_SLACK = 6;
 
 /** True when a pointer press landed on a control that owns its own activation. */
 export function isInteractiveTarget(target: EventTarget | null): boolean {
@@ -49,6 +62,34 @@ export function getPinnedPosition(
     return { x: 24, y };
   }
   return { x: Math.max(12, viewport.width - menuDim.width - 24), y };
+}
+
+/**
+ * Vertical range the pill may occupy. With a reserved band (`reservedBottom`) the pill stays
+ * inside it — the shell ends `main` above the band, so the pill has no content underneath it
+ * no matter where the page is scrolled. Without a band the pill only has to stay on screen.
+ */
+export function getVerticalBounds(
+  menuHeight: number,
+  viewportHeight: number,
+  reservedBottom = 0,
+): { min: number; max: number } {
+  if (reservedBottom > 0) {
+    const min = Math.max(EDGE_PAD, viewportHeight - reservedBottom + DOCK_SLACK);
+    return { min, max: Math.max(min, viewportHeight - menuHeight - DOCK_PAD) };
+  }
+  return { min: EDGE_PAD, max: viewportHeight - menuHeight - EDGE_PAD };
+}
+
+/** Pulls a vertical position into {@link getVerticalBounds}. */
+export function clampToVerticalBounds(
+  y: number,
+  menuHeight: number,
+  viewportHeight: number,
+  reservedBottom = 0,
+): number {
+  const { min, max } = getVerticalBounds(menuHeight, viewportHeight, reservedBottom);
+  return Math.min(max, Math.max(min, y));
 }
 
 export function calculateAvoidance(
@@ -143,11 +184,22 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
       .map((b) => ({ left: b.left, top: b.top, right: b.right, bottom: b.bottom }));
   }
 
+  // The dock band is real layout space, so the pill docks inside it at rest and drag is
+  // clamped to the same band. See lib/ui/mobile-dock.ts for the band's height.
+  function reservedBottom(): number {
+    return options.reservedBottom ?? 0;
+  }
+
+  function clampY(y: number, menuHeight: number): number {
+    return clampToVerticalBounds(y, menuHeight, window.innerHeight, reservedBottom());
+  }
+
   function getDockedCoords(): { x: number; y: number } {
     const dimWidth = node.offsetWidth || 140;
     const dimHeight = node.offsetHeight || 48;
     const defaultX = window.innerWidth - dimWidth - 24;
-    const defaultY = window.innerHeight - dimHeight - 24;
+    const bottomPad = reservedBottom() > 0 ? DOCK_PAD : 24;
+    const defaultY = window.innerHeight - dimHeight - bottomPad;
     return { x: Math.max(12, defaultX), y: Math.max(12, defaultY) };
   }
 
@@ -167,7 +219,9 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
           if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
             return {
               x: Math.max(12, Math.min(viewport.width - menuDim.width - 12, parsed.x)),
-              y: Math.max(12, Math.min(viewport.height - menuDim.height - 12, parsed.y)),
+              // A position stored by an older build (or a previously free-floating pill)
+              // may sit over content; the band wins.
+              y: clampY(parsed.y, menuDim.height),
             };
           }
         } catch {}
@@ -264,9 +318,9 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
     const previousY = currentY;
 
     if (hasUserPosition || hasStoredPosition) {
-      // Keep the user's placement, but never leave it off-screen.
+      // Keep the user's placement, but never leave it off-screen or outside the dock band.
       currentX = Math.max(12, Math.min(viewport.width - menuDim.width - 12, currentX));
-      currentY = Math.max(12, Math.min(viewport.height - menuDim.height - 12, currentY));
+      currentY = clampY(currentY, menuDim.height);
     } else {
       const docked = getDockedCoords();
       currentX = docked.x;
@@ -283,7 +337,7 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
       viewport,
     );
     currentX = Math.max(12, Math.min(viewport.width - menuDim.width - 12, safe.x));
-    currentY = Math.max(12, Math.min(viewport.height - menuDim.height - 12, safe.y));
+    currentY = clampY(safe.y, menuDim.height);
 
     if (Math.abs(previousX - currentX) < 1 && Math.abs(previousY - currentY) < 1) return;
 
@@ -421,7 +475,9 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
 
     if (!isDragging) return;
     currentX = e.clientX - startX;
-    currentY = e.clientY - startY;
+    // Clamped live, not just on release: the pill must never be lifted over content, not
+    // even for the length of a drag.
+    currentY = clampY(e.clientY - startY, node.offsetHeight || 48);
     updatePosition(currentX, currentY);
   }
 
@@ -453,7 +509,7 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
     const safePos = calculateAvoidance(snapped, menuDim, forbiddenRects, viewport);
 
     currentX = Math.max(12, Math.min(viewport.width - menuDim.width - 12, safePos.x));
-    currentY = Math.max(12, Math.min(viewport.height - menuDim.height - 12, safePos.y));
+    currentY = clampY(safePos.y, menuDim.height);
 
     node.style.transition = 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)';
     updatePosition(currentX, currentY);
@@ -470,10 +526,10 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
     let moved = false;
 
     if (e.key === 'ArrowUp') {
-      currentY = Math.max(12, currentY - step);
+      currentY = clampY(currentY - step, node.offsetHeight);
       moved = true;
     } else if (e.key === 'ArrowDown') {
-      currentY = Math.min(window.innerHeight - node.offsetHeight - 12, currentY + step);
+      currentY = clampY(currentY + step, node.offsetHeight);
       moved = true;
     } else if (e.key === 'ArrowLeft') {
       currentX = Math.max(12, currentX - step);
@@ -507,7 +563,7 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
       currentY = pinned.y;
     } else {
       currentX = Math.max(12, Math.min(viewport.width - menuDim.width - 12, currentX));
-      currentY = Math.max(12, Math.min(viewport.height - menuDim.height - 12, currentY));
+      currentY = clampY(currentY, menuDim.height);
     }
     updatePosition(currentX, currentY);
     notifySnap();

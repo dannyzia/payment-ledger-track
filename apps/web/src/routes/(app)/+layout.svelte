@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Sidebar from '$lib/ui/Sidebar.svelte';
   import FloatingMenu from '$lib/ui/FloatingMenu.svelte';
+  import { MOBILE_DOCK_HEIGHT } from '$lib/ui/mobile-dock';
   import CommandPalette from '$lib/ui/CommandPalette.svelte';
   import Button from '$lib/ui/Button.svelte';
   import { session } from '$lib/auth/session.svelte';
@@ -94,7 +95,7 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="flex h-screen overflow-hidden bg-[var(--bg)]">
+<div class="flex h-screen flex-col overflow-hidden bg-[var(--bg)] md:flex-row">
   <!-- Desktop Sidebar Navigation Rail — carrier-navy shell region -->
   <div
     class="hidden md:flex flex-col justify-between w-64 border-r border-[var(--pearl-border)] glass on-navy"
@@ -153,10 +154,14 @@
     onclose={() => (isCommandPaletteOpen = false)}
   />
 
-  <!-- Primary Content Landmark. The mobile bottom padding keeps the last card of a
-       scrolled page clear of the docked floating pill, which is fixed to the viewport
-       and so does not occupy layout space. Not needed at md+, where the pill is hidden. -->
-  <main id="main-content" class="flex-1 overflow-y-auto pb-24 md:pb-0">
+  <!-- Primary Content Landmark. On mobile this column ends above the action dock below, so
+       page content is never scrolled underneath the fixed floating pill. -->
+  <main id="main-content" class="flex-1 overflow-y-auto">
     {@render children()}
   </main>
+
+  <!-- Mobile action dock. The pill itself is fixed to the viewport; this band is reserved as
+       real layout space so the pill always sits on empty chrome instead of on a card. The
+       height is shared with the pill's drag bounds through lib/ui/mobile-dock.ts. -->
+  <div class="shrink-0 md:hidden" style:height="{MOBILE_DOCK_HEIGHT}px" aria-hidden="true"></div>
 </div>

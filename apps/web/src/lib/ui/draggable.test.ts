@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   calculateAvoidance,
+  clampToVerticalBounds,
+  getVerticalBounds,
   isOverlapping,
   snapToEdge,
   getPinnedPosition,
@@ -53,6 +55,25 @@ describe('Draggable Collision Avoidance and Snapping', () => {
     // Closer to right edge
     const snapRight = snapToEdge(300, 400, menuDim, viewport);
     expect(snapRight.x).toBe(400 - 120 - 24); // 256
+  });
+
+  it('confines the pill to the reserved dock band', () => {
+    // The mobile shell reserves an 84px band; the pill is 62px tall.
+    const bounds = getVerticalBounds(62, 800, 84);
+    expect(bounds.min).toBe(800 - 84 + 6); // 722
+    expect(bounds.max).toBe(800 - 62 - 10); // 728
+    expect(bounds.max).toBeGreaterThanOrEqual(bounds.min);
+
+    // A drag towards the middle of the page is pulled back into the band, so the pill can
+    // never be left sitting on content.
+    expect(clampToVerticalBounds(300, 62, 800, 84)).toBe(722);
+    expect(clampToVerticalBounds(900, 62, 800, 84)).toBe(728);
+    expect(clampToVerticalBounds(725, 62, 800, 84)).toBe(725);
+  });
+
+  it('keeps a free-floating pill inside the viewport when no band is reserved', () => {
+    expect(clampToVerticalBounds(5, 62, 800)).toBe(12);
+    expect(clampToVerticalBounds(795, 62, 800)).toBe(800 - 62 - 12);
   });
 
   it('computes correct coordinates for pinned position modes', () => {
