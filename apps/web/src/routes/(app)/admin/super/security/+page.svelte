@@ -101,9 +101,20 @@
     busy = true;
     errorMessage = '';
     try {
+      // Clear any abandoned unverified TOTP factors so refreshing or restarting
+      // enrolment never fails with "friendly name already exists".
+      const { data: listed } = await supabase.auth.mfa.listFactors();
+      const staleUnverified = (listed?.all ?? []).filter(
+        (factor) => factor.factor_type === 'totp' && factor.status === 'unverified',
+      );
+      for (const stale of staleUnverified) {
+        await supabase.auth.mfa.unenroll({ factorId: stale.id });
+      }
+
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
         friendlyName: 'Super Admin',
+        issuer: 'Kumon Ledger Track',
       });
       if (error) throw new Error(error.message);
       factorId = data.id;
@@ -133,7 +144,7 @@
       const { error } = await supabase.auth.mfa.verify({
         factorId,
         challengeId: challenge.id,
-        code: codeInput.trim(),
+        code: codeInput.replace(/\s+/g, ''),
       });
       if (error) throw new Error(error.message);
 

@@ -161,39 +161,41 @@ async function main(): Promise<void> {
       deleted.push(factor.id);
     }
 
-    const rest: Record<string, unknown> = { ...metadata };
-    delete rest['mfa_recovery'];
-    const { error: updateError } = await admin.auth.admin.updateUserById(options.userId, {
-      app_metadata: rest,
-    });
-    if (updateError) throw new Error(`clearing recovery codes failed: ${updateError.message}`);
-
-    // Global scope revokes refresh tokens on every device; the current access token
-    // still expires on its own, which is why the route-level aal gate matters.
-    const { error: signOutError } = await admin.auth.admin.signOut(options.userId, 'global');
-    if (signOutError) throw new Error(`session revoke failed: ${signOutError.message}`);
-
-    const { error: auditError } = await pool.query(
-      'select log_audit_event($1, $2, $3, $4, $5, $6, $7)',
-      [
-        null,
-        options.userId,
-        'mfa.factors_reset',
-        'auth.users',
-        options.userId,
-        JSON.stringify({ factors: factors.map((f) => ({ id: f.id, type: f.factor_type })) }),
-        JSON.stringify({
-          reason: options.reason,
-          source: 'scripts/ops/reset-mfa.ts',
-          recovery_codes_cleared: storedCodes,
-          sessions_revoked: 'global',
-        }),
-      ],
+    // GoTrue's updateUserById merges app_metadata keys, so `delete` on an object
+    // leaves `mfa_recovery` behind in Postgres. Strip it directly from JSONB.
+    await pool.query(
+      `update auth.users
+          set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) - 'mfa_recovery'
+        where id = $1`,
+      [options.userId],
     );
-    if (auditError) throw new Error(`audit write failed: ${auditError.message}`);
+
+    // Revoke all active sessions and refresh tokens for the user directly in Postgres
+    // (`admin.auth.admin.signOut` takes a session JWT rather than a user UUID).
+    // Current access tokens still expire on their own, which is why the route-level
+    // aal gate matters.
+    const { rowCount: sessionsRevoked } = await pool.query(
+      'delete from auth.sessions where user_id = $1',
+      [options.userId],
+    );
+
+    await pool.query('select log_audit_event($1, $2, $3, $4, $5, $6, $7)', [
+      null,
+      options.userId,
+      'mfa.factors_reset',
+      'auth.users',
+      options.userId,
+      JSON.stringify({ factors: factors.map((f) => ({ id: f.id, type: f.factor_type })) }),
+      JSON.stringify({
+        reason: options.reason,
+        source: 'scripts/ops/reset-mfa.ts',
+        recovery_codes_cleared: storedCodes,
+        sessions_revoked: sessionsRevoked ?? 0,
+      }),
+    ]);
 
     console.log(
-      `reset ${deleted.length} factor(s); cleared ${storedCodes} recovery code(s); revoked refresh sessions; audited as mfa.factors_reset`,
+      `reset ${deleted.length} factor(s); cleared ${storedCodes} recovery code(s); revoked ${sessionsRevoked ?? 0} session(s); audited as mfa.factors_reset`,
     );
     console.log('the account must enrol a new authenticator before /admin/super/* opens again');
   } finally {
