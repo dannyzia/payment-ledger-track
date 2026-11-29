@@ -1,0 +1,44 @@
+# Optional: real-phone footage of the Android app. Only worth doing for ONE shot: "this is
+# the actual app, installed on an actual phone".
+#
+# DO NOT run this against the shipped APK. That build points at PUBLIC_API_BASE=
+# https://payment-ledger-track.vercel.app, so you would film the real MHK centre's data.
+# Build a separate APK that points at your DEMO backend first (scripts/build-android.sh),
+# install it, then run:
+#   maestro test marketing/tour/maestro-tour.yaml --no-reinstall-driver \
+#     -e MAESTRO_EMAIL=demo-owner@example.com -e MAESTRO_PASSWORD=...
+#
+# Same MIUI constraint as your other flows: no launchApp. Start the app yourself first.
+# startRecording / stopRecording need a recent Maestro; check `maestro --version`.
+# NOT RUN BY ME.
+appId: com.cosmo.ledgertrack
+name: 'Marketing tour (demo APK only)'
+---
+- extendedWaitUntil:
+    visible: 'Sign In to Center'
+    timeout: 90000
+- takeScreenshot: tour-01-login
+- startRecording: tour-clip
+- tapOn: 'Email Address'
+- inputText: ${MAESTRO_EMAIL}
+- tapOn:
+    text: '^Password$'
+- inputText: ${MAESTRO_PASSWORD}
+- hideKeyboard
+- tapOn:
+    text: '(?i)^Sign In$'
+    index: 1
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 120000
+- tapOn: 'New Entry'
+- extendedWaitUntil:
+    visible: 'Payment Method'
+    timeout: 30000
+- tapOn: 'bKash'
+- tapOn: 'Gross Collected (BDT)'
+- inputText: '5000.00'
+- hideKeyboard
+- assertVisible: 'NET AFTER DEDUCTIONS'
+- takeScreenshot: tour-02-live-breakdown
+- stopRecording

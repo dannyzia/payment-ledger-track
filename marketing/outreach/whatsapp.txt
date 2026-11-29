@@ -1,0 +1,28 @@
+Hello {{Name}},
+
+I'm {{Your name}}. I built *Kumon Ledger Track*, a payment ledger app for Kumon franchise centers, and I'd like you to see it.
+
+*What it is*
+A phone app that replaces your payment notebook. Your staff enter one amount and pick bKash, card or cash. The app works out the commission and the bKash/card charge on the spot and files the entry in your ledger.
+
+*Why centers use it*
+• Exact figures, to the poisha. No calculator, no rounding mistakes
+• Works with no internet. It saves on the phone and syncs when you're back online
+• See what you owe each month and check it against your bKash and bank statements
+• Every staff member gets their own login, and a lost phone can be blocked from the admin screen
+• Mistakes are fixed by voiding or replacing an entry with a reason, not by overwriting it
+
+*What it is not*
+• Not a full accounting system: no payroll, invoicing or tax filing
+• Not a payment gateway: it records payments you have already received, it does not move money
+• Not on Google Play: it installs directly on Android, and I will walk you through it
+• Not open sign-up: I set up each center personally
+
+*45-second tour:* {{VIDEO_LINK}}
+Sign-in page: https://payment-ledger-track.vercel.app/login
+
+To get started, reply with:
+1. Center name and code
+2. Address and phone number
+3. Owner's name and email
+4. BIN / trade license (optional)

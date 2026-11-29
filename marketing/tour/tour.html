@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Kumon Ledger Track tour</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+  45-second vertical tour, 1080x1920 (9:16). Plays on its own when opened.
+
+  Hooks for a frame-capture tool:
+    window.DURATION_MS      total length in ms
+    window.seek(ms)         render the exact frame at ms, no timers involved
+    ?t=12000                open paused at 12 s
+    ?paused=1               open paused at 0
+    ?loop=1                 restart at the end
+  Space = pause / play. Left / right arrows = -/+ 1 s while paused.
+
+  Stills come from ./shots (made by capture-tour.spec.ts). A missing still shows a labelled
+  placeholder, so the layout can be checked before you capture anything.
+  Edit copy and timing in SCENES below. Nothing else needs touching.
+-->
+    <style>
+      :root {
+        --navy: #0a2540;
+        --navy-2: #123a63;
+        --sky: #83cdf4;
+        --pearl: #f6f4ef;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      html,
+      body {
+        height: 100%;
+        background: #05121f;
+        overflow: hidden;
+      }
+      body {
+        font-family:
+          'Inter',
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+
+      #stage {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 1080px;
+        height: 1920px;
+        transform-origin: 0 0;
+        background: linear-gradient(170deg, var(--navy) 0%, var(--navy-2) 100%);
+        color: #fff;
+        overflow: hidden;
+      }
+      #stage::before {
+        /* soft light, no animation cost */
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(
+          900px 700px at 85% 8%,
+          rgba(131, 205, 244, 0.22),
+          transparent 60%
+        );
+      }
+
+      .scene {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+        visibility: hidden;
+      }
+      .copy {
+        position: absolute;
+        left: 80px;
+        right: 80px;
+        top: 120px;
+      }
+      .kicker {
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--sky);
+        margin-bottom: 28px;
+      }
+      .title {
+        font-size: 92px;
+        line-height: 1.02;
+        font-weight: 800;
+        letter-spacing: -0.025em;
+      }
+      .sub {
+        font-size: 40px;
+        line-height: 1.35;
+        margin-top: 30px;
+        color: rgba(255, 255, 255, 0.82);
+        max-width: 900px;
+      }
+
+      .phone {
+        position: absolute;
+        left: 50%;
+        top: 600px;
+        width: 720px;
+        height: 1558px;
+        margin-left: -360px;
+        border-radius: 88px;
+        border: 14px solid #05080c;
+        background: #000;
+        overflow: hidden;
+        box-shadow:
+          0 60px 120px rgba(0, 0, 0, 0.55),
+          0 0 0 2px rgba(255, 255, 255, 0.08);
+      }
+      .phone img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: top;
+        opacity: 0;
+      }
+      .phone .missing {
+        position: absolute;
+        inset: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 60px;
+        font-size: 34px;
+        line-height: 1.4;
+        color: #9fb4c8;
+        background: #0d1b2a;
+      }
+      .phone.nofile .missing {
+        display: flex;
+      }
+
+      .center {
+        position: absolute;
+        left: 80px;
+        right: 80px;
+        top: 50%;
+        transform: translateY(-50%);
+      }
+      .big {
+        font-size: 128px;
+        line-height: 1;
+        font-weight: 800;
+        letter-spacing: -0.035em;
+      }
+      .big em {
+        font-style: normal;
+        color: var(--sky);
+      }
+      .lead {
+        font-size: 48px;
+        line-height: 1.3;
+        margin-top: 40px;
+        color: rgba(255, 255, 255, 0.85);
+      }
+
+      .nots {
+        margin-top: 56px;
+        display: grid;
+        gap: 22px;
+      }
+      .not {
+        display: flex;
+        gap: 28px;
+        align-items: center;
+        padding: 34px 40px;
+        border-radius: 32px;
+        background: rgba(255, 255, 255, 0.08);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 46px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .not b {
+        color: #ff8a80;
+        font-size: 54px;
+        line-height: 1;
+      }
+
+      .cta {
+        display: inline-block;
+        margin-top: 56px;
+        padding: 30px 52px;
+        border-radius: 999px;
+        background: var(--sky);
+        color: var(--navy);
+        font-size: 44px;
+        font-weight: 800;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <script>
+      /* ---------- edit here ---------- */
+      const SCENES = [
+        {
+          id: 'intro',
+          dur: 3000,
+          type: 'center',
+          html: `<div class="big">Kumon<br><em>Ledger Track</em></div>
+           <div class="lead">Your payment notebook, on your phone.</div>`,
+        },
+
+        {
+          id: 'entry',
+          dur: 7000,
+          type: 'phone',
+          kicker: 'New entry',
+          title: 'One amount in.<br>Every deduction out.',
+          sub: 'Pick bKash, card or cash. See the split before you save.',
+          shots: ['03a-entry-empty', '03b-entry-method', '03c-entry-breakdown'],
+        },
+
+        {
+          id: 'offline',
+          dur: 4500,
+          type: 'phone',
+          kicker: 'Offline',
+          title: 'No internet?<br>Keep working.',
+          sub: 'Entries save on the phone and sync when you are back online.',
+          shots: ['04-offline-saved'],
+        },
+
+        {
+          id: 'ledger',
+          dur: 5000,
+          type: 'phone',
+          kicker: 'Ledger',
+          title: 'Every payment,<br>searchable.',
+          sub: 'Find any entry by name, reference, date or method.',
+          shots: ['05-ledger', '05b-ledger-filters'],
+        },
+
+        {
+          id: 'dashboard',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'Dashboard',
+          title: 'This month<br>at a glance.',
+          sub: 'Your gross, what needs attention, one screen.',
+          shots: ['02-dashboard'],
+        },
+
+        {
+          id: 'settlements',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'Settlements',
+          title: 'Know what<br>you owe, and when.',
+          sub: 'Monthly liabilities tracked from due to paid.',
+          shots: ['06-settlements'],
+        },
+
+        {
+          id: 'reconcile',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'Reconcile',
+          title: 'Check your<br>statements.',
+          sub: 'Match bKash and bank statements against your ledger.',
+          shots: ['07-reconcile'],
+        },
+
+        {
+          id: 'control',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'Admin',
+          title: 'You stay<br>in control.',
+          sub: 'Your staff, your rates, your devices.',
+          shots: ['10b-admin-rates'],
+        },
+
+        {
+          id: 'not',
+          dur: 5000,
+          type: 'center',
+          html: `<div class="big" style="font-size:96px">What it<br><em>is not</em></div>
+           <div class="nots">
+             <div class="not"><b>&#x2715;</b>Not accounting software</div>
+             <div class="not"><b>&#x2715;</b>Not a payment gateway</div>
+             <div class="not"><b>&#x2715;</b>Not on Google Play</div>
+             <div class="not"><b>&#x2715;</b>Not open sign-up</div>
+           </div>`,
+        },
+
+        {
+          id: 'cta',
+          dur: 4000,
+          type: 'center',
+          html: `<div class="big" style="font-size:104px">Want it for<br>your <em>center?</em></div>
+           <div class="lead">Reply with your center name, address and the owner's email. I will set it up.</div>
+           <div class="cta">Reply to this message</div>`,
+        },
+      ];
+      /* ------------------------------- */
+
+      const FADE_IN = 500,
+        FADE_OUT = 350,
+        SHOT_FADE = 0.09;
+      const stage = document.getElementById('stage');
+      let start = 0;
+      SCENES.forEach((s) => {
+        s.start = start;
+        start += s.dur;
+      });
+      const DURATION_MS = start;
+      window.DURATION_MS = DURATION_MS;
+
+      const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+      const ease = (x) => 1 - Math.pow(1 - x, 3);
+
+      SCENES.forEach((s) => {
+        const el = document.createElement('div');
+        el.className = 'scene';
+        if (s.type === 'center') {
+          el.innerHTML = `<div class="center">${s.html}</div>`;
+        } else {
+          el.innerHTML = `
+      <div class="copy"><div class="kicker">${s.kicker}</div>
+        <div class="title">${s.title}</div><div class="sub">${s.sub}</div></div>
+      <div class="phone">
+        <div class="missing"></div>
+        ${s.shots.map((n) => `<img src="shots/${n}.png" alt="" data-n="${n}">`).join('')}
+      </div>`;
+          const phone = el.querySelector('.phone');
+          const missing = el.querySelector('.missing');
+          const imgs = [...el.querySelectorAll('img')];
+          s.imgs = imgs;
+          s.phone = phone;
+          s.copyEl = el.querySelector('.copy');
+          s.failed = new Set();
+          imgs.forEach((img) =>
+            img.addEventListener('error', () => {
+              s.failed.add(img.dataset.n);
+              img.style.display = 'none';
+              if (s.failed.size === imgs.length) {
+                phone.classList.add('nofile');
+                missing.textContent =
+                  'Missing: ' + s.shots.map((n) => 'shots/' + n + '.png').join(', ');
+              }
+            }),
+          );
+        }
+        s.el = el;
+        stage.appendChild(el);
+      });
+
+      function fit() {
+        const k = Math.min(innerWidth / 1080, innerHeight / 1920);
+        stage.style.transform = `scale(${k}) translate(-50%, -50%)`;
+        stage.style.transformOrigin = '0 0';
+        stage.style.left = '50%';
+        stage.style.top = '50%';
+      }
+      addEventListener('resize', fit);
+      fit();
+
+      function render(ms) {
+        const t = clamp(ms, 0, DURATION_MS - 1);
+        for (const s of SCENES) {
+          const local = t - s.start;
+          const active = local >= 0 && local < s.dur;
+          s.el.style.visibility = active ? 'visible' : 'hidden';
+          if (!active) {
+            s.el.style.opacity = 0;
+            continue;
+          }
+
+          const fin = ease(clamp(local / FADE_IN));
+          const fout = clamp((s.dur - local) / FADE_OUT);
+          s.el.style.opacity = Math.min(fin, fout);
+
+          if (s.type === 'phone') {
+            s.phone.style.transform = `translateY(${(1 - fin) * 160}px)`;
+            s.copyEl.style.transform = `translateY(${(1 - fin) * 40}px)`;
+            const p = clamp(local / s.dur);
+            const n = s.imgs.length;
+            s.imgs.forEach((img, i) => {
+              img.style.opacity = i === 0 ? 1 : clamp((p - i / n) / SHOT_FADE);
+            });
+          } else {
+            s.el.firstElementChild.style.transform = `translateY(calc(-50% + ${(1 - fin) * 40}px))`;
+          }
+        }
+      }
+      window.seek = (ms) => {
+        cur = ms;
+        render(ms);
+      };
+
+      const q = new URLSearchParams(location.search);
+      let cur = 0,
+        playing = !(q.has('paused') || q.has('t')),
+        last = 0;
+      if (q.has('t')) cur = +q.get('t') || 0;
+      render(cur);
+
+      function tick(now) {
+        if (playing) {
+          cur += now - last;
+          if (cur >= DURATION_MS) {
+            if (q.get('loop') === '1') cur = 0;
+            else {
+              cur = DURATION_MS - 1;
+              playing = false;
+            }
+          }
+          render(cur);
+        }
+        last = now;
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame((now) => {
+        last = now;
+        tick(now);
+      });
+
+      addEventListener('keydown', (e) => {
+        if (e.code === 'Space') {
+          playing = !playing;
+          e.preventDefault();
+        }
+        if (!playing && e.code === 'ArrowRight') window.seek(cur + 1000);
+        if (!playing && e.code === 'ArrowLeft') window.seek(Math.max(0, cur - 1000));
+      });
+    </script>
+  </body>
+</html>

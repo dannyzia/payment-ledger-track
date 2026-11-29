@@ -1,0 +1,56 @@
+SUBJECT OPTIONS (pick one)
+1. Replace the payment notebook: Kumon Ledger Track
+2. A 45-second tour: payments, splits and settlements on your phone
+3. Your center's payment ledger, without the calculator
+
+----------------------------------------------------------------
+
+Hello {{Name}},
+
+I'm {{Your name}}. I built Kumon Ledger Track, a payment ledger app for Kumon franchise centers, and I'd like to show it to you.
+
+WHAT IT IS
+
+Kumon Ledger Track is an Android app (it also runs in a phone browser) that replaces your payment notebook. Your staff enter one amount and choose bKash, card or cash. The app works out the commission and the bKash or card charge on the spot and files the entry in your ledger. At month end it shows what you owe and helps you check it against your statements.
+
+WHY CENTERS USE IT
+
+- Exact figures. Every amount is calculated to the poisha, so there are no calculator or rounding mistakes.
+- Works without internet. Entries save on the phone and sync when the connection is back.
+- Month end without the scramble. Track what is due, then check your ledger against your bKash and bank statements.
+- Control. Each staff member has their own login, you set the rates and payment methods, and a lost phone can be blocked from the admin screen.
+- Clean corrections. A mistake is fixed by voiding or replacing the entry with a reason, not by overwriting it.
+
+WHAT IT IS NOT
+
+- Not a full accounting system. There is no payroll, invoicing or tax filing.
+- Not a payment gateway. It records payments you have already received. It does not collect or move money, and it does not connect to bKash or your bank.
+- Not on Google Play. It installs directly on Android. Android shows a standard warning for this, and I will walk you through it.
+- Not open sign-up. I set up each center personally, so your data stays separate from every other center's.
+
+SEE IT
+
+45-second tour: {{VIDEO_LINK}}
+
+The tour shows: the New Entry screen with the live breakdown, saving with no internet, searching the ledger, the monthly dashboard, settlements, statement reconciliation and the admin controls.
+
+Sign-in page: https://payment-ledger-track.vercel.app/login
+
+NEXT STEP
+
+If you want your center on it, reply with:
+1. Center name and code
+2. Address and phone number
+3. Owner's name and email
+4. BIN / trade license (optional)
+
+I will set up your center, then send you the app link and your login.
+
+Regards,
+{{Your name}}
+{{Phone}}
+
+----------------------------------------------------------------
+SENDING NOTES
+- Do not embed the video in the email. Most email apps block it. Use a link, or a screenshot that links to the video.
+- Send the video file directly in WhatsApp instead of a link if it is under 16 MB.
