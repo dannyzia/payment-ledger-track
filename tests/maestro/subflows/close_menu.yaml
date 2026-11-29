@@ -1,0 +1,13 @@
+# Closes the floating navigation panel if it is open.
+#
+# The panel's nav links do not dismiss it (only Sign Out does), so every navigation is
+# followed by this call, guarded on the panel-only "Sign Out" control.
+appId: com.cosmo.ledgertrack
+---
+- runFlow:
+    when:
+      visible: 'Sign Out'
+    commands:
+      - tapOn: 'Toggle navigation menu'
+      - waitForAnimationToEnd:
+          timeout: 2000

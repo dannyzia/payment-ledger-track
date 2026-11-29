@@ -1,0 +1,45 @@
+# Gate 5 H8 — physical Android: the floating menu docks without covering the primary action,
+# and a drag re-clamps it inside the viewport instead of letting it leave the screen.
+appId: com.cosmo.ledgertrack
+name: '04 Floating menu and geometry'
+---
+# No launchApp: MIUI denies driver-initiated activity starts on this handset.
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 60000
+
+# Primary action is on screen and tappable before the menu is touched.
+- assertVisible: 'New Entry'
+- tapOn: 'New Entry'
+- extendedWaitUntil:
+    visible: 'Payment Method'
+    timeout: 30000
+- assertVisible: 'Stamp & File'
+- takeScreenshot: 16-entry-before-drag
+
+# Drag the handle from the lower-right region up to the upper-left corner.
+- swipe:
+    start: '88%,82%'
+    end: '12%,18%'
+    duration: 900
+- assertVisible: 'Toggle navigation menu'
+- assertVisible: 'Stamp & File'
+- takeScreenshot: 17-entry-after-drag-topleft
+
+# Drag it back down to the lower-left corner; the primary action must survive both moves.
+- swipe:
+    start: '12%,18%'
+    end: '12%,85%'
+    duration: 900
+- assertVisible: 'Toggle navigation menu'
+- assertVisible: 'Stamp & File'
+
+# Open and close the expanded menu from the dragged position.
+- tapOn: 'Toggle navigation menu'
+- assertVisible: 'New Entry'
+- assertVisible: 'Dashboard'
+- takeScreenshot: 18-menu-expanded
+- tapOn: 'Toggle navigation menu'
+- assertNotVisible: 'Main navigation links'
+- assertVisible: 'Stamp & File'
+- takeScreenshot: 19-entry-final

@@ -1,0 +1,153 @@
+# Gate 5 — physical Android: every reachable screen renders, and the interactive controls on the
+# read-only screens respond. Nothing financial is written: no STAMP & FILE, no Close Month, no
+# rate publish, no invite.
+#
+# Handset notes that shaped the selectors:
+#   * The floating pill is the only nav control, and its panel stays open after a nav tap (only
+#     Sign Out closes it), so each navigation is followed by an explicit close guarded on the
+#     panel-only "Sign Out" control.
+#   * `maestro test <folder>` dispatches flows concurrently against this single device, so the
+#     suite must be run through tests/maestro/run-live-device.sh, which runs them in order.
+appId: com.cosmo.ledgertrack
+name: '03 All screens and controls'
+---
+# No launchApp: MIUI denies driver-initiated activity starts on this handset.
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 60000
+
+# ---- Ledger: filter drawer, search field present, empty state renders ----
+- runFlow: subflows/open_menu.yaml
+- extendedWaitUntil:
+    visible: 'Dashboard'
+    timeout: 10000
+- tapOn: 'Ledger'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Filters'
+    timeout: 30000
+- tapOn: 'Filters'
+- assertVisible: 'Filter Transactions'
+- assertVisible: 'Apply Filters'
+- takeScreenshot: 04-ledger-filter-drawer
+- tapOn: 'Apply Filters'
+- assertNotVisible: 'Filter Transactions'
+- takeScreenshot: 04b-ledger
+
+# ---- Reports: month picker controls ----
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Reports'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Previous month'
+    timeout: 30000
+- assertVisible: 'Next month'
+- assertNotVisible: 'Access Restricted'
+- takeScreenshot: 05-reports
+
+# ---- Settlements: payable cards ----
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Settlements'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Previous month'
+    timeout: 30000
+- assertNotVisible: 'Access Restricted'
+- takeScreenshot: 06-settlements
+
+# ---- Reconciliation: hub screen ----
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Reconcile'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 30000
+- assertNotVisible: 'Access Denied'
+- takeScreenshot: 07-reconcile
+
+# ---- Admin hub and every subpage ----
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Admin'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Rates & Rules'
+    timeout: 30000
+- takeScreenshot: 08-admin-hub
+
+# The hub's cards are anchors with an explicit action button; the button is the reliable target.
+- tapOn: 'Manage Rates'
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 30000
+- assertNotVisible: 'Access Denied'
+- takeScreenshot: 09-admin-rates
+
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Admin'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Payment Methods'
+    timeout: 30000
+- tapOn: 'Configure Methods'
+- extendedWaitUntil:
+    visible: 'bKash'
+    timeout: 30000
+- takeScreenshot: 10-admin-methods
+
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Admin'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Payables & Schedule'
+    timeout: 30000
+- tapOn: 'Manage Payables'
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 30000
+- takeScreenshot: 11-admin-payables
+
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Admin'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Team & Roles'
+    timeout: 30000
+- tapOn: 'Manage Users'
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 30000
+- takeScreenshot: 12-admin-users
+
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Admin'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Device Registry'
+    timeout: 30000
+- tapOn: 'View Devices'
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 30000
+- takeScreenshot: 13-admin-devices
+
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Settings'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Financial Terminology & Tolerances'
+    timeout: 30000
+- takeScreenshot: 14-admin-settings
+
+# ---- Month close: checklist gates render; Close Month is never tapped ----
+- runFlow: subflows/open_menu.yaml
+- tapOn: 'Dashboard'
+- runFlow: subflows/close_menu.yaml
+- extendedWaitUntil:
+    visible: 'Month Close Controls'
+    timeout: 30000
+- tapOn: 'Month Close Controls'
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 30000
+- assertNotVisible: 'Access Denied (Owner Role Required)'
+- takeScreenshot: 15-months-close

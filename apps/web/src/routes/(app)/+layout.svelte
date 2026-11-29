@@ -153,8 +153,10 @@
     onclose={() => (isCommandPaletteOpen = false)}
   />
 
-  <!-- Primary Content Landmark -->
-  <main id="main-content" class="flex-1 overflow-y-auto">
+  <!-- Primary Content Landmark. The mobile bottom padding keeps the last card of a
+       scrolled page clear of the docked floating pill, which is fixed to the viewport
+       and so does not occupy layout space. Not needed at md+, where the pill is hidden. -->
+  <main id="main-content" class="flex-1 overflow-y-auto pb-24 md:pb-0">
     {@render children()}
   </main>
 </div>

@@ -1,0 +1,86 @@
+# Gate 5 / PRD §6.3 — physical Android: the entry form prices a bKash payment correctly.
+#
+# PRODUCTION SAFETY: the shipped APK is built with PUBLIC_API_BASE=https://payment-ledger-track.vercel.app,
+# so this flow is read-only in effect. It types a gross and a reference, asserts the live breakdown, and
+# never taps STAMP & FILE. The submit button stays disabled because Customer Name is left empty, and the
+# flow asserts that instead of pressing it.
+#
+# Selector notes from the real WebView tree on the handset:
+#   * placeholders are NOT exposed, so fields are focused by tapping their bound <label> (for="input-*");
+#   * the submit button's accessible text is the CSS-uppercased "STAMP & FILE".
+appId: com.cosmo.ledgertrack
+name: '02 Entry form and live breakdown'
+---
+# No launchApp: MIUI denies driver-initiated activity starts on this handset.
+# Runs immediately after 01, which leaves the session signed in and the shell mounted.
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 60000
+
+# Floating menu's primary action is the + / New Entry link.
+- tapOn: 'New Entry'
+- extendedWaitUntil:
+    visible: 'Payment Method'
+    timeout: 30000
+
+# All five admin-published channels are on the device after the first sync.
+- assertVisible: 'Cash'
+- assertVisible: 'bKash'
+- assertVisible: 'Visa'
+- assertVisible: 'Mastercard'
+- scrollUntilVisible:
+    element:
+      text: 'Bank Transfer'
+    direction: DOWN
+- assertVisible: 'Bank Transfer'
+
+- tapOn: 'bKash'
+
+# Gross collected ৳5,000.00 (field focused through its label).
+- tapOn: 'Gross Collected (BDT)'
+- eraseText: 24
+- inputText: '5000.00'
+- hideKeyboard
+
+# Transaction reference is mandatory for bKash (requires_txn_ref).
+- tapOn: '(?i)^Transaction Reference.*'
+- eraseText: 24
+- inputText: 'TXN123456'
+- hideKeyboard
+
+# Live receipt: 42.00% commission and 1.15% bKash fee on ৳5,000.00 → ৳2,842.50 net.
+- assertVisible: 'Gross Collected'
+- assertVisible: '.*5,000\.00'
+- assertVisible: 'Commission \(42\.00%\)'
+- assertVisible: '.*2,100\.00'
+- assertVisible: 'bKash \(1\.15%\)'
+- assertVisible: '.*57\.50'
+- assertVisible: 'NET AFTER DEDUCTIONS'
+- assertVisible: '.*2,842\.50'
+
+# Never file on live production: Customer Name is empty, so submit must stay disabled.
+- assertVisible:
+    text: '(?i)^stamp & file$'
+    enabled: false
+- takeScreenshot: 03-entry-bkash-5000
+
+# Re-price the same gross across the other channels.
+- tapOn: 'Cash'
+- assertVisible: '.*2,900\.00'
+- tapOn: 'Visa'
+- assertVisible: '.*2,825\.00'
+- tapOn: 'Mastercard'
+- assertVisible: '.*2,825\.00'
+- scrollUntilVisible:
+    element:
+      text: 'Bank Transfer'
+    direction: DOWN
+- tapOn: 'Bank Transfer'
+- assertVisible: '.*2,900\.00'
+
+- tapOn: 'bKash'
+- assertVisible: '.*2,842\.50'
+- assertVisible:
+    text: '(?i)^stamp & file$'
+    enabled: false
+- takeScreenshot: 03b-entry-repriced

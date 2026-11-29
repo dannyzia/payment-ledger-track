@@ -1,0 +1,57 @@
+# Gate 5 / CLT-T-085 — physical Android: sign-in renders, first sync hydrates, dashboard mounts.
+#
+# Credentials arrive as Maestro env args (`-e MAESTRO_EMAIL=... -e MAESTRO_PASSWORD=...`),
+# supplied by tests/maestro/run-live-device.sh from the untracked .env.live-e2e file.
+# Nothing secret is written in this YAML.
+#
+# NOTE: there is no `launchApp` step. On this MIUI 12 handset MIUI denies an activity start
+# issued by the Maestro driver ("MIUILOG- Permission Denied Activity ... callingPackage
+# dev.mobile.maestro"), so run-live-device.sh clears app state and starts MainActivity over
+# adb before Maestro attaches. Maestro then reads and drives the WebView normally.
+appId: com.cosmo.ledgertrack
+name: '01 Login and first sync'
+---
+- extendedWaitUntil:
+    visible: 'Sign In to Center'
+    timeout: 90000
+
+# Login screen renders with its real controls (email, password, reveal toggle, submit).
+- assertVisible: 'Kumon Ledger Track'
+- assertVisible: 'Email Address'
+- assertVisible:
+    text: '^Password$'
+- assertVisible: 'Show password'
+- assertVisible:
+    text: '(?i)^Sign In$'
+    index: 1
+- takeScreenshot: 01-login
+
+# Placeholders are not exposed in the WebView accessibility tree: tap the label, which is
+# bound to the input by `for="login-email"`, then type.
+- tapOn: 'Email Address'
+- inputText: ${MAESTRO_EMAIL}
+- tapOn:
+    text: '^Password$'
+- inputText: ${MAESTRO_PASSWORD}
+- hideKeyboard
+
+# Submit is the second "Sign In" node: the coupon tab-cap is first, the button second.
+# Both are CSS-uppercased, so match case-insensitively.
+- tapOn:
+    text: '(?i)^Sign In$'
+    index: 1
+
+# The (app) shell only exists once the session is accepted and the first pull settles:
+# the floating menu and its New Entry action are the cheapest proof of hydration.
+- extendedWaitUntil:
+    visible: 'Toggle navigation menu'
+    timeout: 120000
+- assertVisible: 'New Entry'
+- assertNotVisible: 'Sign In to Center'
+- takeScreenshot: 02-dashboard
+
+# Owner dashboard content is up (the shell alone is not proof the pull populated state).
+- extendedWaitUntil:
+    visible: 'Month Close Controls'
+    timeout: 60000
+- takeScreenshot: 02b-dashboard-hydrated

@@ -1,0 +1,25 @@
+# Opens the floating navigation panel and leaves it expanded.
+#
+# On this handset the pill's toggle press is sometimes eaten by the drag action's origin
+# handling (the press starts a drag candidate instead of a click), so a single press is not
+# reliable. Each retry waits for the panel's animation before deciding, so a successful press
+# is never toggled straight back closed.
+appId: com.cosmo.ledgertrack
+---
+- tapOn: 'Toggle navigation menu'
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      notVisible: 'Dashboard'
+    commands:
+      - tapOn: 'Toggle navigation menu'
+      - waitForAnimationToEnd:
+          timeout: 3000
+- runFlow:
+    when:
+      notVisible: 'Dashboard'
+    commands:
+      - tapOn: 'Toggle navigation menu'
+      - waitForAnimationToEnd:
+          timeout: 3000

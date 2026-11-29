@@ -125,7 +125,12 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
   // working (CLT-T-050).
   let pressStartedOnControl = false;
   let suppressClick = false;
-  const DRAG_THRESHOLD = 6;
+  // CLT-R-021: 6px sat inside the jitter of a finger resting on the pill — a
+  // stationary press on the ☰ button delivered a few pointermove samples of
+  // 7–10px and the release was swallowed as a drag, so the panel needed two or
+  // three presses to open. 14px is still well below a deliberate flick (the
+  // smallest real drag in the E2E run spans >200px), but above hand tremor.
+  const DRAG_THRESHOLD = 14;
 
   // Page-level primary actions the pill must not cover. Any visible `button[id^="btn-"]`
   // counts (Save, Supersede, Reconcile Statement, …), excluding the menu's own controls.
@@ -203,10 +208,55 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
     return node.offsetWidth > 0 && node.offsetHeight > 0;
   }
 
+  // CLT-R-021: on Android the soft keyboard shrinks window.innerHeight through
+  // adjustResize. Docking to that shrunken height lifted the pill by ~670px on
+  // the Redmi 9, and the re-dock when the keyboard closed put it back — measured
+  // as a 1332 -> 2001 jump about 2.4s after BACK dismissed the keyboard, i.e.
+  // after the accessibility tree (and therefore Maestro's tap coordinates) had
+  // already been read. Taps aimed at the old box then landed on the page and the
+  // navigation panel never opened. A keyboard inset is transient chrome, not a
+  // viewport the pill has to be docked inside, so it is ignored: the pill sits
+  // behind the keyboard while typing and is exactly where the user left it once
+  // the keyboard closes.
+  let lastLayoutHeight = typeof window === 'undefined' ? 0 : window.innerHeight;
+
+  function isTextEntryFocused(): boolean {
+    if (typeof document === 'undefined') return false;
+    const el = document.activeElement;
+    if (!el) return false;
+    if (el instanceof HTMLTextAreaElement) return true;
+    if (el instanceof HTMLInputElement) {
+      return ![
+        'button',
+        'checkbox',
+        'radio',
+        'submit',
+        'reset',
+        'range',
+        'color',
+        'file',
+        'image',
+        'date',
+      ].includes(el.type);
+    }
+    return false;
+  }
+
+  function isKeyboardInset(): boolean {
+    return isTextEntryFocused() && window.innerHeight < lastLayoutHeight - 100;
+  }
+
   function settleDock() {
     if (isDragging) return;
+    // CLT-R-021: never move the pill while a press is in flight. The press is
+    // already hit-tested against the old box; moving the node between
+    // pointerdown and pointerup turns the release into a miss and the control's
+    // click never fires.
+    if (hasOrigin) return;
     if (!isMeasurable()) return;
     if (options.positionMode && options.positionMode !== 'free') return;
+    // A soft-keyboard inset is not a layout change worth following (CLT-R-021).
+    if (isKeyboardInset()) return;
 
     const menuDim = { width: node.offsetWidth || 140, height: node.offsetHeight || 48 };
     const viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -379,6 +429,11 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
     hasOrigin = false;
     if (!isDragging) {
       hasMovedPastThreshold = false;
+      // CLT-R-021: a press that never crossed the threshold is a tap, and a tap
+      // must reach its control. Clear any suppression before the click that
+      // follows this release, or a sub-threshold wobble on the ☰ button or the
+      // New Entry link spends itself as a swallowed click.
+      suppressClick = false;
       return;
     }
     isDragging = false;
@@ -442,6 +497,8 @@ export function draggable(node: HTMLElement, initialOptions: DragOptions = {}) {
 
   function onResize() {
     if (!isMeasurable()) return;
+    if (isKeyboardInset()) return;
+    lastLayoutHeight = window.innerHeight;
     const menuDim = { width: node.offsetWidth || 140, height: node.offsetHeight || 48 };
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     if (options.positionMode && options.positionMode !== 'free') {
