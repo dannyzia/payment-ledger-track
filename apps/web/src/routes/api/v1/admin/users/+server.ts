@@ -25,12 +25,18 @@ export const GET: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
   }
 
+  const centerId = caller.centerId;
+  if (!centerId) {
+    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
+  }
+
   const supabase = getServiceSupabase();
 
   // Query profiles (columns per PRD §7.1: id, role, full_name, active, created_at, updated_at)
   const { data: profileList, error: pErr } = await supabase
     .from('profiles')
     .select('id, role, full_name, active, created_at, updated_at')
+    .eq('center_id', centerId)
     .order('created_at', { ascending: true });
 
   if (pErr) {

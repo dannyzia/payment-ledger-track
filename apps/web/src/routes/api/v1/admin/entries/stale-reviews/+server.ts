@@ -8,6 +8,11 @@ export const GET: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
   }
 
+  const centerId = caller.centerId;
+  if (!centerId) {
+    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
+  }
+
   const supabase = getServiceSupabase();
 
   // Query entries table (PRD §7.1: columns gross_poisha, vat_poisha, net_poisha; version is derived from snapshot)
@@ -16,6 +21,7 @@ export const GET: RequestHandler = async (event) => {
     .select(
       'id, entry_number, entry_date, gross_poisha, vat_poisha, net_poisha, device_id, snapshot, created_at',
     )
+    .eq('center_id', centerId)
     .eq('stale_rates', true)
     .eq('stale_review_status', 'flagged')
     .order('created_at', { ascending: false });

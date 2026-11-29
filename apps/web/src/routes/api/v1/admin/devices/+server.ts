@@ -17,12 +17,18 @@ export const GET: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
   }
 
+  const centerId = caller.centerId;
+  if (!centerId) {
+    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
+  }
+
   const supabase = getServiceSupabase();
   const { data: deviceRows, error: devErr } = await supabase
     .from('devices')
     .select(
       'id, device_id, device_name, last_seen_at, last_rate_version, revoked, user_id, profiles(full_name)',
     )
+    .eq('center_id', centerId)
     .order('last_seen_at', { ascending: false });
 
   if (devErr) {

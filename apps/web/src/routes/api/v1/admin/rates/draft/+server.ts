@@ -30,12 +30,18 @@ export const GET: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
   }
 
+  const centerId = caller.centerId;
+  if (!centerId) {
+    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
+  }
+
   const supabase = getServiceSupabase();
 
   // Load published profile with joined method details
   const { data: publishedRows } = await supabase
     .from('rate_profiles')
     .select('*, method_rates(*, payment_methods(id, code, name))')
+    .eq('center_id', centerId)
     .eq('status', 'published')
     .order('version', { ascending: false })
     .limit(1);
@@ -44,6 +50,7 @@ export const GET: RequestHandler = async (event) => {
   const { data: draftRows } = await supabase
     .from('rate_profiles')
     .select('*, method_rates(*, payment_methods(id, code, name))')
+    .eq('center_id', centerId)
     .eq('status', 'draft')
     .order('created_at', { ascending: false })
     .limit(1);

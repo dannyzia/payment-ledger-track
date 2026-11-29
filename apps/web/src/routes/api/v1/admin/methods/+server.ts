@@ -18,10 +18,16 @@ export const GET: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
   }
 
+  const centerId = caller.centerId;
+  if (!centerId) {
+    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
+  }
+
   const supabase = getServiceSupabase();
   const { data, error } = await supabase
     .from('payment_methods')
     .select('*')
+    .eq('center_id', centerId)
     .order('sort_order', { ascending: true });
 
   if (error) {
