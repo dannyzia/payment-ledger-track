@@ -36,11 +36,14 @@
   onkeydown={(e) => {
     if (e.key === 'Enter' || e.key === ' ') onselect(entry);
   }}
-  class="ledger-row p-4 rounded-[var(--radius)] glass flex items-center justify-between gap-4 cursor-pointer hover:border-[var(--accent)] transition-colors {isSuperseded
+  class="ledger-row p-4 rounded-[var(--radius)] glass flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 cursor-pointer hover:border-[var(--accent)] transition-colors {isSuperseded
     ? 'opacity-60'
     : ''}"
 >
-  <div class="flex items-center gap-3 min-w-0">
+  <!-- Narrow screens stack these blocks: the entry number, customer and status
+       badges get their own lines, so neither the number nor the name can end up
+       underneath the method chip and amounts (360–390px counter phones). -->
+  <div class="flex flex-col gap-1 min-w-0 w-full sm:flex-row sm:items-center sm:gap-3 sm:w-auto">
     <div class="carbon-nums text-xs font-bold text-[var(--muted)] shrink-0">
       {entry.entry_number ?? entry.local_id}
     </div>
@@ -82,8 +85,8 @@
           </span>
         {/if}
       </div>
-      <div class="text-xs text-[var(--muted)] flex items-center gap-2">
-        <span>Units: {entry.sub_qty}</span>
+      <div class="text-xs text-[var(--muted)] flex items-center gap-2 min-w-0">
+        <span class="shrink-0">Units: {entry.sub_qty}</span>
         {#if entry.txn_ref}
           <span class="carbon-nums truncate">Ref: {entry.txn_ref}</span>
         {/if}
@@ -96,18 +99,22 @@
     </div>
   </div>
 
-  <div class="flex items-center gap-4 shrink-0">
-    <Chip variant={chipVariant}>{methodName}</Chip>
+  <div
+    class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 w-full sm:w-auto sm:shrink-0"
+  >
+    <div class="flex items-center gap-2 min-w-0">
+      <Chip variant={chipVariant}>{methodName}</Chip>
 
-    {#if entry.customer_charge_poisha && entry.customer_charge_poisha !== '0'}
-      <span
-        class="tab-caps text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium"
-      >
-        [Customer Fee]
-      </span>
-    {/if}
+      {#if entry.customer_charge_poisha && entry.customer_charge_poisha !== '0'}
+        <span
+          class="tab-caps text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 font-medium"
+        >
+          [Customer Fee]
+        </span>
+      {/if}
+    </div>
 
-    <div class="text-right">
+    <div class="text-right shrink-0">
       <div
         class="font-bold text-sm carbon-nums text-[var(--carbon)] {isVoided
           ? 'line-through decoration-[var(--accent)] decoration-2'
