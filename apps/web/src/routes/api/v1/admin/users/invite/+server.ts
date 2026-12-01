@@ -46,8 +46,11 @@ export const POST: RequestHandler = async (event) => {
 
   if (rpcErr) {
     if (rpcErr.message.includes('409') || rpcErr.message.includes('user_already_exists')) {
+      // One refusal for every reason the RPC rejects an email: another center's
+      // user, a platform super_admin, an already-active member of this center.
+      // The body must not say which, or it becomes an account-existence oracle.
       return new Response(
-        JSON.stringify({ error: 'user_already_exists', message: 'User is already active.' }),
+        JSON.stringify({ error: 'user_already_exists', message: 'This email cannot be invited.' }),
         { status: 409, headers: { 'Content-Type': 'application/json' } },
       );
     }
@@ -74,19 +77,15 @@ export const POST: RequestHandler = async (event) => {
   );
 
   if (inviteErr) {
-    // If user already exists in auth.users (reactivation flow), synchronize metadata directly
-    const { data: existingUser } = await supabase.auth.admin.listUsers();
-    const matched = existingUser?.users?.find(
-      (u) => u.email?.toLowerCase() === email.toLowerCase(),
-    );
-    if (matched) {
-      await supabase.auth.admin.updateUserById(matched.id, {
-        app_metadata: { role, full_name: fullName },
+    // `admin_invite_user` already handled an existing member of this center: it
+    // rewrote that profile and its app_metadata in the same transaction. There is
+    // no user lookup here on purpose — an unscoped `listUsers()` was how a role
+    // change could reach another center's account.
+    if (/already (been )?registered/i.test(inviteErr.message)) {
+      return new Response(JSON.stringify({ success: true, reactivated: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
       });
-      return new Response(
-        JSON.stringify({ success: true, userId: matched.id, reactivated: true }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
-      );
     }
 
     return new Response(JSON.stringify({ error: inviteErr.message }), {

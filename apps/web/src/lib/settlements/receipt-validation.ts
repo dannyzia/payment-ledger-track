@@ -83,5 +83,8 @@ export function validateReceiptUpload(size: number, mimeType: string): Validatio
 export function validateReceiptPath(path: string): boolean {
   if (!path || typeof path !== 'string') return false;
   if (path.includes('..') || path.startsWith('/') || path.includes('\\')) return false;
-  return /^receipts\/\d{4}-\d{2}\/[a-f0-9\-]+\.(jpg|jpeg|png|webp|pdf)$/i.test(path);
+  // `<center_id>/receipts/…` for new uploads; the bare `receipts/…` form is legacy.
+  return /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/)?receipts\/\d{4}-\d{2}\/[a-f0-9\-]+\.(jpg|jpeg|png|webp|pdf)$/i.test(
+    path,
+  );
 }

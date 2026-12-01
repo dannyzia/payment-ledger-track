@@ -67,7 +67,7 @@ export const POST: RequestHandler = async (event) => {
   const month = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' })
     .format(new Date())
     .slice(0, 7);
-  const path = `receipts/${month}/${crypto.randomUUID()}.${magic.ext}`;
+  const path = `${caller.centerId}/receipts/${month}/${crypto.randomUUID()}.${magic.ext}`;
 
   const { error: uploadError } = await supabase.storage.from('receipts').upload(path, arrayBuffer, {
     contentType: magic.mime,

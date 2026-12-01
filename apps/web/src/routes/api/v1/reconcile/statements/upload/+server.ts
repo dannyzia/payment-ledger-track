@@ -97,7 +97,8 @@ export const POST: RequestHandler = async (event) => {
     throw error(400, 'invalid_month_format: Expected YYYY-MM or YYYY-MM-01');
   }
   const monthPrefix = monthParam ? monthParam.slice(0, 7) : new Date().toISOString().slice(0, 7);
-  const storagePath = `statements/${monthPrefix}/${fileSha256}`;
+  // Center-prefixed so two centers can never collide on (or overwrite) one key.
+  const storagePath = `${caller.centerId}/statements/${monthPrefix}/${fileSha256}`;
 
   // Stream file directly to Supabase private storage
   const { error: uploadErr } = await supabase.storage
