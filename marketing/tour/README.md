@@ -125,14 +125,15 @@ provisioned methods (cash 0%, bKash 1.15%, Visa 1.50%, Mastercard 1.50%, bank tr
 Found by reviewing the live run's stills. The first two are app-side and cannot be fixed
 from this folder.
 
-- **`05-ledger` is not usable yet.** At 390 px the row squeezes its left block below its own
-  content width, so the entry number runs under the method chip (`E-202611-000` then the chip over
-  it) and the customer name is hidden. The search placeholder is also clipped. Needs a
-  narrow-width fix in `apps/web/src/lib/ui/LedgerRow.svelte` (hide the entry number or stack
-  the row under `sm`), then re-shoot with `TOUR_FILE_LIVE_ENTRY=0`.
-- **`07-reconcile` is an empty state:** "No statements recorded for 2026-11", because no
-  statement has ever been created in the DEMO centre. Creating one is a write to the ledger
-  side of the app; decide before adding it.
+- **`05-ledger` is fixed (2026-11-29).** `LedgerRow.svelte` now stacks below `sm`, so the entry
+  number, customer name, method chip and amounts each get their own line at 390 px. The still in
+  `shots/` is from the fixed production build.
+- **`07-reconcile` is populated (2026-11-29).** One Mode A statement was filed on DEMO for
+  2026-11 (Combined Card Fees, ৳283.50, reconciled at zero variance). The overview opens on the
+  current month, which has no statements, so the capture deep-links `/reconcile?month=2026-11`
+  (override with `TOUR_RECONCILE_MONTH`) and waits for the `Reconciled` chip before shooting.
+  Filing another statement for a month that already has one is refused by the RPC; supersede
+  from the overview instead.
 - **`10-admin-hub` counts are real but odd:** "15 active" payment methods (the stale
   duplicate method rows in CLT-R-026) against 5 configured channels. Fix the duplicates or
   drop that card from the scene.
@@ -151,4 +152,4 @@ from this folder.
 
 - WhatsApp: send the `.mp4` directly if under 16 MB. 720x1280 H.264 at roughly 45 s fits.
 - Email: link to the video, do not embed it.
-- Add `marketing/tour/shots/` and rendered videos to `.gitignore`.
+- `shots/` is tracked in this repo; keep rendered videos out of it.

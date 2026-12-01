@@ -323,13 +323,17 @@
           bind:value={vatMode}
           class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
         >
-          <option value="manual">Manual Entry (Staff inputs exact VAT amount)</option>
-          <option value="percent_of_gross"
-            >Percent of Gross (e.g. 5% applied directly to gross)</option
-          >
-          <option value="percent_inclusive">Percent Inclusive (VAT included in gross amount)</option
-          >
+          <option value="manual">Manual Entry</option>
+          <option value="percent_of_gross">Percent of Gross</option>
+          <option value="percent_inclusive">Percent Inclusive</option>
         </select>
+        <p class="text-[11px] text-[var(--muted)] mt-1">
+          {vatMode === 'manual'
+            ? 'Staff inputs exact VAT amount'
+            : vatMode === 'percent_of_gross'
+              ? 'Applied directly to gross'
+              : 'Included in gross amount'}
+        </p>
       </div>
 
       {#if vatMode !== 'manual'}

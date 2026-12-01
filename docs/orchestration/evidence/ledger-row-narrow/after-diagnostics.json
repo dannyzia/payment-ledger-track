@@ -1,0 +1,542 @@
+{
+  "360": {
+    "scrollWidth": 360,
+    "clientWidth": 360,
+    "rows": [
+      {
+        "number": {
+          "text": "E-202611-000003",
+          "left": 41,
+          "right": 319,
+          "top": 311,
+          "bottom": 327,
+          "width": 278,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Seat live probe, corrected",
+          "left": 41,
+          "right": 214,
+          "top": 331,
+          "bottom": 351,
+          "width": 173,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 41,
+          "right": 92,
+          "top": 390,
+          "bottom": 412,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 181,
+          "right": 319,
+          "top": 375,
+          "bottom": 427,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 181,
+          "right": 319,
+          "top": 411,
+          "bottom": 427,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      },
+      {
+        "number": {
+          "text": "E-202611-000002",
+          "left": 41,
+          "right": 319,
+          "top": 469,
+          "bottom": 485,
+          "width": 278,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Seat live probe",
+          "left": 41,
+          "right": 142,
+          "top": 489,
+          "bottom": 509,
+          "width": 101,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 41,
+          "right": 92,
+          "top": 548,
+          "bottom": 570,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 181,
+          "right": 319,
+          "top": 533,
+          "bottom": 585,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 181,
+          "right": 319,
+          "top": 569,
+          "bottom": 585,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      },
+      {
+        "number": {
+          "text": "E-202611-000001",
+          "left": 41,
+          "right": 319,
+          "top": 627,
+          "bottom": 643,
+          "width": 278,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Audit probe",
+          "left": 41,
+          "right": 120,
+          "top": 647,
+          "bottom": 667,
+          "width": 79,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 41,
+          "right": 92,
+          "top": 706,
+          "bottom": 728,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 181,
+          "right": 319,
+          "top": 691,
+          "bottom": 743,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 181,
+          "right": 319,
+          "top": 727,
+          "bottom": 743,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      }
+    ],
+    "search": {
+      "placeholder": "Search ID, customer, ref, #LOCAL...",
+      "contentWidth": 278,
+      "placeholderWidth": 224,
+      "clipped": false,
+      "inputWidth": 312
+    },
+    "dayHeader": {
+      "text": "2026-11-16 Units: 1 Gross: ৳1,000.00 Deductions: -৳420.00 Net: ৳580.00",
+      "scrollWidth": 312,
+      "clientWidth": 312
+    }
+  },
+  "390": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "rows": [
+      {
+        "number": {
+          "text": "E-202611-000003",
+          "left": 41,
+          "right": 349,
+          "top": 311,
+          "bottom": 327,
+          "width": 308,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Seat live probe, corrected",
+          "left": 41,
+          "right": 214,
+          "top": 331,
+          "bottom": 351,
+          "width": 173,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 41,
+          "right": 92,
+          "top": 390,
+          "bottom": 412,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 211,
+          "right": 349,
+          "top": 375,
+          "bottom": 427,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 211,
+          "right": 349,
+          "top": 411,
+          "bottom": 427,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      },
+      {
+        "number": {
+          "text": "E-202611-000002",
+          "left": 41,
+          "right": 349,
+          "top": 469,
+          "bottom": 485,
+          "width": 308,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Seat live probe",
+          "left": 41,
+          "right": 142,
+          "top": 489,
+          "bottom": 509,
+          "width": 101,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 41,
+          "right": 92,
+          "top": 548,
+          "bottom": 570,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 211,
+          "right": 349,
+          "top": 533,
+          "bottom": 585,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 211,
+          "right": 349,
+          "top": 569,
+          "bottom": 585,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      },
+      {
+        "number": {
+          "text": "E-202611-000001",
+          "left": 41,
+          "right": 349,
+          "top": 627,
+          "bottom": 643,
+          "width": 308,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Audit probe",
+          "left": 41,
+          "right": 120,
+          "top": 647,
+          "bottom": 667,
+          "width": 79,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 41,
+          "right": 92,
+          "top": 706,
+          "bottom": 728,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 211,
+          "right": 349,
+          "top": 691,
+          "bottom": 743,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 211,
+          "right": 349,
+          "top": 727,
+          "bottom": 743,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      }
+    ],
+    "search": {
+      "placeholder": "Search ID, customer, ref, #LOCAL...",
+      "contentWidth": 308,
+      "placeholderWidth": 224,
+      "clipped": false,
+      "inputWidth": 342
+    },
+    "dayHeader": {
+      "text": "2026-11-16 Units: 1 Gross: ৳1,000.00 Deductions: -৳420.00 Net: ৳580.00",
+      "scrollWidth": 342,
+      "clientWidth": 342
+    }
+  },
+  "768": {
+    "scrollWidth": 768,
+    "clientWidth": 768,
+    "rows": [
+      {
+        "number": {
+          "text": "E-202611-000003",
+          "left": 297,
+          "right": 400,
+          "top": 286,
+          "bottom": 302,
+          "width": 103,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Seat live probe, corrected",
+          "left": 412,
+          "right": 585,
+          "top": 276,
+          "bottom": 296,
+          "width": 173,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 522,
+          "right": 573,
+          "top": 283,
+          "bottom": 305,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 589,
+          "right": 727,
+          "top": 268,
+          "bottom": 320,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 589,
+          "right": 727,
+          "top": 304,
+          "bottom": 320,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": true,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      },
+      {
+        "number": {
+          "text": "E-202611-000002",
+          "left": 297,
+          "right": 400,
+          "top": 380,
+          "bottom": 396,
+          "width": 103,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Seat live probe",
+          "left": 412,
+          "right": 513,
+          "top": 370,
+          "bottom": 390,
+          "width": 101,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 522,
+          "right": 573,
+          "top": 377,
+          "bottom": 399,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 589,
+          "right": 727,
+          "top": 362,
+          "bottom": 414,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 589,
+          "right": 727,
+          "top": 398,
+          "bottom": 414,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      },
+      {
+        "number": {
+          "text": "E-202611-000001",
+          "left": 297,
+          "right": 400,
+          "top": 474,
+          "bottom": 490,
+          "width": 103,
+          "truncated": false
+        },
+        "customer": {
+          "text": "Audit probe",
+          "left": 412,
+          "right": 491,
+          "top": 464,
+          "bottom": 484,
+          "width": 79,
+          "truncated": false
+        },
+        "chip": {
+          "text": "Cash",
+          "left": 522,
+          "right": 573,
+          "top": 471,
+          "bottom": 493,
+          "width": 51,
+          "truncated": false
+        },
+        "amounts": {
+          "text": "৳1,000.00 Deductions: -৳420.00 Net: ৳580",
+          "left": 589,
+          "right": 727,
+          "top": 456,
+          "bottom": 508,
+          "width": 138,
+          "truncated": false
+        },
+        "net": {
+          "text": "Net: ৳580.00",
+          "left": 589,
+          "right": 727,
+          "top": 492,
+          "bottom": 508,
+          "width": 138,
+          "truncated": false
+        },
+        "overlaps": {
+          "numberXchip": false,
+          "customerXchip": false,
+          "numberXamounts": false,
+          "customerXamounts": false
+        },
+        "outsideRowRight": false
+      }
+    ],
+    "search": {
+      "placeholder": "Search ID, customer, ref, #LOCAL...",
+      "contentWidth": 319,
+      "placeholderWidth": 224,
+      "clipped": false,
+      "inputWidth": 353
+    },
+    "dayHeader": {
+      "text": "2026-11-16 Units: 1 Gross: ৳1,000.00 Deductions: -৳420.00 Net: ৳580.00",
+      "scrollWidth": 464,
+      "clientWidth": 464
+    }
+  }
+}

@@ -34,6 +34,9 @@ const ALLOW_PRODUCTION_VALUE = 'demo-center-only';
 const ALLOW_PRODUCTION = process.env.TOUR_ALLOW_PRODUCTION ?? '';
 const IS_PRODUCTION = PRODUCTION_HOSTS.includes(new URL(BASE).hostname);
 const UPDATE_GATE = 'Application Update Required';
+// The month that holds the demo statement. /reconcile opens on the current month, which has
+// no statements, so the still would show the empty state. Override with TOUR_RECONCILE_MONTH.
+const RECONCILE_MONTH = process.env.TOUR_RECONCILE_MONTH ?? '2026-11';
 
 test.use({
   baseURL: BASE,
@@ -371,7 +374,11 @@ test('2. capture the tour', async ({ page, context }) => {
   // 06 settlements, 07 reconcile, 08 reports, 09 month close
   await visit(page, '/settlements', 'Monthly Settlements');
   await shot(page, '06-settlements');
-  await visit(page, '/reconcile', 'Statement Reconciliation');
+  // The overview opens on the current month, which has no statements. Deep-link the month
+  // that holds the demo statement rather than typing into the field, so the still has no
+  // focus ring in it.
+  await visit(page, `/reconcile?month=${RECONCILE_MONTH}`, 'Statement Reconciliation');
+  await expect(page.getByText('Reconciled').first()).toBeVisible({ timeout: 20_000 });
   await shot(page, '07-reconcile');
   await visit(page, '/reports', 'Monthly Reports');
   await shot(page, '08-reports');
