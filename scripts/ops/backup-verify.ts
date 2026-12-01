@@ -18,7 +18,7 @@ export interface BackupManifest {
   version: number;
   completedAt: string;
   files: Array<{ key: string; sha256: string; bytes: number }>;
-  storage: { source: string; buckets: string[] };
+  storage: { source: string; buckets: string[]; objects?: number; bytes?: number };
 }
 
 export function parseManifest(raw: string): BackupManifest {
@@ -163,7 +163,15 @@ export function verify(env: NodeJS.ProcessEnv = process.env, now: number = Date.
         `backup_stale: last successful backup is ${formatAge(age)} old (limit 24.0h)`,
       );
     }
-    console.info('backup fresh: ok');
+    for (const bucket of ['receipts', 'statements']) {
+      if (!manifest.storage.buckets.includes(bucket)) {
+        throw new Error(`backup_incomplete: storage bucket ${bucket} was not archived`);
+      }
+    }
+    console.info(
+      `backup fresh: ok (${String(manifest.storage.objects ?? 0)} storage objects, ` +
+        `${String(manifest.storage.bytes ?? 0)} bytes)`,
+    );
   } finally {
     if (temporary) fs.rmSync(temporary, { force: true });
   }

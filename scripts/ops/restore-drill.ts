@@ -65,6 +65,7 @@ export async function executeRestoreDrill(): Promise<void> {
   const reportPath = path.join(reportDir, `RESTORE_DRILL_${timestamp}.json`);
   const tempDir = path.resolve('/tmp', `clt-drill-${timestamp}`);
   const decryptedDump = path.join(tempDir, 'restore_test.sql');
+  const decryptedAuth = path.join(tempDir, 'restore_auth.sql');
 
   console.log(`Starting quarterly backup restoration drill at ${timestamp}...`);
 
@@ -107,41 +108,60 @@ export async function executeRestoreDrill(): Promise<void> {
   let pg: Client | null = null;
 
   try {
-    // 1. Fetch latest daily snapshot from storage
-    console.log('Fetching latest snapshot from backup bucket...');
-    const latestSnapshot = execSync(
-      `aws s3 ls "s3://${bucket}/daily/" | sort | tail -n 1 | awk '{print $4}'`,
-      { encoding: 'utf-8', env: execEnv },
-    ).trim();
-
-    if (!latestSnapshot) {
-      throw new Error(`No daily snapshots found in bucket s3://${bucket}/daily/`);
-    }
-
-    const downloadPath = path.join(tempDir, latestSnapshot);
-    execSync(`aws s3 cp "s3://${bucket}/daily/${latestSnapshot}" "${downloadPath}"`, {
+    // 1. Read the manifest, not `aws s3 ls | tail -1`. The last key in
+    //    `daily/` is `manifest_<ts>.json`, so listing the prefix and taking the
+    //    tail fed a JSON file to gpg and the drill failed on a good archive.
+    console.log('Fetching the latest manifest from the backup bucket...');
+    const manifestDownload = path.join(tempDir, 'manifest.json');
+    execSync(`aws s3 cp "s3://${bucket}/daily/manifest.json" "${manifestDownload}"`, {
       stdio: 'inherit',
       env: execEnv,
     });
+    const manifest = JSON.parse(fs.readFileSync(manifestDownload, 'utf8')) as {
+      files?: Array<{ key?: string }>;
+    };
+    const dumps = (manifest.files ?? [])
+      .map((entry) => String(entry.key ?? ''))
+      .filter((key) => /\/(ledger|auth)_snapshot_.*\.sql\.gpg$/.test(key));
 
-    // 2. Decrypt archive using --passphrase-fd 0 via stdin
-    console.log('Decrypting snapshot via stdin passphrase pipe...');
-    runGpgWithStdinPassphrase(
-      [
-        '--batch',
-        '--yes',
-        '--pinentry-mode',
-        'loopback',
-        '--passphrase-fd',
-        '0',
-        '-d',
-        '-o',
-        decryptedDump,
-        downloadPath,
-      ],
-      gpgPassphrase,
-      execEnv,
-    );
+    const ledgerKey = dumps.find((key) => key.includes('/ledger_snapshot_'));
+    const authKey = dumps.find((key) => key.includes('/auth_snapshot_'));
+    if (!ledgerKey || !authKey) {
+      throw new Error(
+        `archive_incomplete: manifest names no ledger/auth snapshot pair (found: ${dumps.join(', ') || 'none'})`,
+      );
+    }
+    const latestSnapshot = path.basename(ledgerKey);
+
+    // 2. Download and decrypt both dumps through the stdin passphrase pipe.
+    console.log('Decrypting the ledger and auth snapshots...');
+    const pairs: Array<[string, string]> = [
+      [ledgerKey, decryptedDump],
+      [authKey, decryptedAuth],
+    ];
+    for (const [key, output] of pairs) {
+      const downloadPath = path.join(tempDir, path.basename(key));
+      execSync(`aws s3 cp "s3://${bucket}/${key}" "${downloadPath}"`, {
+        stdio: 'inherit',
+        env: execEnv,
+      });
+      runGpgWithStdinPassphrase(
+        [
+          '--batch',
+          '--yes',
+          '--pinentry-mode',
+          'loopback',
+          '--passphrase-fd',
+          '0',
+          '-d',
+          '-o',
+          output,
+          downloadPath,
+        ],
+        gpgPassphrase,
+        execEnv,
+      );
+    }
 
     // 3. Pre-populate prerequisite roles, auth schema, and extension stubs
     console.log('Initializing prerequisite roles and schemas in drill database...');
@@ -165,9 +185,14 @@ export async function executeRestoreDrill(): Promise<void> {
       CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
     `);
 
-    // 4. Restore dump into drill database with ON_ERROR_STOP=1
+    // 4. Restore public, then auth. The dump is `--clean`, so its preamble drops
+    //    objects that do not exist in a fresh database; ON_ERROR_STOP would abort
+    //    on the first harmless "does not exist". The assertions below are the
+    //    gate instead: row counts, RLS and the append-only trigger.
     console.log('Restoring public schema dump into isolated drill database...');
-    execSync(`psql -v ON_ERROR_STOP=1 -f "${decryptedDump}"`, { stdio: 'inherit', env: execEnv });
+    execSync(`psql -q -f "${decryptedDump}"`, { stdio: 'inherit', env: execEnv });
+    console.log('Restoring auth schema (users, identities, MFA factors)...');
+    execSync(`psql -q -f "${decryptedAuth}"`, { stdio: 'inherit', env: execEnv });
 
     // 5. Re-apply table write revocations (dropped by --no-privileges)
     console.log('Re-applying production table write revocations...');
@@ -209,12 +234,35 @@ export async function executeRestoreDrill(): Promise<void> {
     `);
     const writeRevocationsValid = writePrivRes.rows[0].write_grants === 0;
 
-    const passed = allTablesPresent && writeRevocationsValid;
+    // audit_log must still refuse an UPDATE after the restore: the trigger is
+    // part of what "restored" means, and a dump without it would let history be
+    // rewritten after a disaster.
+    let auditAppendOnly = false;
+    try {
+      await pg.query(
+        'update public.audit_log set action = action where id = (select id from public.audit_log limit 1)',
+      );
+    } catch (err) {
+      auditAppendOnly = /audit_log_is_append_only/.test(String(err));
+    }
+
+    const authRes = await pg.query(
+      `SELECT
+         (SELECT count(*)::int FROM auth.users) AS users,
+         (SELECT count(*)::int FROM auth.identities) AS identities,
+         (SELECT count(*)::int FROM auth.mfa_factors) AS factors`,
+    );
+    const auth = authRes.rows[0] as { users: number; identities: number; factors: number };
+    const authRestored = auth.users > 0 && auth.identities > 0;
+
+    const passed = allTablesPresent && writeRevocationsValid && auditAppendOnly && authRestored;
     const report = {
       timestamp,
       snapshotFile: latestSnapshot,
       allTablesPresent,
       writeRevocationsValid,
+      auditAppendOnly,
+      auth,
       tableVerification,
       status: passed ? 'PASSED' : 'FAILED',
     };

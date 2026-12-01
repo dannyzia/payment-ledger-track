@@ -1,114 +1,295 @@
-# Backup and PITR Restore Runbook — Cosmo Ledger Track
+# Backup, Restore and Retention Runbook — Cosmo Ledger Track
 
-Plan 021 §6.10. Two independent recovery paths: Supabase Point-in-Time Recovery
-(managed) and the off-Supabase encrypted archive (cold restore).
+Last audited: 2026-12-01 on branch `fix/backup-pipeline`. Two independent recovery
+paths: Supabase managed backups/PITR (hot) and the off-Supabase encrypted archive
+(cold). §8 records the last drill.
 
-## 1. Supabase Point-in-Time Recovery (PITR)
+## 0. State at the audit
 
-Supabase maintains Continuous WAL archiving with a 7-day retention horizon
-[UNVERIFIED: Supabase Pro tier 7-day PITR retention is an add-on or
-tier-dependent feature; verify exact SLA and pricing tier before production
-launch].
+- The nightly workflow has been red every night since at least 2026-11-24. Every
+  run failed at **Execute Backup Export** with
+  `backup_export_failed: missing_environment: DIRECT_DATABASE_URL, BACKUP_GPG_PASSPHRASE, BACKUP_STORAGE_BUCKET, BACKUP_STORAGE_SOURCE, BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY`.
+  No repository secret is set (`gh secret list` is empty), so **no off-Supabase
+  archive exists**. Supabase's own backups are the only recovery path today.
+- Issue #4 `Nightly backup failed` is open and has been commented on each night.
 
-To restore to a specific timestamp (e.g. prior to an incident):
-1. Navigate to Supabase Dashboard -> Database -> Backups -> Point in Time.
-2. Select target recovery timestamp in Asia/Dhaka time (`YYYY-MM-DD HH:mm:ss`).
-3. Trigger `Restore to Timestamp`.
-4. Recovery completes into a cloned project instance with a new project reference ID.
-5. **Mandatory Environment Synchronization**: Update all five environment variables in Vercel and CI secret configurations to point to the cloned project:
-   - `DATABASE_URL`: Updated pooler connection string (port 6543).
-   - `DIRECT_DATABASE_URL`: Updated direct database connection string (port 5432).
-   - `PUBLIC_SUPABASE_URL`: Updated project URL (`https://<NEW_PROJECT_ID>.supabase.co`).
-   - `PUBLIC_SUPABASE_ANON_KEY`: Updated project anon key.
-   - `SUPABASE_SERVICE_ROLE_KEY`: Updated project service role key.
-6. Verify ledger invariant:
-   ```sql
-   SELECT count(*) FROM entries WHERE status = 'active';
-   ```
+## 1. Supabase managed backups and PITR
 
-## 2. Off-Supabase Disaster Recovery (Cold Restore)
+**UNVERIFIED — do not act on this section until it is checked in the dashboard.**
 
-The nightly job writes to `s3://<BACKUP_STORAGE_BUCKET>/daily/`:
+| Question | Answer |
+|---|---|
+| Plan | UNVERIFIED (no Supabase MCP server was connected to this session, and the CLI has no access token) |
+| Daily automatic backups | UNVERIFIED; Free tier keeps none, Pro keeps 7 daily |
+| PITR | UNVERIFIED; Pro offers a 7-day add-on, higher tiers more |
+| Retention | UNVERIFIED — must be read from Dashboard → Database → Backups |
+
+To confirm: Supabase Dashboard → Project Settings → **Billing** for the plan, then
+**Database → Backups** for the automatic backups and the PITR window. Record the
+numbers here with the date. Supabase's own backups live in the same account as
+the project: they are **not** an off-Supabase copy.
+
+PITR restore steps (unchanged, but confirm the tier first):
+1. Dashboard → Database → Backups → Point in Time.
+2. Pick the timestamp in Asia/Dhaka.
+3. Restore. It lands in a **new** project ref.
+4. Update every environment that talks to the old ref: `PUBLIC_SUPABASE_URL`,
+   `PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`,
+   `DIRECT_DATABASE_URL` — in Vercel and in the repository secrets.
+5. Verify: `SELECT count(*) FROM entries WHERE status = 'active';`
+
+## 2. The off-Supabase archive
+
+`scripts/ops/backup-export.ts`, run by `.github/workflows/daily-backup.yml` at
+20:00 UTC (02:00 Asia/Dhaka).
 
 | Object | Contents |
 |---|---|
-| `ledger_snapshot_<timestamp>.sql.gpg` | `public` schema, dumped with `--clean --if-exists` |
-| `auth_snapshot_<timestamp>.sql.gpg` | `auth` schema: users, identities, MFA factors. Without it a restore brings back no logins and no 2FA enrolment |
-| `manifest.json` | the latest run: `completedAt`, each file's S3 key, SHA-256 and size, and the Storage buckets synced |
-| `manifest_<timestamp>.json` | the same record, kept per run |
-| `storage/receipts/`, `storage/statements/` | the two private buckets the app creates (`receipts`, `statements`) |
+| `daily/ledger_snapshot_<ts>.sql.gpg` | `public` schema, dumped with `--clean --if-exists` |
+| `daily/auth_snapshot_<ts>.sql.gpg` | `auth` schema: users, identities, MFA factors and the `public.fn_auth_users_*` triggers |
+| `daily/manifest.json`, `daily/manifest_<ts>.json` | run record: file keys, SHA-256, sizes, storage buckets and object counts |
+| `storage/receipts/…`, `storage/statements/…` | the two app buckets, mirrored from Storage |
 
-If the primary Supabase project is lost or inaccessible:
-1. Locate the latest `manifest.json` in `s3://<BACKUP_STORAGE_BUCKET>/daily/` and note the file names and sizes it records.
-2. Decrypt both dumps using stdin pipe (never shell arguments):
+### 2.1 Repository secrets (names and purpose only)
+
+The workflow reads exactly these. Nothing else.
+
+| Secret | Purpose |
+|---|---|
+| `PROD_DIRECT_DATABASE_URL` | Direct Postgres URL, port **5432** (the pooler cannot `pg_dump`), with `?sslmode=require`. Should become `clt_backup_reader` — see §5 |
+| `BACKUP_GPG_PASSPHRASE` | AES-256 passphrase for both dumps, fed to gpg on stdin. Store the same value in the password manager; without it the archive is unreadable |
+| `BACKUP_STORAGE_BUCKET` | Destination bucket for the archive (AWS S3) |
+| `BACKUP_STORAGE_SOURCE` | The **Supabase Storage S3 endpoint**: `https://<project-ref>.storage.supabase.co/storage/v1/s3`. Not a bucket path |
+| `BACKUP_STORAGE_ACCESS_KEY_ID` | Supabase **Storage** S3 access key (Dashboard → Storage → S3 access keys). Reads `receipts` and `statements` only |
+| `BACKUP_STORAGE_SECRET_ACCESS_KEY` | The matching Storage S3 secret |
+| `BACKUP_ACCESS_KEY_ID` | AWS access key for the **destination** bucket (put/`s3:ListBucket` on that bucket only) |
+| `BACKUP_SECRET_ACCESS_KEY` | The matching AWS secret |
+| `BACKUP_STORAGE_REGION` | Optional. Defaults to `ap-southeast-1` |
+
+Two credential pairs are required. The Supabase Storage keys cannot write to AWS
+and the AWS keys cannot list Supabase Storage; the previous single pair pointed
+the sync at an S3 path the keys could not reach.
+
+### 2.2 The Storage step, and why it used to fail
+
+`aws s3 sync` applies `--endpoint-url` to **both** sides of a sync, so one call
+cannot copy from Supabase Storage into an AWS bucket. The export now:
+1. probes `s3://receipts` and `s3://statements` at the Storage endpoint and fails
+   with `storage_bucket_unreachable: <bucket> at <endpoint>` if they cannot be listed;
+2. downloads each bucket into a 0700 temp directory with the Storage keys;
+3. uploads that directory to `s3://<BACKUP_STORAGE_BUCKET>/storage/<bucket>` with `--sse AES256`.
+
+There is no `catch` around any of it: a failure exits non-zero with a named error
+and the workflow goes red. The only `finally` deletes the temp directory.
+
+### 2.3 Local drill mode
+
+Set `BACKUP_LOCAL_DIR` to write the whole archive to a directory instead of S3,
+and `BACKUP_STORAGE_LOCAL_DIR` to a directory laid out as `<dir>/<bucket>/<object>`
+as the stand-in for the Storage endpoint:
+
+```bash
+DIRECT_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:54322/postgres?sslmode=disable" \
+BACKUP_GPG_PASSPHRASE=... BACKUP_LOCAL_DIR=/tmp/clt-archive \
+BACKUP_STORAGE_LOCAL_DIR=/tmp/clt-storage-mirror \
+npx tsx scripts/ops/backup-export.ts
+```
+
+Local Postgres has no TLS, so `sslmode=disable` is required; production keeps
+`sslmode=require` and the script refuses to silently downgrade it.
+
+## 3. Cold restore
+
+Restore order matters: the `auth` dump creates triggers that call
+`public.fn_auth_users_*`, and the `public` dump creates policies that call
+`auth.uid()`. Neither can go first on its own.
+
+1. Provision a new PostgreSQL 15+ database (Supabase project, or a local one).
+2. Decrypt both dumps. Decrypt the **ledger** file first; if it fails, stop:
    ```bash
    for f in ledger_snapshot auth_snapshot; do
      gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -d \
-       -o "${f}.sql" "${f}_<timestamp>.sql.gpg"
+       -o "/tmp/${f}.sql" "daily/${f}_<timestamp>.sql.gpg"
    done
    ```
-3. Provision new PostgreSQL 15+ instance.
-4. Restore the auth schema **first** (it has no `--clean`, so it must land before the public dump references it):
-   ```bash
-   psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 -f auth_snapshot.sql
-   ```
-   Only if `auth_snapshot.sql` is unavailable (an archive predating this runbook) do you fall back to the stub below, and then every user must re-enrol:
-5. Pre-populate prerequisite roles and extension stubs before restoring the public dump:
+3. Create the `auth` schema and the two functions the public policies need:
    ```sql
-   DO $$ BEGIN
-     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon; END IF;
-     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
-     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'service_role') THEN CREATE ROLE service_role; END IF;
-   END $$;
-   CREATE EXTENSION IF NOT EXISTS pgcrypto;
    CREATE SCHEMA IF NOT EXISTS auth;
-   CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email text, raw_app_meta_data jsonb DEFAULT '{}'::jsonb);
    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULL::uuid $$;
    CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
    ```
-6. Execute the public restoration script with `ON_ERROR_STOP=1`:
+4. Restore **public**:
    ```bash
-   psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 -f ledger_snapshot.sql
+   psql "$NEW_DATABASE_URL" -q -f /tmp/ledger_snapshot.sql
    ```
-7. Re-apply table write revocations and service role grants:
+   Do **not** pass `-v ON_ERROR_STOP=1`. The dump is `--clean`, so it begins with
+   `DROP POLICY … ON public.<table>` and `ALTER TABLE IF EXISTS`; in a fresh
+   database those objects do not exist and the run would abort on the first
+   harmless error. Expect a handful of `does not exist` lines in the preamble.
+5. Restore **auth**, which replaces the stub functions with the real ones and
+   re-creates the profile triggers:
+   ```bash
+   psql "$NEW_DATABASE_URL" -q -f /tmp/auth_snapshot.sql
+   ```
+   Images of this dump also create `auth` and its functions, so expect
+   `schema "auth" already exists` and two `function … already exists` errors.
+6. Re-apply the privilege model dropped by `--no-privileges`:
    ```sql
    REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
    GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;
    REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
    GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
    ```
-8. Sync storage files back into the new project's buckets:
+7. Run the verification in §4. A restore that does not pass §4 is not a restore.
+8. Storage: upload `storage/<bucket>/…` back into the project's `receipts` and
+   `statements` buckets with the Storage S3 keys:
    ```bash
    for bucket in receipts statements; do
-     aws s3 sync "s3://<BACKUP_STORAGE_BUCKET>/storage/${bucket}/" "s3://<NEW_STORAGE_ENDPOINT>/${bucket}/"
+     aws s3 sync "s3://<BACKUP_STORAGE_BUCKET>/storage/${bucket}/" "s3://${bucket}" \
+       --endpoint-url "https://<project-ref>.storage.supabase.co/storage/v1/s3" \
+       --region ap-southeast-1
    done
    ```
-9. Execute verification suite against restored database.
+   Then open one receipt and one statement in the app (`GET
+   /api/v1/settlements/receipts/signed-url`). A 200 with a signed URL that
+   downloads is the proof; listing a bucket is not.
+9. Point the app at the restored project (§1 step 4) before it serves traffic.
 
-### 2.1 Verifying the archive is alive
+## 4. Post-restore verification
 
-`scripts/ops/backup-verify.ts` answers one question: did a backup finish in the last 24 hours?
+```sql
+-- 20 tables, all present, counts compared with the pre-incident snapshot
+SELECT table_name FROM information_schema.tables
+ WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1;
 
-```bash
-# CI: reads the manifest the export just wrote
-tsx scripts/ops/backup-verify.ts
+-- RLS must be on for all 20 and the policies back
+SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity;   -- expect 20
+SELECT count(*) FROM pg_policies WHERE schemaname = 'public';            -- expect 18
 
-# Operator, against the bucket
-BACKUP_STORAGE_BUCKET=<bucket> tsx scripts/ops/backup-verify.ts
+-- auth: users, identities and MFA factors
+SELECT (SELECT count(*) FROM auth.users),
+       (SELECT count(*) FROM auth.identities),
+       (SELECT count(*) FROM auth.mfa_factors);
 
-# The verifier's own checks, offline, no AWS
-tsx scripts/ops/backup-verify.ts --self-test
+-- append-only history survived the restore (must raise, not update)
+UPDATE public.audit_log SET action = action
+ WHERE id = (SELECT id FROM public.audit_log LIMIT 1);  -- ERROR: 403 audit_log_is_append_only
 ```
 
-It exits non-zero with `backup_stale` (older than 24 h), `backup_manifest_missing` or `backup_manifest_unavailable`. The nightly workflow runs it after the export and opens a `Nightly backup failed` issue on any failure, so a silent week cannot repeat.
+## 5. Read-only database role for the dump
 
-The export fails loudly on a missing secret rather than exiting quietly: `missing_environment: <names>`. `BACKUP_STORAGE_SOURCE` must name an S3-compatible base the backup keys can read; if the Supabase plan does not expose Storage over S3, that sync is the blocker, not something to skip.
+The dump currently runs as `postgres`, the cluster superuser. One leaked CI
+secret would then mean `DROP TABLE` and a full read of every tenant. Replace it.
 
-[UNVERIFIED] A 7-year lifecycle rule on the destination bucket is a requirement, not a verified configuration; confirm it in the bucket policy before claiming retention.
+SQL: [`docs/runbooks/backup_reader_role.sql`](./backup_reader_role.sql) — run it
+**once**, on the project you are backing up, with the database owner password.
+It is deliberately not in `supabase/migrations`: it creates a login and a
+credential, which migrations must not own.
 
-## 3. Scheduled Drills
+1. Generate a 32+ character password in your password manager.
+2. Run it, passing the password as a psql variable so it never enters the SQL text
+   or your shell history file:
+   ```bash
+   psql "$DIRECT_DATABASE_URL" -v ON_ERROR_STOP=1 \
+     -v backup_password='<generated>' \
+     -f docs/runbooks/backup_reader_role.sql
+   ```
+3. Prove it reads: `psql "$DIRECT_DATABASE_URL" -U clt_backup_reader -c 'select count(*) from public.entries;'`
+   and the same against `auth.users`.
+4. Prove it cannot write: `psql "$DIRECT_DATABASE_URL" -U clt_backup_reader -c 'create table public.nope(id int);'`
+   must fail with `cannot execute CREATE TABLE in a read-only transaction`.
+5. Set the repository secret `PROD_DIRECT_DATABASE_URL` to
+   `postgresql://clt_backup_reader:<password>@db.<ref>.supabase.co:5432/postgres?sslmode=require`
+   and re-run the workflow manually.
 
-`scripts/ops/restore-drill.ts` automates §2 into the isolated scratch database
-`clt_restore_drill` (port 54322; it refuses Studio 54323 and the primary DB) and
-writes `docs/orchestration/reports/RESTORE_DRILL_<timestamp>.json` with per-table
-row counts and a write-revocation check. Run it quarterly, and record the report.
+The role gets `pg_read_all_data` and `default_transaction_read_only = on`, with
+`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`. The script
+asserts those attributes and raises `403 role_not_read_only` if one is missing.
+
+## 6. Seven-year retention on the backup bucket
+
+The destination is **AWS S3** (the workflow calls `aws s3 cp --sse AES256` with no
+custom endpoint, region `ap-southeast-1`). Confirm the bucket's account before
+applying: this has not been executed from here and the bucket is **not
+configured** — `manifest` uploads currently have no expiry rule at all.
+
+`Days: 2557` is 7 years including leap days.
+
+Console: S3 → the bucket → **Management** → **Lifecycle rules** → *Create lifecycle rule*
+1. Name: `keep-7-years`.
+2. Scope: *Apply to all objects in the bucket*. Tick the acknowledgement.
+3. Lifecycle rule actions: **Expire current versions of objects** → **2557** days
+   after object creation. If versioning is on, also **Permanently delete
+   noncurrent versions** → 30 days after they become noncurrent (keeps aborted
+   uploads from accumulating).
+4. (Recommended, separate rule) **Transition current versions** to
+   `Glacier Instant Retrieval` after 90 days, `Deep Archive` after 365 days. A
+   restore drill needs the object within hours, so do not go below Instant
+   Retrieval without checking retrieval time.
+5. Save, then verify it is actually there.
+
+CLI (same rule, written to a file and applied):
+```bash
+cat > lifecycle.json <<'JSON'
+{
+  "Rules": [
+    {
+      "ID": "keep-7-years",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "" },
+      "Expiration": { "Days": 2557 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 30 }
+    }
+  ]
+}
+JSON
+aws s3api put-bucket-lifecycle-configuration \
+  --bucket "$BACKUP_STORAGE_BUCKET" --lifecycle-configuration file://lifecycle.json
+aws s3api get-bucket-lifecycle-configuration --bucket "$BACKUP_STORAGE_BUCKET"
+```
+Then confirm object-lock/versioning only if you need immutability against a
+compromised key: `aws s3api get-bucket-versioning`. Object Lock cannot be added
+to an existing bucket, so record that decision rather than assuming it.
+
+## 7. Scheduled drills
+
+`scripts/ops/restore-drill.ts` runs the same procedure against the destination
+bucket into the scratch database `clt_restore_drill` (it refuses Studio 54323).
+It reads `daily/manifest.json` and restores both the ledger and auth dumps, then
+asserts: 18 expected tables present, zero write grants for `anon`/`authenticated`,
+`audit_log` still append-only, and non-zero `auth.users` / `auth.identities`. It
+writes `docs/orchestration/reports/RESTORE_DRILL_<timestamp>.json`. Run quarterly.
+
+## 8. Drill record — 2026-12-01 (local only)
+
+Environment: local Supabase (`127.0.0.1:54322`), branch `fix/backup-pipeline`.
+Archive taken with the export script in local mode against the dev database
+(3 centres, 16 entries, 5 auth users) and with two objects seeded into
+`receipts` and `statements`. Restored into a **fresh** database
+`clt_restore_drill` on the same local cluster.
+
+| Check | Result |
+|---|---|
+| Archive | 2 encrypted dumps (66 KB ledger, 31 KB auth), 2 storage objects, manifest written |
+| Table present | 20/20 |
+| Row counts vs source, all 20 tables | **20/20 exact** (entries 16/16, audit_log 33/33, sync_ops 18/18, devices 69/69, profiles 5/5, statements 4/4) |
+| RLS enabled / policies | 20 tables, 18 policies |
+| `audit_log` append-only | `UPDATE` and `DELETE` both rejected with `403 audit_log_is_append_only` |
+| auth restored | 5 users, 5 identities, 1 MFA factor; `encrypted_password` hash byte-identical to the source; `crypt(<known password>, encrypted_password)` returns true **in the restored database** |
+| auth triggers | both `fn_auth_users_*` triggers present on `auth.users` |
+| Storage | both archived PDFs uploaded back into their buckets and fetched through a signed URL: HTTP 200, 16 bytes, `%PDF` |
+
+**How auth was handled, and its limit.** The restore puts the real `auth` schema
+back, so account rows, password hashes and MFA factors survive. Password
+verification was proved with `pgcrypto.crypt()` inside the restored database —
+the same check GoTrue performs. GoTrue itself was **not** re-pointed at the
+restored database in this drill (it is a container bound to `postgres`), so an
+end-to-end sign-in against the restored copy was not executed. In a real
+disaster the restored project has its own GoTrue, and the check above is what
+makes sign-in work.
+
+**Not covered by this drill:** the production S3 endpoint path (no `aws` CLI on
+this machine and no bucket), so only the endpoint parsing, bucket probe and
+two-phase argument construction are exercised by unit tests; PITR (no access);
+and the Supabase plan/backup facts in §1.

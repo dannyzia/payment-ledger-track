@@ -8,22 +8,32 @@ import { MANIFEST_VERSION, type BackupManifest } from './backup-verify';
 /**
  * Off-Supabase encrypted archive — Plan 023 step 2, Goldfish blocker 6.
  *
- * Two behaviours are deliberate and were missing before:
- *   1. Nothing is swallowed. A missing secret, a failed Storage sync or a failed
- *      upload exits non-zero with a named error, so the nightly workflow goes red
- *      and the alert step fires.
+ * Three behaviours are deliberate:
+ *   1. Nothing is swallowed. A missing secret, an unreachable Storage bucket or a
+ *      failed upload exits non-zero with a named error, so the nightly workflow
+ *      goes red and the alert step fires.
  *   2. The archive is complete enough to restore: the public schema, the auth
  *      schema (users and MFA factors), and every Storage bucket the app writes to.
+ *   3. Storage objects are pulled from the Supabase Storage S3 endpoint named by
+ *      BACKUP_STORAGE_SOURCE, then pushed to the destination bucket. They cannot
+ *      be one `aws s3 sync` call: `--endpoint-url` applies to both sides of a
+ *      sync, so a single call either reads from the wrong service or writes to
+ *      it. The old `${BACKUP_STORAGE_SOURCE}/${bucket}` string was neither a
+ *      valid aws path nor a bucket the keys could reach.
  *
  * Secrets are read from the environment only. They are never logged, and the
  * passphrase reaches gpg over stdin, never as an argument.
  */
 
-const REQUIRED_ENV = [
-  'DIRECT_DATABASE_URL',
-  'BACKUP_GPG_PASSPHRASE',
+const DB_ENV = ['DIRECT_DATABASE_URL', 'BACKUP_GPG_PASSPHRASE'] as const;
+const S3_ENV = [
   'BACKUP_STORAGE_BUCKET',
   'BACKUP_STORAGE_SOURCE',
+  // Supabase Storage S3 keys: they can read the source buckets and nothing else.
+  'BACKUP_STORAGE_ACCESS_KEY_ID',
+  'BACKUP_STORAGE_SECRET_ACCESS_KEY',
+  // AWS keys for the destination bucket. They are a different account and a
+  // different credential; the previous single pair could not reach the source.
   'BACKUP_ACCESS_KEY_ID',
   'BACKUP_SECRET_ACCESS_KEY',
 ] as const;
@@ -31,23 +41,68 @@ const REQUIRED_ENV = [
 /** Created by the app itself; the previous runbook named two buckets that do not exist. */
 const STORAGE_BUCKETS = ['receipts', 'statements'] as const;
 
+/**
+ * BACKUP_LOCAL_DIR turns the run into a drill: dumps and encrypts exactly as the
+ * nightly job does, then writes the archive to a local directory instead of
+ * uploading it. It exists so a restore drill can use this script against local
+ * Supabase, where there is no backup bucket.
+ */
+export function localMode(env: NodeJS.ProcessEnv = process.env): string | null {
+  const dir = env.BACKUP_LOCAL_DIR?.trim();
+  return dir ? path.resolve(dir) : null;
+}
+
 /** Where the local pointer to the last successful run is written. */
 export function manifestPath(env: NodeJS.ProcessEnv = process.env): string {
   return env.BACKUP_MANIFEST_PATH?.trim() || path.join(os.tmpdir(), 'clt-backup-manifest.json');
 }
 
 export function assertEnvironment(env: NodeJS.ProcessEnv = process.env): void {
-  const missing = REQUIRED_ENV.filter((name) => !env[name]?.trim());
+  const required = localMode(env) ? [...DB_ENV] : [...DB_ENV, ...S3_ENV];
+  const missing = required.filter((name) => !env[name]?.trim());
   if (missing.length > 0) {
     throw new Error(`missing_environment: ${missing.join(', ')}`);
   }
+}
+
+/**
+ * The Storage S3 endpoint, e.g.
+ *   https://<project-ref>.storage.supabase.co/storage/v1/s3
+ * A bare `s3://bucket/prefix` source is refused: the destination is an S3
+ * bucket and the source is a different S3-compatible service, so the source
+ * has to name an endpoint, not a path.
+ */
+export function parseStorageEndpoint(raw: string): string {
+  const value = raw.trim().replace(/\/+$/, '');
+  if (!value) throw new Error('invalid_storage_endpoint: empty');
+  if (value.startsWith('s3://')) {
+    throw new Error(
+      'invalid_storage_endpoint: BACKUP_STORAGE_SOURCE must be the Supabase Storage S3 endpoint ' +
+        '(https://<project-ref>.storage.supabase.co/storage/v1/s3), not an s3:// path',
+    );
+  }
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`invalid_storage_endpoint: ${value} is not a URL`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error(`invalid_storage_endpoint: ${value} must be http(s)`);
+  }
+  if (url.search || url.hash) {
+    throw new Error(`invalid_storage_endpoint: ${value} must not carry a query or fragment`);
+  }
+  return value;
 }
 
 function run(command: string, args: string[], env: NodeJS.ProcessEnv): void {
   const result = spawnSync(command, args, { env, stdio: ['pipe', 'inherit', 'inherit'] });
   if (result.error) throw result.error;
   if (result.status !== 0) {
-    throw new Error(`${command} exited with status ${String(result.status)}`);
+    throw new Error(
+      `${command} ${args.slice(0, 2).join(' ')} exited with status ${String(result.status)}`,
+    );
   }
 }
 
@@ -81,7 +136,19 @@ function sha256(file: string): string {
   return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-async function uploadAgentFile(
+function countFiles(dir: string): { files: number; bytes: number } {
+  let files = 0;
+  let bytes = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile()) continue;
+    const full = path.join(entry.parentPath ?? dir, entry.name);
+    files += 1;
+    bytes += fs.statSync(full).size;
+  }
+  return { files, bytes };
+}
+
+async function uploadFile(
   file: string,
   bucket: string,
   key: string,
@@ -90,16 +157,111 @@ async function uploadAgentFile(
   run('aws', ['s3', 'cp', file, `s3://${bucket}/${key}`, '--sse', 'AES256'], env);
 }
 
+/** A bucket that does not exist, or that these keys cannot list, fails the run by name. */
+function probeStorageBucket(
+  bucket: string,
+  endpoint: string,
+  region: string,
+  env: NodeJS.ProcessEnv,
+): void {
+  // env carries the Storage source credentials (see sourceEnv below).
+  const result = spawnSync(
+    'aws',
+    ['s3', 'ls', `s3://${bucket}`, '--endpoint-url', endpoint, '--region', region],
+    { env, stdio: ['ignore', 'pipe', 'pipe'] },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = (result.stderr?.toString() ?? '').trim().split('\n').slice(-1)[0] ?? '';
+    throw new Error(
+      `storage_bucket_unreachable: s3://${bucket} at ${endpoint}${detail ? ` (${detail})` : ''}`,
+    );
+  }
+}
+
+/**
+ * Pull one Storage bucket from the Supabase S3 endpoint into a local staging
+ * folder, then push that folder to the destination bucket. Two calls, because
+ * one `aws s3 sync` cannot address two S3 services at once.
+ */
+function syncStorageBucket(
+  bucket: string,
+  stagingRoot: string,
+  endpoint: string,
+  region: string,
+  destination: string,
+  sourceEnv: NodeJS.ProcessEnv,
+  destinationEnv: NodeJS.ProcessEnv,
+): { files: number; bytes: number } {
+  const staging = path.join(stagingRoot, bucket);
+  fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
+
+  probeStorageBucket(bucket, endpoint, region, sourceEnv);
+
+  console.info(`aws s3 sync: s3://${bucket} (${endpoint}) -> staging/${bucket}`);
+  run(
+    'aws',
+    [
+      's3',
+      'sync',
+      `s3://${bucket}`,
+      staging,
+      '--endpoint-url',
+      endpoint,
+      '--region',
+      region,
+      '--only-show-errors',
+    ],
+    sourceEnv,
+  );
+
+  const counts = countFiles(staging);
+  if (counts.files === 0) {
+    console.info(`storage bucket ${bucket} is empty; recording zero objects.`);
+  }
+
+  console.info(`aws s3 sync: staging/${bucket} -> s3://${destination}/storage/${bucket}`);
+  run(
+    'aws',
+    [
+      's3',
+      'sync',
+      staging,
+      `s3://${destination}/storage/${bucket}`,
+      '--sse',
+      'AES256',
+      '--only-show-errors',
+    ],
+    destinationEnv,
+  );
+  return counts;
+}
+
+/** Drill path: copy a bucket mirror laid out as `<dir>/<bucket>/<object path>`. */
+function copyLocalBucket(
+  bucket: string,
+  mirrorRoot: string,
+  archiveRoot: string,
+): { files: number; bytes: number } {
+  const source = path.join(mirrorRoot, bucket);
+  if (!fs.existsSync(source)) {
+    throw new Error(`storage_bucket_unreachable: no local mirror at ${source}`);
+  }
+  const destination = path.join(archiveRoot, 'storage', bucket);
+  fs.mkdirSync(destination, { recursive: true, mode: 0o700 });
+  fs.cpSync(source, destination, { recursive: true });
+  return countFiles(destination);
+}
+
 export async function executeBackupExport(): Promise<void> {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const tempDir = path.resolve(os.tmpdir(), `clt-backup-${timestamp}`);
+  const archiveDir = localMode();
 
   assertEnvironment();
 
   const directDbUrl = process.env.DIRECT_DATABASE_URL as string;
   const passphrase = process.env.BACKUP_GPG_PASSPHRASE as string;
-  const bucket = process.env.BACKUP_STORAGE_BUCKET as string;
-  const storageSource = (process.env.BACKUP_STORAGE_SOURCE as string).replace(/\/+$/, '');
   const region = process.env.BACKUP_STORAGE_REGION || 'ap-southeast-1';
 
   const parsedDb = new URL(directDbUrl);
@@ -116,7 +278,28 @@ export async function executeBackupExport(): Promise<void> {
     AWS_DEFAULT_REGION: region,
   };
 
-  console.info(`Starting off-Supabase archive at ${timestamp}...`);
+  // Reading the Supabase Storage S3 endpoint needs the Storage access keys,
+  // not the destination bucket's AWS keys.
+  const sourceEnv: NodeJS.ProcessEnv = {
+    ...env,
+    AWS_ACCESS_KEY_ID: process.env.BACKUP_STORAGE_ACCESS_KEY_ID,
+    AWS_SECRET_ACCESS_KEY: process.env.BACKUP_STORAGE_SECRET_ACCESS_KEY,
+  };
+
+  const bucket = process.env.BACKUP_STORAGE_BUCKET?.trim() ?? '';
+  const endpoint = archiveDir ? '' : parseStorageEndpoint(process.env.BACKUP_STORAGE_SOURCE ?? '');
+  const mirrorRoot = archiveDir
+    ? path.resolve(process.env.BACKUP_STORAGE_LOCAL_DIR?.trim() || '')
+    : '';
+  if (archiveDir && !process.env.BACKUP_STORAGE_LOCAL_DIR?.trim()) {
+    throw new Error('missing_environment: BACKUP_STORAGE_LOCAL_DIR');
+  }
+
+  console.info(
+    archiveDir
+      ? `Starting off-Supabase archive at ${timestamp} in LOCAL MODE (drill): ${archiveDir}`
+      : `Starting off-Supabase archive at ${timestamp}...`,
+  );
   fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
 
   try {
@@ -156,30 +339,41 @@ export async function executeBackupExport(): Promise<void> {
       encrypted.push({ file: output, key: `daily/${name}` });
     }
 
-    // 4. Upload both, then the manifest that names them.
-    for (const { file, key } of encrypted) {
-      console.info(`aws s3 cp: s3://${bucket}/${key}`);
-      await uploadAgentFile(file, bucket, key, env);
+    // 4. Storage objects, before the upload so a broken bucket fails before
+    //    anything is published as a complete archive.
+    let archivedObjects = 0;
+    let archivedBytes = 0;
+    for (const storageBucket of STORAGE_BUCKETS) {
+      const counts = archiveDir
+        ? copyLocalBucket(storageBucket, mirrorRoot, tempDir)
+        : syncStorageBucket(
+            storageBucket,
+            path.join(tempDir, 'storage-staging'),
+            endpoint,
+            region,
+            bucket,
+            sourceEnv,
+            env,
+          );
+      archivedObjects += counts.files;
+      archivedBytes += counts.bytes;
     }
 
-    // 5. Storage objects. A failure here fails the run: the previous version
-    //    caught it and claimed success while archiving no files at all.
-    for (const storageBucket of STORAGE_BUCKETS) {
-      console.info(
-        `aws s3 sync: ${storageSource}/${storageBucket} -> s3://${bucket}/storage/${storageBucket}`,
-      );
-      run(
-        'aws',
-        [
-          's3',
-          'sync',
-          `${storageSource}/${storageBucket}`,
-          `s3://${bucket}/storage/${storageBucket}`,
-          '--sse',
-          'AES256',
-        ],
-        env,
-      );
+    // 5. Upload the encrypted dumps, then the manifest that names them.
+    if (archiveDir) {
+      fs.mkdirSync(path.join(archiveDir, 'daily'), { recursive: true, mode: 0o700 });
+      for (const { file, key } of encrypted) {
+        fs.copyFileSync(file, path.join(archiveDir, key));
+      }
+      fs.mkdirSync(path.join(archiveDir, 'storage'), { recursive: true, mode: 0o700 });
+      fs.cpSync(path.join(tempDir, 'storage'), path.join(archiveDir, 'storage'), {
+        recursive: true,
+      });
+    } else {
+      for (const { file, key } of encrypted) {
+        console.info(`aws s3 cp: s3://${bucket}/${key}`);
+        await uploadFile(file, bucket, key, env);
+      }
     }
 
     const manifest: BackupManifest = {
@@ -190,21 +384,34 @@ export async function executeBackupExport(): Promise<void> {
         sha256: sha256(file),
         bytes: fs.statSync(file).size,
       })),
-      storage: { source: storageSource, buckets: [...STORAGE_BUCKETS] },
+      storage: {
+        source: archiveDir ? `local:${mirrorRoot}` : endpoint,
+        buckets: [...STORAGE_BUCKETS],
+        objects: archivedObjects,
+        bytes: archivedBytes,
+      },
     };
 
     const localManifest = manifestPath();
     fs.mkdirSync(path.dirname(localManifest), { recursive: true });
     fs.writeFileSync(localManifest, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
 
-    // `latest` is what the verifier reads; the timestamped copy is the audit trail.
-    const manifestFile = path.join(tempDir, 'manifest.json');
-    fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
-    await uploadAgentFile(manifestFile, bucket, 'daily/manifest.json', env);
-    await uploadAgentFile(manifestFile, bucket, `daily/manifest_${timestamp}.json`, env);
+    if (archiveDir) {
+      fs.writeFileSync(
+        path.join(archiveDir, 'daily', 'manifest.json'),
+        `${JSON.stringify(manifest, null, 2)}\n`,
+        { mode: 0o600 },
+      );
+    } else {
+      // `latest` is what the verifier reads; the timestamped copy is the audit trail.
+      const manifestFile = path.join(tempDir, 'manifest.json');
+      fs.writeFileSync(manifestFile, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+      await uploadFile(manifestFile, bucket, 'daily/manifest.json', env);
+      await uploadFile(manifestFile, bucket, `daily/manifest_${timestamp}.json`, env);
+    }
 
     console.info(
-      `Archive complete: ${encrypted.length} encrypted files, ${STORAGE_BUCKETS.length} buckets.`,
+      `Archive complete: ${encrypted.length} encrypted files, ${STORAGE_BUCKETS.length} buckets, ${archivedObjects} storage objects.`,
     );
     console.info(`Last-run manifest: ${localManifest}`);
   } finally {
@@ -221,15 +428,23 @@ Required environment:
   DIRECT_DATABASE_URL      direct Postgres URL (port 5432; poolers cannot pg_dump)
   BACKUP_GPG_PASSPHRASE    AES-256 passphrase, read over stdin and never logged
   BACKUP_STORAGE_BUCKET    destination bucket for the archive
-  BACKUP_STORAGE_SOURCE    S3 base the Supabase Storage buckets are read from
-  BACKUP_ACCESS_KEY_ID     destination credentials
+  BACKUP_STORAGE_SOURCE    Supabase Storage S3 endpoint, e.g.
+                           https://<project-ref>.storage.supabase.co/storage/v1/s3
+  BACKUP_STORAGE_ACCESS_KEY_ID
+  BACKUP_STORAGE_SECRET_ACCESS_KEY
+                           Supabase Storage S3 keys (read the source buckets)
+  BACKUP_ACCESS_KEY_ID     destination credentials (AWS S3)
   BACKUP_SECRET_ACCESS_KEY
 Optional environment:
   BACKUP_STORAGE_REGION    default ap-southeast-1
   BACKUP_MANIFEST_PATH     where the last-run manifest is written locally
+  BACKUP_LOCAL_DIR         drill mode: write the archive to this directory and
+                           skip every S3 upload (local Supabase only)
+  BACKUP_STORAGE_LOCAL_DIR drill mode: bucket mirror laid out as <dir>/<bucket>/...
+                           (required with BACKUP_LOCAL_DIR)
 
-Dumps public and auth, encrypts both with AES-256, uploads them plus the Storage
-buckets, and writes a manifest. Any failure exits non-zero.`);
+Dumps public and auth, encrypts both with AES-256, archives the receipts and
+statements buckets, and writes a manifest. Any failure exits non-zero.`);
     process.exit(0);
   }
 
