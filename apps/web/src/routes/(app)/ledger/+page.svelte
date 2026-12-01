@@ -229,7 +229,7 @@
         Filters
         {#if activeFilterCount > 0}
           <span
-            class="ml-1.5 px-1.5 py-0.5 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold"
+            class="ml-1.5 px-1.5 py-0.5 rounded-full bg-[var(--accent-fill)] text-white text-[10px] font-bold"
           >
             {activeFilterCount}
           </span>
