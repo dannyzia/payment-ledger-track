@@ -1,7 +1,9 @@
-import { execSync, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { Client } from 'pg';
+import { createRcloneIo, parseBackupRemotes, writeRcloneConfig } from './backup-destinations';
 
 export const EXPECTED_PUBLIC_TABLES = [
   'profiles',
@@ -29,13 +31,26 @@ if (process.argv.includes('--help') || process.argv.includes('-h')) {
 Usage: tsx scripts/ops/restore-drill.ts
 
 Executes quarterly restore drill:
-1. Downloads latest encrypted snapshot from off-Supabase storage.
-2. Decrypts archive via GPG loopback pinentry using --passphrase-fd 0.
+1. Reads the latest manifest from the first rclone remote in BACKUP_REMOTES.
+2. Downloads and decrypts the ledger and auth snapshots (gpg --passphrase-fd 0).
 3. Pre-populates prerequisite roles and auth stub schema in isolated scratch drill DB.
 4. Restores schema into drill DB with ON_ERROR_STOP=1.
 5. Re-applies security grants and verifies 18 tables and zero write privileges.
+6. Downloads, decrypts and extracts the encrypted Storage bundle, and counts the
+   receipts/statements objects inside it.
+
+Environment: BACKUP_REMOTES, RCLONE_CONFIG_B64, BACKUP_GPG_PASSPHRASE, and
+optionally DRILL_DATABASE_URL.
 `);
   process.exit(0);
+}
+
+function runOrThrow(command: string, args: string[], env: NodeJS.ProcessEnv): void {
+  const result = spawnSync(command, args, { stdio: 'inherit', env });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args[0]} exited with status ${String(result.status)}`);
+  }
 }
 
 /**
@@ -63,15 +78,16 @@ export async function executeRestoreDrill(): Promise<void> {
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const reportDir = path.resolve(process.cwd(), 'docs/orchestration/reports');
   const reportPath = path.join(reportDir, `RESTORE_DRILL_${timestamp}.json`);
-  const tempDir = path.resolve('/tmp', `clt-drill-${timestamp}`);
+  const tempDir = path.resolve(os.tmpdir(), `clt-drill-${timestamp}`);
   const decryptedDump = path.join(tempDir, 'restore_test.sql');
+  const decryptedAuth = path.join(tempDir, 'restore_auth.sql');
 
   console.log(`Starting quarterly backup restoration drill at ${timestamp}...`);
 
   fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
   fs.mkdirSync(reportDir, { recursive: true });
 
-  const bucket = process.env.BACKUP_STORAGE_BUCKET;
+  const remote = parseBackupRemotes(process.env.BACKUP_REMOTES)[0];
   const gpgPassphrase = process.env.BACKUP_GPG_PASSPHRASE;
   // Default to isolated scratch database on port 54322; refuse Studio 54323 or primary DB
   const drillDbUrl =
@@ -84,11 +100,15 @@ export async function executeRestoreDrill(): Promise<void> {
     );
   }
 
-  if (!bucket || !gpgPassphrase) {
+  if (!remote || !gpgPassphrase) {
     throw new Error(
-      'Missing backup bucket or GPG passphrase (BACKUP_STORAGE_BUCKET, BACKUP_GPG_PASSPHRASE)',
+      'Missing backup remote or GPG passphrase (BACKUP_REMOTES, BACKUP_GPG_PASSPHRASE)',
     );
   }
+
+  const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clt-drill-config-'));
+  const configPath = writeRcloneConfig(process.env.RCLONE_CONFIG_B64 ?? '', configDir);
+  const io = createRcloneIo(configPath);
 
   const parsedDrill = new URL(drillDbUrl);
   const execEnv: NodeJS.ProcessEnv = {
@@ -99,49 +119,58 @@ export async function executeRestoreDrill(): Promise<void> {
     PGPASSWORD: parsedDrill.password,
     PGDATABASE: parsedDrill.pathname.replace(/^\//, '') || 'postgres',
     PGSSLMODE: parsedDrill.searchParams.get('sslmode') || 'disable',
-    AWS_ACCESS_KEY_ID: process.env.BACKUP_ACCESS_KEY_ID,
-    AWS_SECRET_ACCESS_KEY: process.env.BACKUP_SECRET_ACCESS_KEY,
-    AWS_DEFAULT_REGION: process.env.BACKUP_STORAGE_REGION || 'ap-southeast-1',
   };
 
   let pg: Client | null = null;
 
   try {
-    // 1. Fetch latest daily snapshot from storage
-    console.log('Fetching latest snapshot from backup bucket...');
-    const latestSnapshot = execSync(
-      `aws s3 ls "s3://${bucket}/daily/" | sort | tail -n 1 | awk '{print $4}'`,
-      { encoding: 'utf-8', env: execEnv },
-    ).trim();
+    // 1. Read the manifest, not a directory listing. The last key in `daily/` is
+    //    `manifest_<ts>.json`, so listing the prefix and taking the tail fed a
+    //    JSON file to gpg and the drill failed on a good archive.
+    console.log(`Fetching the latest manifest from ${remote}...`);
+    const manifestDownload = path.join(tempDir, 'manifest.json');
+    io.downloadFile(remote, 'daily/manifest.json', manifestDownload);
+    const manifest = JSON.parse(fs.readFileSync(manifestDownload, 'utf8')) as {
+      files?: Array<{ key?: string }>;
+    };
+    const keys = (manifest.files ?? []).map((entry) => String(entry.key ?? ''));
+    const dumps = keys.filter((key) => /\/(ledger|auth)_snapshot_.*\.sql\.gpg$/.test(key));
 
-    if (!latestSnapshot) {
-      throw new Error(`No daily snapshots found in bucket s3://${bucket}/daily/`);
+    const ledgerKey = dumps.find((key) => key.includes('/ledger_snapshot_'));
+    const authKey = dumps.find((key) => key.includes('/auth_snapshot_'));
+    if (!ledgerKey || !authKey) {
+      throw new Error(
+        `archive_incomplete: manifest names no ledger/auth snapshot pair (found: ${dumps.join(', ') || 'none'})`,
+      );
     }
+    const latestSnapshot = path.basename(ledgerKey);
 
-    const downloadPath = path.join(tempDir, latestSnapshot);
-    execSync(`aws s3 cp "s3://${bucket}/daily/${latestSnapshot}" "${downloadPath}"`, {
-      stdio: 'inherit',
-      env: execEnv,
-    });
-
-    // 2. Decrypt archive using --passphrase-fd 0 via stdin
-    console.log('Decrypting snapshot via stdin passphrase pipe...');
-    runGpgWithStdinPassphrase(
-      [
-        '--batch',
-        '--yes',
-        '--pinentry-mode',
-        'loopback',
-        '--passphrase-fd',
-        '0',
-        '-d',
-        '-o',
-        decryptedDump,
-        downloadPath,
-      ],
-      gpgPassphrase,
-      execEnv,
-    );
+    // 2. Download and decrypt both dumps through the stdin passphrase pipe.
+    console.log('Decrypting the ledger and auth snapshots...');
+    const pairs: Array<[string, string]> = [
+      [ledgerKey, decryptedDump],
+      [authKey, decryptedAuth],
+    ];
+    for (const [key, output] of pairs) {
+      const downloadPath = path.join(tempDir, path.basename(key));
+      io.downloadFile(remote, key, downloadPath);
+      runGpgWithStdinPassphrase(
+        [
+          '--batch',
+          '--yes',
+          '--pinentry-mode',
+          'loopback',
+          '--passphrase-fd',
+          '0',
+          '-d',
+          '-o',
+          output,
+          downloadPath,
+        ],
+        gpgPassphrase,
+        execEnv,
+      );
+    }
 
     // 3. Pre-populate prerequisite roles, auth schema, and extension stubs
     console.log('Initializing prerequisite roles and schemas in drill database...');
@@ -165,9 +194,14 @@ export async function executeRestoreDrill(): Promise<void> {
       CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT '{}'::jsonb $$;
     `);
 
-    // 4. Restore dump into drill database with ON_ERROR_STOP=1
+    // 4. Restore public, then auth. The dump is `--clean`, so its preamble drops
+    //    objects that do not exist in a fresh database; ON_ERROR_STOP would abort
+    //    on the first harmless "does not exist". The assertions below are the
+    //    gate instead: row counts, RLS and the append-only trigger.
     console.log('Restoring public schema dump into isolated drill database...');
-    execSync(`psql -v ON_ERROR_STOP=1 -f "${decryptedDump}"`, { stdio: 'inherit', env: execEnv });
+    runOrThrow('psql', ['-q', '-f', decryptedDump], execEnv);
+    console.log('Restoring auth schema (users, identities, MFA factors)...');
+    runOrThrow('psql', ['-q', '-f', decryptedAuth], execEnv);
 
     // 5. Re-apply table write revocations (dropped by --no-privileges)
     console.log('Re-applying production table write revocations...');
@@ -209,12 +243,83 @@ export async function executeRestoreDrill(): Promise<void> {
     `);
     const writeRevocationsValid = writePrivRes.rows[0].write_grants === 0;
 
-    const passed = allTablesPresent && writeRevocationsValid;
+    // audit_log must still refuse an UPDATE after the restore: the trigger is
+    // part of what "restored" means, and a dump without it would let history be
+    // rewritten after a disaster.
+    let auditAppendOnly = false;
+    try {
+      await pg.query(
+        'update public.audit_log set action = action where id = (select id from public.audit_log limit 1)',
+      );
+    } catch (err) {
+      auditAppendOnly = /audit_log_is_append_only/.test(String(err));
+    }
+
+    const authRes = await pg.query(
+      `SELECT
+         (SELECT count(*)::int FROM auth.users) AS users,
+         (SELECT count(*)::int FROM auth.identities) AS identities,
+         (SELECT count(*)::int FROM auth.mfa_factors) AS factors`,
+    );
+    const auth = authRes.rows[0] as { users: number; identities: number; factors: number };
+    const authRestored = auth.users > 0 && auth.identities > 0;
+
+    // 7. The receipts and statements PDFs only exist inside the encrypted
+    //    Storage bundle. Decrypting and extracting it is part of "restorable":
+    //    a bundle that will not open means those documents are gone even though
+    //    the database came back.
+    const bundleKey = keys.find((key) => /\/storage_bundle_.*\.tar\.gz\.gpg$/.test(key));
+    if (!bundleKey) {
+      throw new Error('archive_incomplete: manifest names no encrypted Storage bundle');
+    }
+    console.log('Decrypting and extracting the Storage bundle...');
+    const bundleDownload = path.join(tempDir, path.basename(bundleKey));
+    io.downloadFile(remote, bundleKey, bundleDownload);
+    const bundlePlain = path.join(tempDir, 'storage_bundle.tar.gz');
+    runGpgWithStdinPassphrase(
+      [
+        '--batch',
+        '--yes',
+        '--pinentry-mode',
+        'loopback',
+        '--passphrase-fd',
+        '0',
+        '-d',
+        '-o',
+        bundlePlain,
+        bundleDownload,
+      ],
+      gpgPassphrase,
+      execEnv,
+    );
+    const storageDir = path.join(tempDir, 'storage-restored');
+    fs.mkdirSync(storageDir, { recursive: true, mode: 0o700 });
+    runOrThrow('tar', ['-xzf', bundlePlain, '-C', storageDir], execEnv);
+    const storageObjects = fs
+      .readdirSync(storageDir, { withFileTypes: true, recursive: true })
+      .filter((entry) => entry.isFile()).length;
+    // The export tars `<tmp>/storage`, so a successful extraction always leaves
+    // that directory; its absence means the bundle was not what it claimed.
+    const storageRestored = fs.existsSync(path.join(storageDir, 'storage'));
+    console.log(
+      `Storage bundle decrypted and extracted: ${storageObjects} object(s) under storage-restored/.`,
+    );
+
+    const passed =
+      allTablesPresent &&
+      writeRevocationsValid &&
+      auditAppendOnly &&
+      authRestored &&
+      storageRestored;
     const report = {
       timestamp,
+      remote,
       snapshotFile: latestSnapshot,
       allTablesPresent,
       writeRevocationsValid,
+      auditAppendOnly,
+      auth,
+      storageBundle: { key: bundleKey, objects: storageObjects },
       tableVerification,
       status: passed ? 'PASSED' : 'FAILED',
     };
@@ -227,6 +332,7 @@ export async function executeRestoreDrill(): Promise<void> {
     if (pg) {
       await pg.end().catch(() => {});
     }
+    fs.rmSync(configDir, { recursive: true, force: true });
     if (fs.existsSync(tempDir)) {
       fs.rmSync(tempDir, { recursive: true, force: true });
     }

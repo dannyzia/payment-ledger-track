@@ -1,0 +1,92 @@
+{
+  "timestamp": "2026-12-02T08-02-41-013Z",
+  "remote": "drive:/tmp/clt-dr-drive/backups",
+  "snapshotFile": "ledger_snapshot_2026-12-02T08-01-41-050Z.sql.gpg",
+  "allTablesPresent": true,
+  "writeRevocationsValid": true,
+  "auditAppendOnly": true,
+  "auth": {
+    "users": 5,
+    "identities": 5,
+    "factors": 1
+  },
+  "storageBundle": {
+    "key": "daily/storage_bundle_2026-12-02T08-01-41-050Z.tar.gz.gpg",
+    "objects": 2
+  },
+  "tableVerification": {
+    "profiles": {
+      "present": true,
+      "rowCount": 5
+    },
+    "devices": {
+      "present": true,
+      "rowCount": 108
+    },
+    "payment_methods": {
+      "present": true,
+      "rowCount": 15
+    },
+    "rate_profiles": {
+      "present": true,
+      "rowCount": 4
+    },
+    "method_rates": {
+      "present": true,
+      "rowCount": 20
+    },
+    "entries": {
+      "present": true,
+      "rowCount": 16
+    },
+    "payables": {
+      "present": true,
+      "rowCount": 12
+    },
+    "entry_reconciliation_exceptions": {
+      "present": true,
+      "rowCount": 0
+    },
+    "settlements": {
+      "present": true,
+      "rowCount": 8
+    },
+    "settlement_payments": {
+      "present": true,
+      "rowCount": 3
+    },
+    "statements": {
+      "present": true,
+      "rowCount": 6
+    },
+    "statement_payables": {
+      "present": true,
+      "rowCount": 6
+    },
+    "statement_lines": {
+      "present": true,
+      "rowCount": 4
+    },
+    "month_closes": {
+      "present": true,
+      "rowCount": 0
+    },
+    "month_close_events": {
+      "present": true,
+      "rowCount": 0
+    },
+    "audit_log": {
+      "present": true,
+      "rowCount": 38
+    },
+    "sync_ops": {
+      "present": true,
+      "rowCount": 18
+    },
+    "app_settings": {
+      "present": true,
+      "rowCount": 3
+    }
+  },
+  "status": "PASSED"
+}

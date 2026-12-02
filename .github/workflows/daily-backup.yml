@@ -12,9 +12,16 @@ permissions:
   # failing silently, which is how six consecutive failures went unnoticed.
   issues: write
 
+# One nightly archive at a time: two overlapping runs would race on the
+# `daily/manifest.json` pointer that the verifier reads.
+concurrency:
+  group: daily-backup
+  cancel-in-progress: false
+
 jobs:
   backup:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -31,25 +38,65 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install PostgreSQL Client, GPG & AWS CLI
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client gnupg awscli
+      # `aws` is still needed: it is the client for Supabase Storage's
+      # S3-compatible *source* endpoint. It is no longer a destination.
+      - name: Install PostgreSQL Client, GPG, AWS CLI & rclone
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client gnupg awscli rclone
+          rclone version
 
+      # Fails with `missing_environment: <names>` when a secret is absent,
+      # `storage_bucket_unreachable:` when the Storage S3 endpoint or one of the
+      # receipts/statements buckets cannot be read, and
+      # `backup_remote_failed: <remote>: …` when any destination refuses the
+      # upload. A bucket that does not exist yet (no uploads) is NOT a failure: it
+      # is recorded as `bucket_absent` with 0 objects and a warning. Nothing is
+      # caught and downgraded to a warning.
+      #
+      # RCLONE_CONFIG_B64 is decoded by the script into a 0600 temp file and never
+      # printed; the log is teed only so the failure issue can quote the error.
       - name: Execute Backup Export
         env:
           DIRECT_DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}
           BACKUP_GPG_PASSPHRASE: ${{ secrets.BACKUP_GPG_PASSPHRASE }}
-          BACKUP_STORAGE_BUCKET: ${{ secrets.BACKUP_STORAGE_BUCKET }}
+          BACKUP_REMOTES: ${{ secrets.BACKUP_REMOTES }}
+          RCLONE_CONFIG_B64: ${{ secrets.RCLONE_CONFIG_B64 }}
           BACKUP_STORAGE_SOURCE: ${{ secrets.BACKUP_STORAGE_SOURCE }}
+          BACKUP_STORAGE_ACCESS_KEY_ID: ${{ secrets.BACKUP_STORAGE_ACCESS_KEY_ID }}
+          BACKUP_STORAGE_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_STORAGE_SECRET_ACCESS_KEY }}
           BACKUP_STORAGE_REGION: ${{ secrets.BACKUP_STORAGE_REGION || 'ap-southeast-1' }}
-          BACKUP_ACCESS_KEY_ID: ${{ secrets.BACKUP_ACCESS_KEY_ID }}
-          BACKUP_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_SECRET_ACCESS_KEY }}
           BACKUP_MANIFEST_PATH: ${{ runner.temp }}/clt-backup-manifest.json
-        run: npx tsx scripts/ops/backup-export.ts
+        run: |
+          set -o pipefail
+          npx tsx scripts/ops/backup-export.ts 2>&1 | tee "${RUNNER_TEMP}/backup-export.log"
 
-      - name: Verify the archive is fresh
+      # A red export is not enough on its own: this also catches an export that
+      # "succeeded" but wrote nothing new, and it checks EVERY destination. One
+      # stale or unreadable remote fails the run.
+      - name: Verify the archive on every destination
         env:
+          BACKUP_REMOTES: ${{ secrets.BACKUP_REMOTES }}
+          RCLONE_CONFIG_B64: ${{ secrets.RCLONE_CONFIG_B64 }}
           BACKUP_MANIFEST_PATH: ${{ runner.temp }}/clt-backup-manifest.json
-        run: npx tsx scripts/ops/backup-verify.ts
+        run: |
+          set -o pipefail
+          npx tsx scripts/ops/backup-verify.ts 2>&1 | tee "${RUNNER_TEMP}/backup-verify.log"
+
+      # Separate step so it can be disabled without touching the upload, and so a
+      # failed upload never reaches it (the steps above have already failed).
+      # `BACKUP_PRUNE_EXCLUDE` names the NAS: it pulls from Drive via Cloud Sync
+      # and keeps its own history, so CI must never delete there.
+      - name: Prune the destinations that retention owns
+        if: success()
+        env:
+          BACKUP_REMOTES: ${{ secrets.BACKUP_REMOTES }}
+          RCLONE_CONFIG_B64: ${{ secrets.RCLONE_CONFIG_B64 }}
+          BACKUP_PRUNE: ${{ vars.BACKUP_PRUNE || 'on' }}
+          BACKUP_PRUNE_EXCLUDE: ${{ vars.BACKUP_PRUNE_EXCLUDE }}
+        run: |
+          set -o pipefail
+          npx tsx scripts/ops/backup-prune.ts 2>&1 | tee "${RUNNER_TEMP}/backup-prune.log"
 
       - name: Open or update the backup failure issue
         if: failure()
@@ -59,11 +106,33 @@ jobs:
           set -euo pipefail
           title="Nightly backup failed"
           run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          body="The scheduled off-Supabase backup failed on ${GITHUB_SHA}. Run: ${run_url}"
-          existing=$(gh issue list --state open --limit 100 \
-            --search "${title} in:title" --json number --jq '.[0].number // empty')
-          if [ -n "${existing}" ]; then
-            gh issue comment "${existing}" --body "${body}"
+          body_file="${RUNNER_TEMP}/backup-issue.md"
+          # Quote the actual error so the issue names the remote or the secret,
+          # not just "the job failed".
+          {
+            printf 'The scheduled off-Supabase backup failed on %s. Run: %s\n' \
+              "${GITHUB_SHA}" "${run_url}"
+            for log in backup-export backup-verify backup-prune; do
+              file="${RUNNER_TEMP}/${log}.log"
+              [ -f "${file}" ] || continue
+              printf '\n### %s.log\n\n```\n' "${log}"
+              tail -n 25 "${file}"
+              printf '```\n'
+            done
+          } > "${body_file}"
+          found=$(gh issue list --state all --limit 100 \
+            --search "${title} in:title" --json number,state \
+            --jq '.[0] | "\(.number) \(.state)"' || true)
+          if [ -z "${found}" ]; then
+            gh issue create --title "${title}" --body-file "${body_file}"
+            exit 0
+          fi
+          number="${found%% *}"
+          state="${found##* }"
+          # A closed issue means the last failure was believed fixed; reopen it
+          # so the recurrence is visible in the tracker instead of a new thread.
+          if [ "${state}" != "OPEN" ]; then
+            gh issue reopen "${number}" --comment "$(cat "${body_file}")"
           else
-            gh issue create --title "${title}" --body "${body}"
+            gh issue comment "${number}" --body-file "${body_file}"
           fi
