@@ -12,9 +12,20 @@
 --     -v backup_password='<generated-32+-char-secret>' \
 --     -f docs/runbooks/backup_reader_role.sql
 --
--- Then point the nightly workflow's DIRECT_DATABASE_URL secret at
---   postgresql://clt_backup_reader:<password>@db.<ref>.supabase.co:5432/postgres?sslmode=require
--- and delete the variable from your shell history.
+-- Then point the nightly workflow's DIRECT_DATABASE_URL secret at one of the
+-- two port-5432 forms, and delete the variable from your shell history:
+--
+--   direct  postgresql://clt_backup_reader:<password>@db.<ref>.supabase.co:5432/postgres?sslmode=require
+--   pooler  postgresql://clt_backup_reader.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+--
+-- Use the Session pooler form when the direct host is IPv6-only: GitHub's runners
+-- have no IPv6 route, and the export stops with `database_host_ipv6_only` and
+-- names the pooler as the remedy. Two URL rules the export enforces:
+--   * port 5432 only. The Transaction pooler (6543) multiplexes connections and
+--     cannot carry pg_dump; it is refused by name.
+--   * on a pooler host the username is the database user PLUS a dot and the
+--     project ref: `clt_backup_reader.<ref>`, not `clt_backup_reader`. The export
+--     refuses a pooler URL whose user has no dot.
 --
 -- Why this role: the dump currently runs as `postgres`, the database superuser.
 -- That credential can drop tables, read every secret and alter the cluster. If it
@@ -63,6 +74,8 @@ $$;
 -- Positive check, run separately after the role exists:
 --   psql "$DIRECT_DATABASE_URL" -U clt_backup_reader -c 'select count(*) from public.entries;'
 --   psql "$DIRECT_DATABASE_URL" -U clt_backup_reader -c 'select count(*) from auth.users;'
+-- Through the Session pooler, `-U` takes the dotted form instead:
+--   psql "$DIRECT_DATABASE_URL" -U clt_backup_reader.<ref> -c 'select count(*) from public.entries;'
 -- Both must succeed. Then prove a write is refused:
 --   psql "$DIRECT_DATABASE_URL" -U clt_backup_reader -c 'create table public.should_not_work(id int);'
 -- Expected: ERROR: cannot execute CREATE TABLE in a read-only transaction.

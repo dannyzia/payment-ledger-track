@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertEnvironment,
+  classifyAddresses,
   classifyBucketProbe,
-  localMode,
+  parseDatabaseUrl,
   parseStorageEndpoint,
+  storageMirrorDir,
 } from '../../scripts/ops/backup-export';
+import { decodeRcloneConfig } from '../../scripts/ops/backup-destinations';
 
 const FULL_ENV = {
   DIRECT_DATABASE_URL: 'postgresql://u:p@db.example.com:5432/postgres?sslmode=require',
   BACKUP_GPG_PASSPHRASE: 'passphrase',
-  BACKUP_STORAGE_BUCKET: 'clt-backups',
+  BACKUP_REMOTES: 'gdrive:clt-backups,nas:clt-backups',
+  RCLONE_CONFIG_B64: Buffer.from('[gdrive]\ntype = drive\n').toString('base64'),
   BACKUP_STORAGE_SOURCE: 'https://ref.storage.supabase.co/storage/v1/s3',
   BACKUP_STORAGE_ACCESS_KEY_ID: 'storage-key',
   BACKUP_STORAGE_SECRET_ACCESS_KEY: 'storage-secret',
-  BACKUP_ACCESS_KEY_ID: 'aws-key',
-  BACKUP_SECRET_ACCESS_KEY: 'aws-secret',
 };
 
 describe('parseStorageEndpoint', () => {
@@ -55,33 +57,118 @@ describe('assertEnvironment', () => {
 
   it('names every missing secret instead of swallowing it', () => {
     expect(() => assertEnvironment({})).toThrow(
-      /missing_environment: DIRECT_DATABASE_URL, BACKUP_GPG_PASSPHRASE, BACKUP_STORAGE_BUCKET/,
+      /missing_environment: DIRECT_DATABASE_URL, BACKUP_GPG_PASSPHRASE, BACKUP_REMOTES, RCLONE_CONFIG_B64/,
     );
   });
 
-  it('requires both credential pairs: Storage source and AWS destination', () => {
-    const withoutStorageKeys = {
-      ...FULL_ENV,
-      BACKUP_STORAGE_ACCESS_KEY_ID: '',
-      BACKUP_STORAGE_SECRET_ACCESS_KEY: '',
-    };
-    expect(() => assertEnvironment(withoutStorageKeys)).toThrow(
-      /BACKUP_STORAGE_ACCESS_KEY_ID, BACKUP_STORAGE_SECRET_ACCESS_KEY/,
+  it('needs no AWS destination credentials any more', () => {
+    expect(() => assertEnvironment({ ...FULL_ENV })).not.toThrow();
+    expect(FULL_ENV).not.toHaveProperty('BACKUP_ACCESS_KEY_ID');
+    expect(FULL_ENV).not.toHaveProperty('BACKUP_STORAGE_BUCKET');
+  });
+
+  it('still requires the two Supabase Storage keys for the source pull', () => {
+    expect(() => assertEnvironment({ ...FULL_ENV, BACKUP_STORAGE_ACCESS_KEY_ID: '' })).toThrow(
+      /BACKUP_STORAGE_ACCESS_KEY_ID/,
     );
-    const withoutAws = { ...FULL_ENV, BACKUP_ACCESS_KEY_ID: '', BACKUP_SECRET_ACCESS_KEY: '' };
-    expect(() => assertEnvironment(withoutAws)).toThrow(
-      /BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY/,
+    expect(() => assertEnvironment({ ...FULL_ENV, BACKUP_STORAGE_SECRET_ACCESS_KEY: '' })).toThrow(
+      /BACKUP_STORAGE_SECRET_ACCESS_KEY/,
     );
   });
 
-  it('needs only the database and passphrase in local drill mode', () => {
+  it('needs only the database, passphrase and destination in drill mode', () => {
     expect(() =>
       assertEnvironment({
         DIRECT_DATABASE_URL: FULL_ENV.DIRECT_DATABASE_URL,
         BACKUP_GPG_PASSPHRASE: 'passphrase',
-        BACKUP_LOCAL_DIR: '/tmp/clt-archive',
+        BACKUP_REMOTES: 'drive:/tmp/clt-drive',
+        RCLONE_CONFIG_B64: FULL_ENV.RCLONE_CONFIG_B64,
+        BACKUP_STORAGE_LOCAL_DIR: '/tmp/clt-mirror',
       }),
     ).not.toThrow();
+  });
+});
+
+describe('storageMirrorDir', () => {
+  it('is off unless BACKUP_STORAGE_LOCAL_DIR is set', () => {
+    expect(storageMirrorDir({})).toBeNull();
+    expect(storageMirrorDir({ BACKUP_STORAGE_LOCAL_DIR: '   ' })).toBeNull();
+  });
+
+  it('resolves the mirror directory when set', () => {
+    expect(storageMirrorDir({ BACKUP_STORAGE_LOCAL_DIR: '/tmp/clt-mirror' })).toBe(
+      '/tmp/clt-mirror',
+    );
+  });
+});
+
+describe('parseDatabaseUrl', () => {
+  it('reads a direct connection', () => {
+    const target = parseDatabaseUrl(
+      'postgresql://clt_backup_reader:secret@db.tobobydowcglgmpsrxui.supabase.co:5432/postgres?sslmode=require',
+    );
+    expect(target).toEqual({
+      host: 'db.tobobydowcglgmpsrxui.supabase.co',
+      port: '5432',
+      user: 'clt_backup_reader',
+      password: 'secret',
+      database: 'postgres',
+      sslmode: 'require',
+      kind: 'direct',
+    });
+  });
+
+  it('accepts the Session pooler: port 5432 and user.<project-ref>', () => {
+    const target = parseDatabaseUrl(
+      'postgresql://clt_backup_reader.tobobydowcglgmpsrxui:pw@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require',
+    );
+    expect(target.kind).toBe('pooler');
+    expect(target.host).toBe('aws-0-ap-northeast-1.pooler.supabase.com');
+    expect(target.port).toBe('5432');
+    expect(target.user).toBe('clt_backup_reader.tobobydowcglgmpsrxui');
+  });
+
+  it('refuses the Transaction pooler (6543), which cannot run pg_dump', () => {
+    expect(() =>
+      parseDatabaseUrl(
+        'postgresql://postgres.ref:pw@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres',
+      ),
+    ).toThrow(/port 6543 is the Transaction pooler/);
+  });
+
+  it('refuses a pooler user with no project ref', () => {
+    expect(() =>
+      parseDatabaseUrl(
+        'postgresql://postgres:pw@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres',
+      ),
+    ).toThrow(/Session pooler user must be <db-user>\.<project-ref>/);
+  });
+
+  it('refuses a value that is not a Postgres URL', () => {
+    expect(() => parseDatabaseUrl('https://example.com')).toThrow(/protocol must be postgresql/);
+    expect(() => parseDatabaseUrl('not a url')).toThrow(/invalid_database_url/);
+    expect(() => parseDatabaseUrl('')).toThrow(/DIRECT_DATABASE_URL is empty/);
+  });
+
+  it('decodes an escaped password', () => {
+    expect(parseDatabaseUrl('postgresql://u:p%40ss@127.0.0.1:54322/postgres').password).toBe(
+      'p@ss',
+    );
+  });
+});
+
+describe('classifyAddresses', () => {
+  it('accepts a host with any IPv4 address', () => {
+    expect(classifyAddresses(['2406:da18::1', '203.0.113.9'])).toBe('ipv4');
+    expect(classifyAddresses(['203.0.113.9'])).toBe('ipv4');
+  });
+
+  it('flags the IPv6-only host a GitHub runner cannot reach', () => {
+    expect(classifyAddresses(['2406:da18::1', '2406:da18::2'])).toBe('ipv6-only');
+  });
+
+  it('reports an empty answer separately', () => {
+    expect(classifyAddresses([])).toBe('unresolved');
   });
 });
 
@@ -120,13 +207,17 @@ describe('classifyBucketProbe', () => {
   });
 });
 
-describe('localMode', () => {
-  it('is off unless BACKUP_LOCAL_DIR is set', () => {
-    expect(localMode({})).toBeNull();
-    expect(localMode({ BACKUP_LOCAL_DIR: '   ' })).toBeNull();
+describe('decodeRcloneConfig', () => {
+  it('decodes a base64 rclone.conf', () => {
+    expect(decodeRcloneConfig(FULL_ENV.RCLONE_CONFIG_B64)).toContain('[gdrive]');
   });
 
-  it('resolves the archive directory when set', () => {
-    expect(localMode({ BACKUP_LOCAL_DIR: '/tmp/clt-archive' })).toBe('/tmp/clt-archive');
+  it('refuses an empty or sectionless value, naming the secret', () => {
+    expect(() => decodeRcloneConfig('')).toThrow(
+      /invalid_rclone_config: RCLONE_CONFIG_B64 is empty/,
+    );
+    expect(() => decodeRcloneConfig(Buffer.from('type = drive').toString('base64'))).toThrow(
+      /has no \[remote\] section/,
+    );
   });
 });
