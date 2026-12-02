@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CLT Backup — encrypted daily backups for Kumon Ledger Track</title>
+    <meta
+      name="description"
+      content="CLT Backup is the automated backup job behind Kumon Ledger Track: once a day it encrypts the ledger database and stores it in the owner's own Google Drive."
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: #111827;
+        --muted: #4b5563;
+        --line: #e5e7eb;
+        --paper: #ffffff;
+        --accent: #0369a1;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #f3f4f6;
+          --muted: #9ca3af;
+          --line: #374151;
+          --paper: #0b1120;
+          --accent: #7dd3fc;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          16px/1.65 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 46rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem 4rem;
+      }
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.25;
+        margin: 0 0 0.35rem;
+      }
+      h2 {
+        font-size: 1.125rem;
+        margin: 2rem 0 0.5rem;
+      }
+      p,
+      li {
+        color: var(--muted);
+      }
+      strong {
+        color: var(--ink);
+      }
+      .stamp {
+        font-size: 0.8125rem;
+        color: var(--muted);
+        margin: 0 0 2rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--line);
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-size: 0.875em;
+        background: color-mix(in srgb, var(--line) 45%, transparent);
+        padding: 0.1em 0.35em;
+        border-radius: 0.25rem;
+      }
+      ul {
+        padding-left: 1.25rem;
+      }
+      li {
+        margin: 0.3rem 0;
+      }
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.25rem;
+        margin: 2rem 0 0;
+        padding: 1rem 0 0;
+        border-top: 1px solid var(--line);
+        font-weight: 600;
+      }
+      footer {
+        margin-top: 3rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+        font-size: 0.875rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>CLT Backup</h1>
+      <p class="stamp">
+        Encrypted daily backups for Kumon Ledger Track · Last updated: 2 December 2026
+      </p>
+
+      <h2>What this application is</h2>
+      <p>
+        <strong>CLT Backup</strong> is the automated backup job behind
+        <strong>Kumon Ledger Track</strong>, the payment ledger used by a learning centre to record
+        the payments it receives and the settlements it owes. The ledger itself lives in a hosted
+        PostgreSQL database. CLT Backup is the separate, scheduled job that keeps an independent
+        copy of that database, so a lost, damaged or badly migrated database can be rebuilt.
+      </p>
+      <p>
+        It is a single-owner tool. There is no public sign-up, no account creation, and no user
+        other than the owner of the ledger, who authorized it against their own Google Drive.
+        Nothing on this page is a product offer.
+      </p>
+
+      <h2>What it does, once a day</h2>
+      <ul>
+        <li>
+          Reads the ledger database and the authentication records with a read-only database user.
+        </li>
+        <li>Dumps them to plain SQL on the machine that runs the job.</li>
+        <li>
+          Encrypts each dump with OpenPGP symmetric encryption using a passphrase held outside
+          Drive.
+        </li>
+        <li>
+          Uploads the encrypted files to a <code>clt-backups</code> folder in the owner's own Google
+          Drive, under the <code>drive.file</code> permission.
+        </li>
+        <li>
+          Writes a manifest of file sizes, checksums and the run timestamp, and prunes old dates.
+        </li>
+      </ul>
+      <p>
+        The job may also be triggered by hand to prove that a backup can be restored. The whole
+        design assumes the encrypted files and the Drive account are not enough on their own to read
+        the data.
+      </p>
+
+      <h2>What it does with Google data</h2>
+      <p>
+        It requests one Google permission, <code>drive.file</code>, which limits it to the files it
+        created itself. It cannot read the rest of the Drive account. It does not sell, share, or
+        transfer data to anyone, does not use it for advertising, and does not train models on it.
+      </p>
+
+      <div class="links">
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/privacy">Terms of Service</a>
+        <a href="mailto:digital.papyrus.bd@gmail.com">Contact</a>
+      </div>
+
+      <footer>
+        <p>
+          CLT Backup is operated by the owner of Kumon Ledger Track ·
+          <a href="https://klt.digital-papyrus.com/">klt.digital-papyrus.com</a> ·
+          digital.papyrus.bd@gmail.com
+        </p>
+      </footer>
+    </main>
+  </body>
+</html>

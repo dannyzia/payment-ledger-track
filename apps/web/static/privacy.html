@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy Policy — CLT Backup</title>
+    <meta
+      name="description"
+      content="What the CLT Backup job accesses in Google Drive, what it writes, how the files are encrypted, and how to delete the data."
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --ink: #111827;
+        --muted: #4b5563;
+        --line: #e5e7eb;
+        --paper: #ffffff;
+        --accent: #0369a1;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --ink: #f3f4f6;
+          --muted: #9ca3af;
+          --line: #374151;
+          --paper: #0b1120;
+          --accent: #7dd3fc;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          16px/1.65 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 46rem;
+        margin: 0 auto;
+        padding: 2.5rem 1.25rem 4rem;
+      }
+      h1 {
+        font-size: 1.75rem;
+        line-height: 1.25;
+        margin: 0 0 0.35rem;
+      }
+      h2 {
+        font-size: 1.125rem;
+        margin: 2rem 0 0.5rem;
+      }
+      p,
+      li {
+        color: var(--muted);
+      }
+      strong {
+        color: var(--ink);
+      }
+      .stamp {
+        font-size: 0.8125rem;
+        color: var(--muted);
+        margin: 0 0 2rem;
+        padding-bottom: 1rem;
+        border-bottom: 1px solid var(--line);
+      }
+      a {
+        color: var(--accent);
+      }
+      code {
+        font-size: 0.875em;
+        background: color-mix(in srgb, var(--line) 45%, transparent);
+        padding: 0.1em 0.35em;
+        border-radius: 0.25rem;
+      }
+      ul {
+        padding-left: 1.25rem;
+      }
+      li {
+        margin: 0.3rem 0;
+      }
+      footer {
+        margin-top: 3rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+        font-size: 0.875rem;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Privacy Policy — CLT Backup</h1>
+      <p class="stamp">Last updated: 2 December 2026</p>
+
+      <p>
+        <strong>CLT Backup</strong> is a private backup job for the
+        <strong>Kumon Ledger Track</strong> ledger application. Once a day it makes an encrypted
+        copy of the application's database and keeps it in the Google Drive account of its owner.
+        This page explains exactly what it accesses, what it writes, how that data is protected, and
+        how to have it removed.
+      </p>
+
+      <h2>Who runs this application</h2>
+      <p>
+        CLT Backup is operated by the owner of the Kumon Ledger Track application — a single
+        business that uses the ledger for its own payment records. The job runs under that owner's
+        own Google account. It has no other users, is not offered to the public, has no sign-up, and
+        does not create accounts for anyone. The only person whose Google data it can reach is the
+        account owner who authorized it.
+      </p>
+
+      <h2>What it accesses in a Google account</h2>
+      <ul>
+        <li>The job requests exactly one permission: <code>drive.file</code>.</li>
+        <li>
+          With <code>drive.file</code>, the application can reach only the files and folders that it
+          created itself. It cannot see, list, open, change, share or delete anything else in the
+          Drive account. Google's servers enforce this restriction; it is not merely a promise in
+          the application's code.
+        </li>
+        <li>
+          It requests no other Google permission, uses no other Google API, and does not read the
+          account's name, email address, contacts, calendar, photos, or location.
+        </li>
+      </ul>
+
+      <h2>What it writes to Google Drive</h2>
+      <p>
+        Each run writes one dated set of files into a folder named <code>clt-backups</code> that the
+        application creates:
+      </p>
+      <ul>
+        <li>
+          <code>daily/ledger_snapshot_&lt;timestamp&gt;.sql.gpg</code> — the ledger database:
+          payment entries, settlements, monthly totals, and the centre and staff records needed to
+          read them.
+        </li>
+        <li>
+          <code>daily/auth_snapshot_&lt;timestamp&gt;.sql.gpg</code> — the authentication schema:
+          user accounts and their roles.
+        </li>
+        <li>
+          <code>daily/storage_bundle_&lt;timestamp&gt;.tar.gz.gpg</code> — the contents of the
+          application's private file storage.
+        </li>
+        <li>
+          <code>daily/manifest_&lt;timestamp&gt;.json</code> and <code>daily/manifest.json</code> —
+          file sizes, checksums, and the time of the last successful run. These contain no personal
+          data beyond file names and byte counts.
+        </li>
+      </ul>
+      <p>
+        The database and storage files are encrypted with OpenPGP symmetric encryption on the
+        machine that runs the job, before anything is uploaded. The passphrase used for that
+        encryption is never written to Google Drive. Someone who obtains the Drive files, or access
+        to the Drive account alone, therefore cannot read them. Each run also deletes dated backups
+        beyond a small rolling window of recent days, so the folder does not grow without limit.
+      </p>
+
+      <h2>How the data is used</h2>
+      <p>
+        The files exist for one purpose: restoring the ledger if the primary database is lost or
+        damaged. They are written by the job, read only during a restore, and used for nothing else.
+      </p>
+
+      <h2>What is never done with the data</h2>
+      <ul>
+        <li>No Google user data is sold, rented, published, or transferred to any third party.</li>
+        <li>
+          No Google user data is used for advertising, profiling, credit assessment, or training
+          machine-learning models.
+        </li>
+        <li>
+          No Google user data is used for any purpose other than producing, keeping and restoring
+          these backups.
+        </li>
+        <li>
+          No analytics, tracking, telemetry or usage reporting is sent anywhere by this application.
+        </li>
+        <li>
+          The files are stored only in the owner's own Google Drive. The job reads the database,
+          encrypts the result locally on its runner, and uploads the encrypted file; nothing is
+          copied to any other hosting provider.
+        </li>
+      </ul>
+
+      <h2>Retention</h2>
+      <p>
+        The most recent daily backups are kept, and older dated files are pruned automatically by
+        the same job. The current manifest remains until it is replaced by the next run. Beyond that
+        automatic pruning, backup sets are kept until the owner deletes them.
+      </p>
+
+      <h2>Removing the data and the access</h2>
+      <p>To delete everything this application has stored and stop it from running:</p>
+      <ul>
+        <li>Delete the <code>clt-backups</code> folder in Google Drive.</li>
+        <li>
+          Revoke the application's access at
+          <a href="https://myaccount.google.com/permissions" rel="noopener"
+            >myaccount.google.com/permissions</a
+          >.
+        </li>
+        <li>Delete the OAuth client in the Google Cloud project that owns the job.</li>
+      </ul>
+      <p>
+        Once access is revoked, the job can no longer write to the Drive account and stops failing
+        forward until it is authorized again.
+      </p>
+
+      <h2>Children</h2>
+      <p>
+        This application is not directed at children and does not knowingly collect information from
+        anyone other than the account owner who authorized it.
+      </p>
+
+      <h2>Changes to this policy</h2>
+      <p>
+        This page is updated whenever the backup job's behaviour, the data it stores, or the Google
+        permission it requests changes. The date at the top of the page always reflects the current
+        version.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Questions about this policy or about the data the backup job holds:
+        <a href="mailto:digital.papyrus.bd@gmail.com">digital.papyrus.bd@gmail.com</a>
+      </p>
+
+      <footer>
+        <p><a href="/backup">About CLT Backup</a> · <a href="/">Kumon Ledger Track</a></p>
+      </footer>
+    </main>
+  </body>
+</html>
