@@ -129,7 +129,9 @@ is the signal to switch to the Session pooler, not a broken secret.
 7. Better, and what `BACKUP_RESTORE.md` §5 asks for: replace the database user with
    the read-only login `clt_backup_reader` before setting the secret, so one leaked
    CI secret cannot drop a table. That is a separate step
-   (`docs/runbooks/backup_reader_role.sql`). URL shape:
+   (`docs/runbooks/backup_reader_role.sql`). That role also needs `BYPASSRLS`: the
+   tenant tables force RLS, so without it the role reads nothing and `pg_dump`
+   fails. It stays read-only because `default_transaction_read_only` is on. URL shape:
    `postgresql://clt_backup_reader.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require`.
 8. Secret name later: `PROD_DIRECT_DATABASE_URL`.
 

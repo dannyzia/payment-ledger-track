@@ -31,6 +31,17 @@
 -- That credential can drop tables, read every secret and alter the cluster. If it
 -- leaks from CI, the whole project is gone. `pg_read_all_data` is exactly the
 -- privilege a dump needs and nothing more.
+--
+-- Why BYPASSRLS is required, and why it does not make the role dangerous:
+-- every tenant table has RLS enabled and FORCED, and its policies read
+-- `auth.uid()`. `pg_read_all_data` grants SELECT but does not bypass RLS, so a
+-- plain member sees ZERO rows, and `pg_dump` sets `row_security = off` before
+-- copying data — which fails outright with
+--   ERROR: query would be affected by row-level security policy for table "entries"
+-- Verified against the production project on 2026-12-02. Without BYPASSRLS the
+-- archive cannot be taken at all. WITH it the role still cannot write anything:
+-- `default_transaction_read_only = on` refuses CREATE/INSERT/UPDATE/DELETE, and
+-- the role has no CREATEDB/CREATEROLE/SUPERUSER/REPLICATION.
 
 \set ON_ERROR_STOP on
 
@@ -50,7 +61,7 @@ alter role clt_backup_reader set default_transaction_read_only = on;
 grant pg_read_all_data to clt_backup_reader;
 
 -- Connection only, no CREATEDB / CREATEROLE / SUPERUSER / REPLICATION.
-alter role clt_backup_reader nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+alter role clt_backup_reader nosuperuser nocreatedb nocreaterole noreplication bypassrls;
 
 -- Assert the result instead of trusting it.
 do $$
@@ -60,13 +71,20 @@ begin
   select string_agg(name, ', ') into bad
   from pg_roles
   where rolname = 'clt_backup_reader'
-    and (rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls);
+    and (rolsuper or rolcreatedb or rolcreaterole or rolreplication);
   if bad is not null then
     raise exception '403 role_not_read_only: % still has an elevated attribute', bad;
   end if;
 
   if not pg_has_role('clt_backup_reader', 'pg_read_all_data', 'member') then
     raise exception '403 role_not_read_only: clt_backup_reader is not a member of pg_read_all_data';
+  end if;
+
+  -- The inverse assertion: without BYPASSRLS this role reads zero rows from
+  -- every tenant table, so the dump is impossible rather than merely restricted.
+  if not (select rolbypassrls from pg_roles where rolname = 'clt_backup_reader') then
+    raise exception
+      '403 role_cannot_dump: clt_backup_reader lacks BYPASSRLS; tenant tables force RLS, so pg_dump fails with "query would be affected by row-level security policy"';
   end if;
 end
 $$;
