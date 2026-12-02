@@ -16,6 +16,7 @@
 # Environment (all optional except the passphrase, which is asked for):
 #   BACKUP_REMOTE       rclone path holding the archive   (default: from BACKUP_REMOTES, first entry)
 #   RCLONE_CONFIG       rclone config file                (default: rclone's own default)
+#   RCLONE_BIN          rclone executable                (default: rclone on PATH)
 #   DRILL_PORT          host port for the throwaway DB    (default: 55432)
 #   DRILL_CONTAINER     container name                    (default: clt-restore-drill)
 #   EXPECT_DEMO_ENTRIES / EXPECT_MHK_ENTRIES / EXPECT_RMP_ENTRIES
@@ -41,7 +42,8 @@ EXPECT_DEMO="${EXPECT_DEMO_ENTRIES:-13}"
 EXPECT_MHK="${EXPECT_MHK_ENTRIES:-0}"
 EXPECT_RMP="${EXPECT_RMP_ENTRIES:-0}"
 
-command -v rclone >/dev/null || { echo "FAIL: rclone is not installed." >&2; exit 1; }
+RCLONE_BIN="${RCLONE_BIN:-rclone}"
+command -v "${RCLONE_BIN}" >/dev/null || { echo "FAIL: rclone is not installed (or RCLONE_BIN does not point at it)." >&2; exit 1; }
 command -v docker >/dev/null || { echo "FAIL: docker is not installed." >&2; exit 1; }
 command -v gpg >/dev/null || { echo "FAIL: gpg is not installed." >&2; exit 1; }
 
@@ -58,7 +60,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> 1/7 Downloading the manifest from ${REMOTE}"
-rclone copyto "${REMOTE}/daily/manifest.json" "${WORK}/manifest.json"
+"${RCLONE_BIN}" copyto "${REMOTE}/daily/manifest.json" "${WORK}/manifest.json"
 
 LEDGER_KEY="$(grep -o 'daily/ledger_snapshot_[^"]*\.sql\.gpg' "${WORK}/manifest.json" | head -1)"
 AUTH_KEY="$(grep -o 'daily/auth_snapshot_[^"]*\.sql\.gpg' "${WORK}/manifest.json" | head -1)"
@@ -74,10 +76,10 @@ echo "    auth    $(basename "${AUTH_KEY}")"
 [ -n "${BUNDLE_KEY}" ] && echo "    bundle  $(basename "${BUNDLE_KEY}")"
 
 echo "==> 2/7 Downloading the encrypted files"
-rclone copyto "${REMOTE}/${LEDGER_KEY}" "${WORK}/ledger.sql.gpg"
-rclone copyto "${REMOTE}/${AUTH_KEY}" "${WORK}/auth.sql.gpg"
+"${RCLONE_BIN}" copyto "${REMOTE}/${LEDGER_KEY}" "${WORK}/ledger.sql.gpg"
+"${RCLONE_BIN}" copyto "${REMOTE}/${AUTH_KEY}" "${WORK}/auth.sql.gpg"
 if [ -n "${BUNDLE_KEY}" ]; then
-  rclone copyto "${REMOTE}/${BUNDLE_KEY}" "${WORK}/storage_bundle.tar.gz.gpg"
+  "${RCLONE_BIN}" copyto "${REMOTE}/${BUNDLE_KEY}" "${WORK}/storage_bundle.tar.gz.gpg"
 fi
 for f in "${WORK}"/*.gpg; do
   SIZE="$(wc -c <"$f")"
