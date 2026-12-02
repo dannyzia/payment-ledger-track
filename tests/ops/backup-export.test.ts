@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   assertEnvironment,
+  classifyBucketProbe,
   localMode,
   parseStorageEndpoint,
 } from '../../scripts/ops/backup-export';
@@ -81,6 +82,41 @@ describe('assertEnvironment', () => {
         BACKUP_LOCAL_DIR: '/tmp/clt-archive',
       }),
     ).not.toThrow();
+  });
+});
+
+describe('classifyBucketProbe', () => {
+  it('reads a successful list as present', () => {
+    expect(classifyBucketProbe(0, '')).toBe('present');
+  });
+
+  it('reads NoSuchBucket as absent: the app has not uploaded yet', () => {
+    expect(
+      classifyBucketProbe(
+        1,
+        'An error occurred (NoSuchBucket) when calling the ListObjectsV2 operation: The specified bucket does not exist',
+      ),
+    ).toBe('absent');
+  });
+
+  it('does not read a bare 404 as absent: a wrong endpoint answers the same way', () => {
+    expect(
+      classifyBucketProbe(1, 'An error occurred (404) when calling the ListObjectsV2 operation'),
+    ).toBe('unreachable');
+  });
+
+  it('keeps an unreadable bucket a failure', () => {
+    expect(
+      classifyBucketProbe(
+        1,
+        'An error occurred (AccessDenied) when calling the ListObjectsV2 operation: Access Denied',
+      ),
+    ).toBe('unreachable');
+  });
+
+  it('keeps a broken endpoint or credential a failure', () => {
+    expect(classifyBucketProbe(1, 'Could not connect to the endpoint URL')).toBe('unreachable');
+    expect(classifyBucketProbe(null, '')).toBe('unreachable');
   });
 });
 

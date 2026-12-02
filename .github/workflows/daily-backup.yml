@@ -43,8 +43,10 @@ jobs:
 
       # Fails with `missing_environment: <names>` when a secret is absent, and
       # with `storage_bucket_unreachable:` when the Storage S3 endpoint or one of
-      # the receipts/statements buckets cannot be read by these keys. Nothing is
-      # caught and downgraded to a warning.
+      # the receipts/statements buckets cannot be read by these keys. A bucket
+      # that does not exist yet (no uploads) is NOT a failure: it is recorded as
+      # `bucket_absent` with 0 objects and a warning. Nothing is caught and
+      # downgraded to a warning.
       - name: Execute Backup Export
         env:
           DIRECT_DATABASE_URL: ${{ secrets.PROD_DIRECT_DATABASE_URL }}

@@ -3,7 +3,12 @@ import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { MANIFEST_VERSION, type BackupManifest } from './backup-verify';
+import {
+  MANIFEST_VERSION,
+  previousManifestPath,
+  type BackupManifest,
+  type StorageBucketRecord,
+} from './backup-verify';
 
 /**
  * Off-Supabase encrypted archive — Plan 023 step 2, Goldfish blocker 6.
@@ -20,6 +25,12 @@ import { MANIFEST_VERSION, type BackupManifest } from './backup-verify';
  *      sync, so a single call either reads from the wrong service or writes to
  *      it. The old `${BACKUP_STORAGE_SOURCE}/${bucket}` string was neither a
  *      valid aws path nor a bucket the keys could reach.
+ *   4. A bucket that does not exist yet is not a failure. The app creates
+ *      `receipts` and `statements` on the first upload, so a project with no
+ *      receipts has neither bucket. That case is recorded as `bucket_absent`
+ *      with zero objects and warns; a bucket that exists but cannot be listed
+ *      or read still fails the run, because that is a broken credential or a
+ *      deleted bucket, not a quiet night.
  *
  * Secrets are read from the environment only. They are never logged, and the
  * passphrase reaches gpg over stdin, never as an argument.
@@ -157,26 +168,44 @@ async function uploadFile(
   run('aws', ['s3', 'cp', file, `s3://${bucket}/${key}`, '--sse', 'AES256'], env);
 }
 
-/** A bucket that does not exist, or that these keys cannot list, fails the run by name. */
+export type BucketProbeState = 'present' | 'absent' | 'unreachable';
+
+/**
+ * Read an `aws s3 ls` outcome.
+ *
+ * Only S3's explicit no-such-bucket answer means "absent". A bare 404 is not
+ * enough: a wrong endpoint path, a proxy and a missing bucket all answer 404, and
+ * treating those as "absent" would archive nothing while reporting success. So
+ * AccessDenied, an expired key, a wrong endpoint, a network failure and any
+ * unrecognised error are all "unreachable" and fail the run.
+ */
+export function classifyBucketProbe(status: number | null, stderr: string): BucketProbeState {
+  if (status === 0) return 'present';
+  return /NoSuchBucket|specified bucket does not exist/i.test(stderr) ? 'absent' : 'unreachable';
+}
+
+/**
+ * Present, absent, or a hard failure. `env` carries the Storage source
+ * credentials (see sourceEnv below).
+ */
 function probeStorageBucket(
   bucket: string,
   endpoint: string,
   region: string,
   env: NodeJS.ProcessEnv,
-): void {
-  // env carries the Storage source credentials (see sourceEnv below).
+): BucketProbeState {
   const result = spawnSync(
     'aws',
     ['s3', 'ls', `s3://${bucket}`, '--endpoint-url', endpoint, '--region', region],
     { env, stdio: ['ignore', 'pipe', 'pipe'] },
   );
   if (result.error) throw result.error;
-  if (result.status !== 0) {
-    const detail = (result.stderr?.toString() ?? '').trim().split('\n').slice(-1)[0] ?? '';
-    throw new Error(
-      `storage_bucket_unreachable: s3://${bucket} at ${endpoint}${detail ? ` (${detail})` : ''}`,
-    );
-  }
+  const state = classifyBucketProbe(result.status, result.stderr?.toString() ?? '');
+  if (state !== 'unreachable') return state;
+  const detail = (result.stderr?.toString() ?? '').trim().split('\n').slice(-1)[0] ?? '';
+  throw new Error(
+    `storage_bucket_unreachable: s3://${bucket} at ${endpoint}${detail ? ` (${detail})` : ''}`,
+  );
 }
 
 /**
@@ -192,11 +221,16 @@ function syncStorageBucket(
   destination: string,
   sourceEnv: NodeJS.ProcessEnv,
   destinationEnv: NodeJS.ProcessEnv,
-): { files: number; bytes: number } {
+): StorageBucketRecord {
   const staging = path.join(stagingRoot, bucket);
   fs.mkdirSync(staging, { recursive: true, mode: 0o700 });
 
-  probeStorageBucket(bucket, endpoint, region, sourceEnv);
+  if (probeStorageBucket(bucket, endpoint, region, sourceEnv) === 'absent') {
+    console.warn(
+      `storage bucket ${bucket} does not exist at ${endpoint} (no uploads yet); recording bucket_absent with 0 objects.`,
+    );
+    return { name: bucket, objects: 0, bytes: 0, bucket_absent: true };
+  }
 
   console.info(`aws s3 sync: s3://${bucket} (${endpoint}) -> staging/${bucket}`);
   run(
@@ -234,23 +268,53 @@ function syncStorageBucket(
     ],
     destinationEnv,
   );
-  return counts;
+  return { name: bucket, objects: counts.files, bytes: counts.bytes };
 }
 
-/** Drill path: copy a bucket mirror laid out as `<dir>/<bucket>/<object path>`. */
+/**
+ * Drill path: copy a bucket mirror laid out as `<dir>/<bucket>/<object path>`.
+ * A missing mirror directory stands in for a bucket that does not exist, which
+ * is the production case before the first upload.
+ */
 function copyLocalBucket(
   bucket: string,
   mirrorRoot: string,
   archiveRoot: string,
-): { files: number; bytes: number } {
+): StorageBucketRecord {
   const source = path.join(mirrorRoot, bucket);
   if (!fs.existsSync(source)) {
-    throw new Error(`storage_bucket_unreachable: no local mirror at ${source}`);
+    console.warn(
+      `storage bucket ${bucket} has no local mirror at ${source} (no uploads yet); recording bucket_absent with 0 objects.`,
+    );
+    return { name: bucket, objects: 0, bytes: 0, bucket_absent: true };
   }
   const destination = path.join(archiveRoot, 'storage', bucket);
   fs.mkdirSync(destination, { recursive: true, mode: 0o700 });
   fs.cpSync(source, destination, { recursive: true });
-  return countFiles(destination);
+  const counts = countFiles(destination);
+  return { name: bucket, objects: counts.files, bytes: counts.bytes };
+}
+
+/**
+ * Keep the manifest this run is about to replace, so the verifier can tell a
+ * bucket that never existed from one that lost its objects.
+ */
+function capturePreviousManifest(
+  bucket: string,
+  destination: string,
+  env: NodeJS.ProcessEnv,
+): void {
+  const result = spawnSync('aws', ['s3', 'cp', `s3://${bucket}/daily/manifest.json`, destination], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  // No previous manifest is a normal first run, not a backup failure.
+  if (result.status !== 0 || result.error) {
+    fs.rmSync(destination, { force: true });
+    console.info('no previous manifest in the bucket (first run, or never succeeded).');
+    return;
+  }
+  console.info(`previous manifest kept for comparison: ${destination}`);
 }
 
 export async function executeBackupExport(): Promise<void> {
@@ -341,10 +405,11 @@ export async function executeBackupExport(): Promise<void> {
 
     // 4. Storage objects, before the upload so a broken bucket fails before
     //    anything is published as a complete archive.
+    const bucketRecords: StorageBucketRecord[] = [];
     let archivedObjects = 0;
     let archivedBytes = 0;
     for (const storageBucket of STORAGE_BUCKETS) {
-      const counts = archiveDir
+      const record = archiveDir
         ? copyLocalBucket(storageBucket, mirrorRoot, tempDir)
         : syncStorageBucket(
             storageBucket,
@@ -355,8 +420,9 @@ export async function executeBackupExport(): Promise<void> {
             sourceEnv,
             env,
           );
-      archivedObjects += counts.files;
-      archivedBytes += counts.bytes;
+      bucketRecords.push(record);
+      archivedObjects += record.objects;
+      archivedBytes += record.bytes;
     }
 
     // 5. Upload the encrypted dumps, then the manifest that names them.
@@ -365,10 +431,13 @@ export async function executeBackupExport(): Promise<void> {
       for (const { file, key } of encrypted) {
         fs.copyFileSync(file, path.join(archiveDir, key));
       }
-      fs.mkdirSync(path.join(archiveDir, 'storage'), { recursive: true, mode: 0o700 });
-      fs.cpSync(path.join(tempDir, 'storage'), path.join(archiveDir, 'storage'), {
-        recursive: true,
-      });
+      // Nothing to copy when every bucket is absent: there is no storage folder
+      // at all, and copying it would fail the whole run.
+      const stagedStorage = path.join(tempDir, 'storage');
+      if (fs.existsSync(stagedStorage)) {
+        fs.mkdirSync(path.join(archiveDir, 'storage'), { recursive: true, mode: 0o700 });
+        fs.cpSync(stagedStorage, path.join(archiveDir, 'storage'), { recursive: true });
+      }
     } else {
       for (const { file, key } of encrypted) {
         console.info(`aws s3 cp: s3://${bucket}/${key}`);
@@ -386,11 +455,23 @@ export async function executeBackupExport(): Promise<void> {
       })),
       storage: {
         source: archiveDir ? `local:${mirrorRoot}` : endpoint,
-        buckets: [...STORAGE_BUCKETS],
+        buckets: bucketRecords,
         objects: archivedObjects,
         bytes: archivedBytes,
       },
     };
+
+    // Stash the run being replaced before the new manifest takes its place.
+    const previousFile = previousManifestPath();
+    if (previousFile) {
+      fs.mkdirSync(path.dirname(previousFile), { recursive: true });
+      if (archiveDir) {
+        const archived = path.join(archiveDir, 'daily', 'manifest.json');
+        if (fs.existsSync(archived)) fs.copyFileSync(archived, previousFile);
+      } else {
+        capturePreviousManifest(bucket, previousFile, env);
+      }
+    }
 
     const localManifest = manifestPath();
     fs.mkdirSync(path.dirname(localManifest), { recursive: true });
@@ -410,9 +491,16 @@ export async function executeBackupExport(): Promise<void> {
       await uploadFile(manifestFile, bucket, `daily/manifest_${timestamp}.json`, env);
     }
 
+    const absentBuckets = bucketRecords.filter((record) => record.bucket_absent);
     console.info(
-      `Archive complete: ${encrypted.length} encrypted files, ${STORAGE_BUCKETS.length} buckets, ${archivedObjects} storage objects.`,
+      `Archive complete: ${encrypted.length} encrypted files, ${STORAGE_BUCKETS.length} buckets ` +
+        `(${absentBuckets.length} absent), ${archivedObjects} storage objects.`,
     );
+    for (const absent of absentBuckets) {
+      console.warn(
+        `bucket_absent: ${absent.name} does not exist in Storage yet; nothing to archive.`,
+      );
+    }
     console.info(`Last-run manifest: ${localManifest}`);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -444,7 +532,9 @@ Optional environment:
                            (required with BACKUP_LOCAL_DIR)
 
 Dumps public and auth, encrypts both with AES-256, archives the receipts and
-statements buckets, and writes a manifest. Any failure exits non-zero.`);
+statements buckets, and writes a manifest. A bucket that does not exist yet is
+recorded as bucket_absent with 0 objects; a bucket that cannot be listed or read
+fails the run. Any failure exits non-zero.`);
     process.exit(0);
   }
 

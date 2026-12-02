@@ -1,42 +1,60 @@
 # Backup, Restore and Retention Runbook — Cosmo Ledger Track
 
-Last audited: 2026-12-01 on branch `fix/backup-pipeline`. Two independent recovery
-paths: Supabase managed backups/PITR (hot) and the off-Supabase encrypted archive
-(cold). §8 records the last drill.
+Last audited: 2026-12-02 on branch `fix/backup-pipeline`. **One** recovery path
+is planned (the off-Supabase encrypted archive) and **none** exists today: this
+plan has no managed backups. §8 records the drills.
 
-## 0. State at the audit
+## 0. Verified production state (2026-12-02)
 
-- The nightly workflow has been red every night since at least 2026-11-24. Every
-  run failed at **Execute Backup Export** with
-  `backup_export_failed: missing_environment: DIRECT_DATABASE_URL, BACKUP_GPG_PASSPHRASE, BACKUP_STORAGE_BUCKET, BACKUP_STORAGE_SOURCE, BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY`.
-  No repository secret is set (`gh secret list` is empty), so **no off-Supabase
-  archive exists**. Supabase's own backups are the only recovery path today.
-- Issue #4 `Nightly backup failed` is open and has been commented on each night.
+Read-only, through the Supabase MCP, against the live project
+(`tobobydowcglgmpsrxui`, "Kumon Ledger Track", `ap-northeast-1`, Postgres
+17.12, 14 MB, 3 centres, 4 profiles, 54 devices, 13 entries).
 
-## 1. Supabase managed backups and PITR
-
-**UNVERIFIED — do not act on this section until it is checked in the dashboard.**
-
-| Question | Answer |
+| Fact | Evidence |
 |---|---|
-| Plan | UNVERIFIED (no Supabase MCP server was connected to this session, and the CLI has no access token) |
-| Daily automatic backups | UNVERIFIED; Free tier keeps none, Pro keeps 7 daily |
-| PITR | UNVERIFIED; Pro offers a 7-day add-on, higher tiers more |
-| Retention | UNVERIFIED — must be read from Dashboard → Database → Backups |
+| Managed backups | **None.** `list backups` returns `backups: []` |
+| PITR | **Disabled.** `pitr_enabled: false`. `walg_enabled: true` is WAL shipping for Supabase's own infrastructure, not a restore path you can invoke |
+| Scheduled backups | **Not on this plan.** the backup-schedule endpoint answers HTTP 402 |
+| Restore points | **None.** the restore-versions endpoint answers HTTP 400 |
+| Storage buckets | **None exist.** `storage.buckets` is empty; the app creates `receipts` and `statements` on the first upload |
+| Off-Supabase archive | **None.** every scheduled run has failed, and no repository secret is set |
 
-To confirm: Supabase Dashboard → Project Settings → **Billing** for the plan, then
-**Database → Backups** for the automatic backups and the PITR window. Record the
-numbers here with the date. Supabase's own backups live in the same account as
-the project: they are **not** an off-Supabase copy.
+Two consequences, both load-bearing:
 
-PITR restore steps (unchanged, but confirm the tier first):
-1. Dashboard → Database → Backups → Point in Time.
-2. Pick the timestamp in Asia/Dhaka.
-3. Restore. It lands in a **new** project ref.
-4. Update every environment that talks to the old ref: `PUBLIC_SUPABASE_URL`,
-   `PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`,
-   `DIRECT_DATABASE_URL` — in Vercel and in the repository secrets.
-5. Verify: `SELECT count(*) FROM entries WHERE status = 'active';`
+1. **There is no hot path.** If the project is deleted, corrupted or inaccessible,
+   the only way back is §3, and it can only work once a green nightly run exists.
+   Do not plan an incident around PITR; it is not available here.
+2. **The archive must tolerate empty buckets.** With no receipts and no statements
+   uploaded yet, both buckets are absent, and the export records that instead of
+   failing (§2.2). That is correct, not a gap: there is nothing to archive.
+
+Issue #4 `Nightly backup failed` is open and has been commented on by each failed
+run. It closes when the checklist in
+[`BACKUP_SETUP_CHECKLIST.md`](./BACKUP_SETUP_CHECKLIST.md) is done and a run is
+green.
+
+## 1. Supabase managed backups: none on this plan
+
+This section used to describe PITR as a second recovery path. **It is not one.**
+Verified on 2026-12-02 (§0): no managed backups exist, PITR is off, the scheduled
+backup endpoint refuses with 402 and there are no restore points. There are no
+PITR steps to follow, because there is no PITR to invoke.
+
+What this means in an incident:
+
+- Do **not** open Dashboard → Database → Backups expecting a restore point. There
+  will not be one, and time spent looking for it is time lost.
+- Go straight to §3 (cold restore) with the most recent archive.
+- If the archive does not exist either — the state today — the data is gone. That
+  is `CLT-R-033`, and it is why the release gate in
+  `docs/orchestration/RISKS.md` forbids real centre records before a green run
+  and a verified restore.
+
+If the plan is upgraded later, re-check and record it here before anyone relies on
+it: Dashboard → Project Settings → **Billing** for the plan, then
+**Database → Backups** for automatic backups and the PITR window. Supabase's own
+backups live in the same account and the same provider as the project, so even
+when they exist they are **not** an off-Supabase copy.
 
 ## 2. The off-Supabase archive
 
@@ -74,10 +92,26 @@ the sync at an S3 path the keys could not reach.
 
 `aws s3 sync` applies `--endpoint-url` to **both** sides of a sync, so one call
 cannot copy from Supabase Storage into an AWS bucket. The export now:
-1. probes `s3://receipts` and `s3://statements` at the Storage endpoint and fails
-   with `storage_bucket_unreachable: <bucket> at <endpoint>` if they cannot be listed;
-2. downloads each bucket into a 0700 temp directory with the Storage keys;
+1. probes `s3://receipts` and `s3://statements` at the Storage endpoint;
+2. downloads each existing bucket into a 0700 temp directory with the Storage keys;
 3. uploads that directory to `s3://<BACKUP_STORAGE_BUCKET>/storage/<bucket>` with `--sse AES256`.
+
+The probe has three outcomes, and only one of them is quiet:
+
+| Probe result | Meaning | Export | Run |
+|---|---|---|---|
+| bucket lists | it exists | objects copied and counted | succeeds |
+| `NoSuchBucket` | it was never created: no uploads yet | recorded `bucket_absent: true`, 0 objects, with a warning | **succeeds** |
+| anything else (`AccessDenied`, 401, 404 without a bucket name, connection refused, wrong endpoint) | unreadable, or deleted under you | no record written | **fails** with `storage_bucket_unreachable: <bucket> at <endpoint>` |
+
+A bare 404 is deliberately *not* read as absent: a wrong endpoint path, a proxy
+and a missing bucket all answer 404, and treating those as absent would archive
+nothing while reporting success.
+
+`backup-verify.ts` accepts a bucket recorded absent, and rejects the case that
+matters: a bucket that held objects in the previous archive and is absent now.
+The export stashes the manifest it replaces beside the current one
+(`clt-backup-previous-manifest.json`) so the verifier can compare the two runs.
 
 There is no `catch` around any of it: a failure exits non-zero with a named error
 and the workflow goes red. The only `finally` deletes the temp directory.
@@ -291,5 +325,28 @@ makes sign-in work.
 
 **Not covered by this drill:** the production S3 endpoint path (no `aws` CLI on
 this machine and no bucket), so only the endpoint parsing, bucket probe and
-two-phase argument construction are exercised by unit tests; PITR (no access);
-and the Supabase plan/backup facts in §1.
+two-phase argument construction are exercised by unit tests; PITR (no access;
+§1 records that this plan has none).
+
+### 8.1 Empty-bucket drill — 2026-12-02 (local only)
+
+The production project has no buckets at all (§0), so the export has to pass on a
+night when there is nothing to archive. Local mode against `127.0.0.1:54322`,
+four runs in sequence, archive in `/tmp/clt-drill-buckets`:
+
+| Run | Setup | Result |
+|---|---|---|
+| A | `receipts/r1.pdf`, `statements/s1.pdf` in the mirror | export 0: 2 objects; verify 0: `backup fresh: ok (2 storage objects, 24 bytes, 0 absent bucket(s))` |
+| B | both mirror buckets deleted (mirrors absent buckets) | export 0: manifest records both `bucket_absent: true`, 0 objects, warning; verify **1**: `backup_incomplete: storage bucket receipts is recorded absent, but the previous archive (…) contained 1 objects from it` |
+| C | both still absent | export 0; verify 0: `backup fresh: ok (0 storage objects, 0 bytes, 2 absent bucket(s))` with a warning per bucket |
+| D | fresh archive, no previous manifest, no buckets | export 0; verify 0 with both buckets warned absent |
+
+Run B is the guard: the same command that accepts an empty project refuses to
+accept a bucket that quietly lost its objects. Verified in the same drill, not
+argued: `tests/ops/backup-verify.test.ts` and `tests/ops/backup-export.test.ts`
+cover the four cases without AWS.
+
+The drill found one real defect, now fixed: with every bucket absent there is no
+`storage/` directory in the temp archive, and the local-mode copy step threw
+`ENOENT`, failing a run that should have passed. The copy is now skipped when
+there is nothing to copy (§2.2 step 3).
