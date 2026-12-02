@@ -713,9 +713,13 @@ describe('Core Database Procedures, Sync Push Engine, and Concurrency Tests', ()
   it('Test #41: Anti-Cherry-Picking Watermark & Deduction Guard Rejection (PRD §7.3, §9.1, §16.2 Test #41)', async () => {
     // 1. Deduction Guard Rejection (> 100% total deductions rejected at publish time)
     const excessiveProfileId = '20000000-0000-0000-0000-000000000099';
+    // `publish_rate_profile` refuses to backdate, so this profile has to be
+    // effective today (Asia/Dhaka). A fixed date made the test expire: from
+    // 2026-12-02 it failed with `422 cannot_backdate_rate_profile` before the
+    // deduction guard it is actually testing.
     await pool.query(`
       INSERT INTO rate_profiles (center_id, id, version, status, effective_from, vat_mode, vat_bp, commission_base, commission_bp, created_by)
-      VALUES ('${_C}', '${excessiveProfileId}', 99, 'draft', '2026-12-01', 'percent_of_gross', 1500, 'gross', 4500, '${ADMIN_ID}');
+      VALUES ('${_C}', '${excessiveProfileId}', 99, 'draft', (now() AT TIME ZONE 'Asia/Dhaka')::date, 'percent_of_gross', 1500, 'gross', 4500, '${ADMIN_ID}');
      INSERT INTO method_rates (center_id, rate_profile_id, method_id, charge_bp)
       VALUES
         ('${_C}', '${excessiveProfileId}', '${METHOD_BKASH_ID}', 4500),
