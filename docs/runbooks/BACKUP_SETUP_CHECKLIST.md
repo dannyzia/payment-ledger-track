@@ -37,43 +37,81 @@ puts them in GitHub; step 8 proves the pipeline; step 9 is the release gate.
    is not private.
 4. Secret name later: `BACKUP_GPG_PASSPHRASE`.
 
-## 2. Connect rclone to Google Drive (one consent click)
+## 2. Connect rclone to Google Drive with your own OAuth client
 
-rclone ships with its own verified Google client, so you do **not** create a
-Cloud project, an OAuth client, or a client secret. Using the built-in client also
-means the refresh token does not expire after seven days the way an *unpublished*
-(testing) OAuth app's token does — that expiry applies to apps you publish
-yourself, and the amendment was to avoid exactly that.
+rclone's built-in Google client is being retired during 2026, so this project uses
+its own Google Cloud OAuth client. You create it once: a **Desktop app** client that
+asks only for `drive.file`, published to production so the refresh token does not
+expire after seven days.
 
-You need a terminal on your own machine and a browser signed in to the Google
-account that should hold the backups.
+Two things to know before you start:
 
-1. Install rclone if it is not there: `sudo apt-get install -y rclone` (Debian and
-   Ubuntu) or follow <https://rclone.org/install/>. Check with `rclone version`.
-2. Start the wizard: `rclone config`
-3. `n` for **New remote**.
-4. `name>` type **`gdrive`** (this exact name is used in the examples).
-5. `Storage>` type **`drive`** and press Enter (typing the name also works when the
-   list is long).
-6. `client_id>` press Enter — blank. `client_secret>` press Enter — blank. This is
-   what selects rclone's built-in client.
-7. `scope>` type **`3`** — this is **`drive.file`**, "full access to all files
-   created by rclone". Do not pick `1` (`drive`, full access to everything).
-8. `root_folder_id>` Enter. `service_account_file>` Enter.
-9. `Edit advanced config?` `n`.
-10. `Use web browser to automatically authenticate rclone with remote?` `y`.
-    Your browser opens the Google consent screen. Sign in, then click **Allow**
-    once. The terminal prints `Got code` and then a token.
-11. `Configure this as a Shared Drive?` `n`.
-12. `Keep this "gdrive" remote?` `y`.
-13. `q` to quit the config editor.
-14. Create the folder the archive will live in, and prove the remote works:
-    ```bash
-    rclone mkdir gdrive:clt-backups
-    rclone lsd gdrive:
-    ```
-    `clt-backups` must appear in the listing. If the browser never opened, rclone
-    prints a URL to open yourself.
+- No verification is needed. Because the app is yours and not submitted for review,
+  Google shows **"Google hasn't verified this app"** on the consent screen. Click
+  **Advanced → Go to CLT Backup (unsafe)** and continue. Nobody else signs in to it.
+- **Do not leave the publishing status at "Testing".** While it says Testing, Google
+  expires the refresh token seven days after you click Allow, and the nightly backup
+  starts failing with an auth error. Publishing removes that expiry; it does not
+  share your Drive and does not make the app public.
+
+### 2a. Create the client (Google Cloud console, about five minutes)
+
+1. Open <https://console.cloud.google.com/> signed in to the Google account that
+   should hold the backups.
+2. Project dropdown in the top bar → **New project** → name `CLT Backup` → **Create**.
+   Check the selector now shows `CLT Backup`.
+3. Search bar → `Google Drive API` → open → **Enable**.
+4. Search bar → `Google Auth Platform` → **Get started**: app name `CLT Backup`, user
+   support email = your address, audience **External**, contact email = your address,
+   agree to the terms, **Create**. (If a Branding page appears instead, fill app name,
+   support email and developer contact there.)
+5. **Data Access** → **Add or remove scopes** → paste
+   `https://www.googleapis.com/auth/drive.file` in the manual box → **Add to table**
+   → **Update** → **Save**. Nothing else. Never add `.../auth/drive`.
+6. **Audience** → *Test users* → **Add users** → your own address → **Save**. Then
+   **Publish app** → **Confirm**: publishing status must read **In production**. If
+   that button is greyed out, finish step 4 first.
+7. **Clients** → **Create client** → application type **Desktop app** → name `rclone`
+   → **Create**.
+8. The dialog shows a **Client ID** and a **Client secret**. Put both in the same
+   password-manager entry as the passphrase. Never paste them into a chat, an issue,
+   a commit, or any file inside this repository.
+
+### 2b. Authorize rclone with that client
+
+You need a terminal on your own machine and a browser signed in to the same Google
+account. The two values go only into rclone's silent prompts.
+
+1. `rclone config`
+2. `n` for **New remote**.
+3. `name>` type **`gdrive`**.
+4. `Storage>` type **`drive`**.
+5. `client_id>` paste the Client ID and press Enter. `client_secret>` paste the Client
+   secret and press Enter. These two prompts are what stop rclone using its retired
+   shared client.
+6. `scope>` type **`3`** — **`drive.file`**. Do not pick `1` (`drive`).
+7. `root_folder_id>` Enter. `service_account_file>` Enter.
+8. `Edit advanced config?` `n`.
+9. `Use web browser to automatically authenticate?` `y`. The browser opens Google's
+   consent screen for **CLT Backup**; pick the backup account, accept the unverified
+   warning, click **Allow** once. The terminal prints `Got code`.
+10. `Configure this as a Shared Drive?` `n`.
+11. `Keep this "gdrive" remote?` `y`.
+12. `q` to quit.
+13. Prove it: `rclone mkdir gdrive:clt-backups`, then `rclone lsd gdrive:`.
+    `clt-backups` must appear.
+
+### 2c. Check the client is not in Testing mode
+
+Open <https://console.cloud.google.com/auth/audience> (Google Auth Platform →
+**Audience**) with the `CLT Backup` project selected. The **Publishing status** line
+must say **In production**, not Testing. A second check costs nothing: the nightly
+backup keeps succeeding past eight days after you clicked Allow. If it starts failing
+with an auth error exactly a week later, the app is still in Testing.
+
+After the client is published, the token lives in `rclone.conf` under
+`[gdrive]` as `client_id`, `client_secret` and `token`. That whole file is the
+`RCLONE_CONFIG_B64` secret (§3); nothing else changes.
 
 > **Scope consequence, stated plainly:** `drive.file` lets rclone see only files
 > rclone created. That is the point — the token cannot read the rest of your
