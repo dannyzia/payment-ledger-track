@@ -118,6 +118,17 @@ After the client is published, the token lives in `rclone.conf` under
 > Drive. It also means the archive is invisible to *other* Google apps; use
 > `rclone` (or the Drive web UI, which shows your own app's files) to look at it.
 
+> **Replacing the client strands the old archive.** `drive.file` access is granted
+> per OAuth client, so a new client cannot see files or folders created by the
+> previous one — even when both folders are named `clt-backups` in the same Drive.
+> Observed 2026-12-02 when the shared client was replaced: the first run logged
+> `no previous manifest ... (first run, or never succeeded)` and re-created
+> `clt-backups`, and `rclone lsf -R gdrive:clt-backups` listed only that run's
+> artifacts. The older files stay visible in the Drive web UI, but `rclone` — and
+> therefore `restore-from-remote.sh` — cannot reach them. Before replacing the
+> client, download anything still needed and rename the old folder to mark it as
+> an archive; do not assume the two folders are the same one.
+
 ## 3. Base64 the rclone config
 
 The workflow takes the whole config as one secret. Never paste the config itself
