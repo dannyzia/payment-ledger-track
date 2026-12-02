@@ -73,7 +73,9 @@ COMPLETED="$(grep -o '"completedAt": *"[^"]*"' "${WORK}/manifest.json" | head -1
 echo "    manifest ${COMPLETED:-completedAt unknown}"
 echo "    ledger  $(basename "${LEDGER_KEY}")"
 echo "    auth    $(basename "${AUTH_KEY}")"
-[ -n "${BUNDLE_KEY}" ] && echo "    bundle  $(basename "${BUNDLE_KEY}")"
+if [ -n "${BUNDLE_KEY}" ]; then
+  echo "    bundle  $(basename "${BUNDLE_KEY}")"
+fi
 
 echo "==> 2/7 Downloading the encrypted files"
 "${RCLONE_BIN}" copyto "${REMOTE}/${LEDGER_KEY}" "${WORK}/ledger.sql.gpg"
