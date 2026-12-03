@@ -5,6 +5,16 @@
   "installCommand": "pnpm install",
   "cleanUrls": true,
   "regions": ["sin1"],
+  "rewrites": [
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/backup",
+      "destination": "/backup.html"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
