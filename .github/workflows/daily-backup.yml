@@ -40,10 +40,22 @@ jobs:
 
       # `aws` is still needed: it is the client for Supabase Storage's
       # S3-compatible *source* endpoint. It is no longer a destination.
-      - name: Install PostgreSQL Client, GPG, AWS CLI & rclone
+      #
+      # pg_dump must be at least the server's major version and refuses a newer
+      # one outright (`aborting because of server version mismatch`). Production
+      # runs PostgreSQL 17; Ubuntu 24.04 ships client 16, so the client comes
+      # from PGDG instead of the distribution.
+      - name: Install PostgreSQL 17 client, GPG, AWS CLI & rclone
         run: |
+          set -euo pipefail
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
-          sudo apt-get install -y postgresql-client gnupg awscli rclone
+          sudo apt-get install -y postgresql-client-17 gnupg awscli rclone
+          pg_dump --version
           rclone version
 
       # Fails with `missing_environment: <names>` when a secret is absent,

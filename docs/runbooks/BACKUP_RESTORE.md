@@ -332,9 +332,22 @@ credential, which migrations must not own.
    `database_host_ipv6_only` error says so explicitly.
 6. Re-run the workflow manually.
 
-The role gets `pg_read_all_data` and `default_transaction_read_only = on`, with
-`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`. The script
-asserts those attributes and raises `403 role_not_read_only` if one is missing.
+The role gets `pg_read_all_data`, `default_transaction_read_only = on`, and
+`BYPASSRLS`, with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION`. The script
+asserts those attributes: `403 role_not_read_only` if one of the elevated ones is
+missing, and `403 role_cannot_dump` if `BYPASSRLS` is absent.
+
+`BYPASSRLS` is not optional. Every tenant table has RLS enabled and forced, and
+the policies read `auth.uid()`, so a plain `pg_read_all_data` member sees **zero
+rows** — and `pg_dump` sets `row_security = off`, which fails outright with
+`query would be affected by row-level security policy for table "entries"`.
+Verified against production on 2026-12-02. The role is still read-only:
+`default_transaction_read_only = on` refuses CREATE/INSERT/UPDATE/DELETE.
+
+One more version note: `pg_dump` must be at least the server's major version.
+Production is PostgreSQL 17, so a 16 client aborts with `server version
+mismatch`; the workflow installs `postgresql-client-17` from PGDG for that
+reason.
 
 Note the Session pooler username format: `<db-user>.<project-ref>`, with a literal
 dot. `clt_backup_reader` alone is the direct-connection form and the pooler will
