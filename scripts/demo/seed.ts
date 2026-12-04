@@ -16,7 +16,14 @@
  *   - it reads `DEMO_DATABASE_URL` only, never `DATABASE_URL`, so it has no default
  *     that could point at development;
  *   - it refuses unless `DEMO_PROJECT_REF` appears in that connection string;
+ *   - it refuses a database that does not hold exactly the one DEMO center, because
+ *     the reset's `delete from` statements are not center-scoped;
  *   - it never prints the host, the project ref, the keys or any email.
+ *
+ * `DEMO_LOCAL_STACK=1` turns the ref allowlist off for the local throwaway stack in
+ * `e2e/supabase` (docs/DEMO_ENVIRONMENT_PLAN.md §2.6). It is refused on a CI runner
+ * and it only accepts a loopback database on the isolated stack's port, so neither a
+ * workflow nor a hosted project can reach the ledger through it.
  *
  * Connection note (plan §0): the direct Supabase host is IPv6-only and GitHub's
  * runners are IPv4, so this expects the **Session pooler** URL
@@ -49,12 +56,20 @@ const CENTER_CODE = 'DEMO';
 const CENTER_NAME = 'Demo Center';
 const RUNNER_EMAIL = 'demo-runner@cosmoledger.demo';
 
+/** The hand-run escape hatch. Named after what it targets, not after what it skips. */
+export const LOCAL_STACK_FLAG = 'DEMO_LOCAL_STACK';
+/** `e2e/supabase` (scripts/e2e/isolated-stack.ts) and the development stack. */
+const LOCAL_STACK_DB_PORT = '54342';
+const DEV_DB_PORT = '54322';
+
 export interface DemoConfig {
   databaseUrl: string;
   supabaseUrl: string;
   serviceKey: string;
   ownerEmail: string;
   ownerPassword: string;
+  /** True only for a hand-run against `e2e/supabase` on loopback. */
+  localStack: boolean;
 }
 
 /**
@@ -105,19 +120,64 @@ export function safeError(error: unknown): string {
   return scrubbed.slice(0, 200);
 }
 
-export function readConfig(): DemoConfig {
-  const databaseUrl = process.env.DEMO_DATABASE_URL ?? '';
-  const supabaseUrl = process.env.DEMO_SUPABASE_URL ?? '';
-  const serviceKey = process.env.DEMO_SERVICE_ROLE_KEY ?? '';
-  const projectRef = process.env.DEMO_PROJECT_REF ?? '';
-  const ownerEmail = process.env.DEMO_OWNER_EMAIL ?? 'demo-owner@cosmoledger.demo';
-  const ownerPassword = process.env.DEMO_OWNER_PASSWORD ?? 'DemoLedger2026';
+/**
+ * Why this is shaped the way it is: the ref allowlist is the only thing standing
+ * between a mistyped connection string and the production ledger. An override that
+ * merely skips it would be a loaded gun, so this one also pins the target — loopback
+ * only, the isolated stack's port only — and refuses on a CI runner outright.
+ */
+function assertLocalStackTarget(databaseUrl: string, env: NodeJS.ProcessEnv): void {
+  // Belt: the workflows never set the flag. Braces: a workflow that sets it fails
+  // here, before any connection is opened.
+  if (env.GITHUB_ACTIONS || env.CI) {
+    throw new Error(`${LOCAL_STACK_FLAG} is a hand-run override; it is refused in CI`);
+  }
+
+  let url: URL;
+  try {
+    url = new URL(databaseUrl);
+  } catch {
+    throw new Error(`${LOCAL_STACK_FLAG} needs a plain postgres URL`);
+  }
+  const host = url.hostname;
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '[::1]') {
+    throw new Error(
+      `${LOCAL_STACK_FLAG} refuses a non-loopback host; the local stack is 127.0.0.1`,
+    );
+  }
+  if (url.port === DEV_DB_PORT) {
+    throw new Error(`${LOCAL_STACK_FLAG} refuses the development database port`);
+  }
+  if (url.port !== LOCAL_STACK_DB_PORT) {
+    throw new Error(`${LOCAL_STACK_FLAG} needs the isolated stack on port ${LOCAL_STACK_DB_PORT}`);
+  }
+
+  // Loud on purpose: this run is not covered by the project-ref allowlist.
+  console.warn('');
+  console.warn('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
+  console.warn(`!!! ${LOCAL_STACK_FLAG}=1 — THE DEMO PROJECT-REF ALLOWLIST IS OFF          !!!`);
+  console.warn(`!!! Target is pinned to loopback:${LOCAL_STACK_DB_PORT} (e2e/supabase only). !!!`);
+  console.warn('!!! Never a hosted project. Unset the variable to restore the check.     !!!');
+  console.warn('!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!');
+  console.warn('');
+}
+
+export function readConfig(env: NodeJS.ProcessEnv = process.env): DemoConfig {
+  const databaseUrl = env.DEMO_DATABASE_URL ?? '';
+  const supabaseUrl = env.DEMO_SUPABASE_URL ?? '';
+  const serviceKey = env.DEMO_SERVICE_ROLE_KEY ?? '';
+  const projectRef = env.DEMO_PROJECT_REF ?? '';
+  const ownerEmail = env.DEMO_OWNER_EMAIL ?? 'demo-owner@cosmoledger.demo';
+  const ownerPassword = env.DEMO_OWNER_PASSWORD ?? 'DemoLedger2026';
+  const flag = env[LOCAL_STACK_FLAG] ?? '';
+  const localStack = flag !== '' && flag !== '0';
 
   const missing = [
     ['DEMO_DATABASE_URL', databaseUrl],
     ['DEMO_SUPABASE_URL', supabaseUrl],
     ['DEMO_SERVICE_ROLE_KEY', serviceKey],
-    ['DEMO_PROJECT_REF', projectRef],
+    // A local run has no project ref; the allowlist it feeds is off anyway.
+    ...(localStack ? [] : [['DEMO_PROJECT_REF', projectRef]]),
   ]
     .filter(([, value]) => !value)
     .map(([name]) => name);
@@ -126,13 +186,51 @@ export function readConfig(): DemoConfig {
     throw new Error(`missing demo settings: ${missing.join(', ')}`);
   }
 
-  // The whole point of asking for the ref separately: a copied production URL is
-  // caught here instead of erasing the real ledger.
-  if (!databaseUrl.includes(projectRef)) {
-    throw new Error('DEMO_DATABASE_URL does not belong to DEMO_PROJECT_REF; refusing to run');
+  if (localStack) {
+    assertLocalStackTarget(databaseUrl, env);
+  } else {
+    // The whole point of asking for the ref separately: a copied production URL is
+    // caught here instead of erasing the real ledger.
+    if (!databaseUrl.includes(projectRef)) {
+      throw new Error('DEMO_DATABASE_URL does not belong to DEMO_PROJECT_REF; refusing to run');
+    }
+    // The direct host is IPv6-only; a runner that resolves it writes nowhere and the
+    // failure looks like a credential problem. Say the real cause (no host printed).
+    if (!databaseUrl.includes('pooler.supabase.com')) {
+      throw new Error(
+        'DEMO_DATABASE_URL is not a Session pooler URL; the direct Supabase host is IPv6-only',
+      );
+    }
   }
 
-  return { databaseUrl, supabaseUrl, serviceKey, ownerEmail, ownerPassword };
+  return { databaseUrl, supabaseUrl, serviceKey, ownerEmail, ownerPassword, localStack };
+}
+
+/**
+ * The wipe deletes rows from tables that carry no center predicate, so only a
+ * database holding the one DEMO center is a demo database. An empty database is
+ * allowed (the first seed creates that center); anything else is a real ledger.
+ */
+export async function assertDemoDatabase(
+  client: pg.Client,
+): Promise<{ centers: number; code: string | null }> {
+  const total = await client.query<{ n: number }>(`select count(*)::int as n from centers`);
+  const centers = Number(total.rows[0]?.n ?? 0);
+  if (centers > 1) {
+    throw new Error(
+      `refusing to run: the database holds ${centers} centers; the demo carries exactly one (${CENTER_CODE})`,
+    );
+  }
+  if (centers === 0) return { centers, code: null };
+
+  const first = await client.query<{ code: string }>(`select code from centers limit 1`);
+  const code = first.rows[0]?.code ?? null;
+  if (code !== CENTER_CODE) {
+    throw new Error(
+      `refusing to run: the only center is not ${CENTER_CODE}; this is not the demo database`,
+    );
+  }
+  return { centers, code };
 }
 
 function dhakaToday(): string {
@@ -551,6 +649,11 @@ export interface SeedSummary {
 }
 
 export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<SeedSummary> {
+  // Before anything is written: a second center means this is not the demo.
+  step('demo database check');
+  const target = await assertDemoDatabase(client);
+  count('centers present', target.centers);
+
   const admin = await adminClient(config);
 
   step('platform seat');

@@ -25,7 +25,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { readConfig, safeError, seedDemo, type DemoConfig } from './seed.ts';
+import { assertDemoDatabase, readConfig, safeError, seedDemo, type DemoConfig } from './seed.ts';
 
 const { Client } = pg;
 
@@ -177,15 +177,28 @@ async function writeResetRecord(
   );
 }
 
-async function run(config: DemoConfig): Promise<void> {
-  const client = new Client({ connectionString: config.databaseUrl });
-  await client.connect();
-  const admin = createClient(config.supabaseUrl, config.serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+/** Injected by tests; production and CI let `run` open its own client. */
+export interface ResetDeps {
+  client: pg.Client;
+  admin: SupabaseClient;
+}
+
+export async function run(config: DemoConfig, deps?: ResetDeps): Promise<void> {
+  const own = deps === undefined;
+  const client = deps?.client ?? new Client({ connectionString: config.databaseUrl });
+  if (own) await (client as pg.Client).connect();
+  const admin =
+    deps?.admin ??
+    createClient(config.supabaseUrl, config.serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
   try {
     step('preflight');
+    // The deletes below carry no center predicate, so this is the only thing that
+    // stops the wipe from reaching a real ledger. Checked before the first delete.
+    const target = await assertDemoDatabase(client);
+    count('centers present', target.centers);
     const center = await client.query<{ id: string }>(`select id from centers where code = 'DEMO'`);
     count('demo centre present', center.rowCount ?? 0);
 
@@ -213,20 +226,15 @@ async function run(config: DemoConfig): Promise<void> {
 
     step('done');
   } finally {
-    await client.end();
+    if (own) await client.end();
   }
 }
 
 async function main(): Promise<void> {
-  const config = readConfig();
-  if (!config.databaseUrl.includes('pooler.supabase.com')) {
-    // The direct host is IPv6-only; a runner that resolves it writes nowhere and the
-    // failure looks like a credential problem. Say the real cause (no host printed).
-    throw new Error(
-      'DEMO_DATABASE_URL is not a Session pooler URL; the direct Supabase host is IPv6-only',
-    );
-  }
-  await run(config);
+  // readConfig owns every target check: the project-ref allowlist, the pooler
+  // requirement, and the DEMO_LOCAL_STACK escape hatch that pins a local run to
+  // e2e/supabase on loopback and is refused on a CI runner.
+  await run(readConfig());
 }
 
 const invokedDirectly =
