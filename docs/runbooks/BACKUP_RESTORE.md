@@ -1,6 +1,6 @@
 # Backup, Restore and Retention Runbook — Cosmo Ledger Track
 
-Last audited: 2026-12-02 on branch `fix/backup-pipeline`. **One** recovery path
+Last audited: 2026-12-04 on `task/CLT-T-094`. **One** recovery path
 exists once the pipeline is green: the off-Supabase encrypted archive, copied by
 rclone to Google Drive and pulled to the NAS. This plan has no managed backups.
 §8 records the drills.
@@ -18,7 +18,7 @@ Read-only, through the Supabase MCP, against the live project
 | Scheduled backups | **Not on this plan.** the backup-schedule endpoint answers HTTP 402 |
 | Restore points | **None.** the restore-versions endpoint answers HTTP 400 |
 | Storage buckets | **`receipts` and `statements` exist and are empty.** The app created them; there are no objects yet |
-| Off-Supabase archive | **None.** every scheduled run has failed, and no repository secret is set |
+| Off-Supabase archive | **None *at the time of this audit*.** Every scheduled run had failed and no repository secret was set. This row is now historical: the archive has been green since 2026-12-02T15:50 — see §8.3 and §8.4 |
 
 Two consequences, both load-bearing:
 
@@ -29,10 +29,11 @@ Two consequences, both load-bearing:
    objects, so the archive records `objects: 0` and tar an empty tree. `bucket_absent`
    is reserved for a bucket that does not exist at all (§2.3).
 
-Issue #4 `Nightly backup failed` is open and has been commented on by each failed
-run. It closes when the checklist in
-[`BACKUP_SETUP_CHECKLIST.md`](./BACKUP_SETUP_CHECKLIST.md) is done and a run is
-green.
+Issue #4 `Nightly backup failed` was opened by the first failing run and commented
+on by each one after it. It is **closed** (2026-12-04, `CLT-T-094`) because the
+checklist in [`BACKUP_SETUP_CHECKLIST.md`](./BACKUP_SETUP_CHECKLIST.md) is done
+and both the manual run `47054582215` and the scheduled run `47194835126` were
+green (§8.4).
 
 ## 1. Supabase managed backups: none on this plan
 
@@ -101,8 +102,10 @@ credential any more: `BACKUP_STORAGE_BUCKET`, `BACKUP_ACCESS_KEY_ID` and
 | `BACKUP_STORAGE_REGION` | Optional. Defaults to `ap-southeast-1` |
 
 Two repository **variables** control retention (§2.5): `BACKUP_PRUNE` (`off`
-disables pruning) and `BACKUP_PRUNE_EXCLUDE` (remotes that must never be pruned,
-e.g. the NAS).
+disables pruning) and `BACKUP_PRUNE_EXCLUDE` (remotes that must never be pruned).
+In production **both are unset**: pruning runs, and there is nothing to exclude,
+because `BACKUP_REMOTES` names only `gdrive:clt-backups` and the NAS is not an
+rclone remote (§2.5, §6).
 
 The database host is checked before `pg_dump`: GitHub's runners are IPv4-only, so
 an IPv6-only direct host stops the run with
@@ -174,7 +177,10 @@ Three guards, so pruning can never eat the last good copy:
 2. `pruneRemote()` refuses a remote whose newest set is over 24 hours old, which
    also covers a manual run after a failed night.
 3. `BACKUP_PRUNE=off` makes it a no-op, and `BACKUP_PRUNE_EXCLUDE` lists remotes
-   to leave alone. The NAS copy is excluded in production: CI must never delete it.
+   to leave alone. **Leave `BACKUP_PRUNE_EXCLUDE` unset here.** The NAS is not an
+   rclone remote and is not in `BACKUP_REMOTES`; CI never writes it, so the prune
+   step cannot reach it. Naming `nas:clt-backups` would exclude a remote that does
+   not exist and still leave the real pruning behaviour unchanged.
 
 ### 2.6 Local drill mode
 
@@ -212,7 +218,10 @@ Restore order matters: the `auth` dump creates triggers that call
 `public.fn_auth_users_*`, and the `public` dump creates policies that call
 `auth.uid()`. Neither can go first on its own.
 
-1. Provision a new PostgreSQL 15+ database (Supabase project, or a local one).
+1. Provision a new **PostgreSQL 17** database (Supabase project, or a local one).
+   Not "15 or newer": the dumps are taken by a `pg_dump` 17 client against a
+   17.12 server, and an older cluster rejects them on restore. The drill uses the
+   `postgres:17` image for the same reason.
 2. Fetch the archive from one destination. Drive is the copy CI writes; the NAS
    holds the same files, so either works:
    ```bash
@@ -366,7 +375,7 @@ The destinations, and who may delete what:
 | Destination | Written by | Pruned by | Notes |
 |---|---|---|---|
 | `gdrive:clt-backups` | the GitHub job | the prune step | primary copy |
-| the Synology NAS | Cloud Sync, pulling **from** Drive | **nobody** | `BACKUP_PRUNE_EXCLUDE` names it; Cloud Sync is one-way and keeps files deleted at the source |
+| the Synology NAS | Cloud Sync, pulling **from** Drive | **nobody** | not in `BACKUP_REMOTES`, so CI never writes or prunes it; Cloud Sync is one-way and keeps files deleted at the source |
 
 **Synology Cloud Sync** (setup click-path in
 [`BACKUP_SETUP_CHECKLIST.md`](./BACKUP_SETUP_CHECKLIST.md) §6b): Google Drive →
@@ -389,11 +398,18 @@ answer to that, which is why they must never be pruned by CI.
 `scripts/ops/restore-drill.ts` runs the same procedure from the first remote in
 `BACKUP_REMOTES` into the scratch database `clt_restore_drill` (it refuses Studio
 54323). It reads `daily/manifest.json`, restores the ledger and auth dumps,
-decrypts and extracts the storage bundle, then asserts: 18 expected tables
+decrypts and extracts the storage bundle, then asserts: all **20** public tables
 present, zero write grants for `anon`/`authenticated`, `audit_log` still
 append-only, non-zero `auth.users` / `auth.identities`, and a bundle that opens.
 It writes `docs/orchestration/reports/RESTORE_DRILL_<timestamp>.json`. Run
 quarterly.
+
+**Known gap, recorded 2026-12-04.** `EXPECTED_PUBLIC_TABLES` in
+`scripts/ops/restore-drill.ts` still enumerates **18** names: it predates the
+multi-tenant migration and omits `centers` and `center_counters`. The drill
+therefore passes without asserting those two. §4's query is the authoritative
+20-table check until that array is extended under its own task — this
+documentation pass deliberately did not change the script.
 
 ```bash
 export BACKUP_REMOTES="gdrive:clt-backups"
@@ -481,3 +497,95 @@ exists` lines (expected; see §3 step 6) rather than restoring into a virgin
 database. The public dump is `--clean`, and every row-count assert is against the
 live source, so this does not weaken the result — but it is not the same as a
 first-ever restore.
+
+### 8.3 Production restore drill — 2026-12-03 (first drill against the real archive)
+
+Different from §8.1/§8.2: this one ran against the **production** archive on
+Google Drive, not a local stand-in. Scratch database `clt_restore_drill` on a
+Docker `postgres:17` container at `127.0.0.1:55432`, archive pulled from
+`gdrive:clt-backups/daily`.
+
+| Check | Result |
+|---|---|
+| Drill result | **`RESULT: PASS`** |
+| Public tables in the restored database | 20 (counted with §4's query; the drill's own enumerated list is the 18 in §7) |
+| Row counts | `entries` 13, all in the DEMO centre (`MHK` 0, `RMP` 0), `audit_log` 51, `auth.users` 4 |
+| Ledger dump decrypted | 364,518 bytes plaintext |
+| Auth dump decrypted | 97,323 bytes plaintext |
+| Storage bundle | decrypted and extracted, **0 objects** — both buckets exist and are empty (§0) |
+| Write grants for `anon` / `authenticated` | zero |
+| `audit_log` append-only | `UPDATE` rejected with `403 audit_log_is_append_only` |
+
+The storage result is the expected one for an empty project, not a failed
+extraction: the bundle opened and the `storage/` tree was there, it simply held
+nothing.
+
+### 8.4 Scheduled run — 2026-12-04 (02:20 Asia/Dhaka)
+
+Run [`47194835126`](https://github.com/dannyzia/payment-ledger-track/actions/runs/47194835126),
+`event: schedule`, branch `main`, started 2026-12-03T20:20:12Z and completed
+`success` at 20:21:52Z (1m40s).
+
+This is the run that matters for `CLT-R-033`: it is the first **scheduled** run on
+the `RCLONE_CONFIG_B64` secret rotated on 2026-12-03 at 07:01 UTC, so it proves
+the new Drive token survives a night without a human starting the job. Before it,
+the schedule had failed six nights running (2026-11-26 to 2026-12-01) and had
+passed once on 2026-12-02T15:50.
+
+| Run | Event | Started (UTC) | Result |
+|---|---|---|---|
+| `47054582215` | `workflow_dispatch` | 2026-12-03 07:01 | success, 1m50s |
+| `47194835126` | `schedule` | 2026-12-03 20:20 | **success, 1m40s** |
+
+Both wrote a complete set to `gdrive:clt-backups/daily`; the 2026-12-03 set
+(`2026-12-03T07-02-09-370Z`) is the one §8.3 restored.
+
+## 9. Weekly check — for the owner, five minutes
+
+You do not need a terminal for this. Once a week, on the same day, compare the
+newest file name in the two places the backup lives. That is the whole check.
+
+**Where the two places are**
+
+| Copy | How to open it |
+|---|---|
+| Google Drive (written by the nightly job) | <https://drive.google.com> → **My Drive** → `clt-backups` → `daily` |
+| The NAS (pulled from Drive by Cloud Sync) | DSM → **File Station** → `homes/Zia/Drive/Digital_Papyrus_Gmail/clt-backups/daily` |
+
+**What to do**
+
+1. Open the Drive folder. Find the newest file whose name starts with
+   `ledger_snapshot_`. The full name looks like
+   `ledger_snapshot_2026-12-04T20-20-45-123Z.sql.gpg`: the date and time inside
+   the name is when the backup ran, in UTC, so add six hours for Dhaka.
+2. Open the NAS folder. Find its newest `ledger_snapshot_` file.
+3. Compare the **names**, character by character — mainly the date and time. They
+   should be identical.
+4. Compare the **date in the name** with today. A backup within the last two days
+   is healthy.
+
+Do **not** compare the "Date modified" column. The NAS copy is always modified
+later than the Drive copy, because that is when Cloud Sync downloaded it. Only the
+name tells you when the backup actually ran.
+
+**What each outcome means**
+
+| What you see | What it means | What to do |
+|---|---|---|
+| Names identical, date within two days | Healthy. Nothing to do. | None |
+| Drive has today's name, NAS has yesterday's | Normal timing: Cloud Sync has not run yet | Look again tomorrow morning. Only act if it is still a day behind after two mornings |
+| NAS name is older than Drive's by more than two days | The NAS is not receiving. Your off-Google copy is stale | 1) DSM → **Cloud Sync**, read the task's status and last sync time. 2) Click **Sync now**, wait ten minutes, look again. 3) If still stale, open the task and check the remote folder is exactly `clt-backups` and the local path is exactly the one in the table above — a folder named `clt-backups (1)` means the task points at the wrong place. 4) If it reports an authorisation error, sign the Google account in again in Cloud Sync |
+| Both copies are older than two days | The backup itself has stopped | Open GitHub → **Actions** → **Daily Off-Supabase Encrypted Backup** and read the newest run. A red run names its cause, and issue #4 `Nightly backup failed` quotes the log. The two usual causes are the Google app drifting out of **In production** (checklist §2c) and a changed database password (checklist §4) |
+| The Drive folder has no files at all | The job has never succeeded since the folder was created, or the Drive app was replaced (checklist §2c) | Treat as "backup has stopped" above; do not create a new folder |
+| Fewer than three `.gpg` files in a night's set | The set is incomplete; that night is not a usable backup | Treat as "backup has stopped". The archive is only usable when `ledger_snapshot`, `auth_snapshot` and `storage_bundle` share one timestamp, as `manifest.json` records |
+
+**Two things never to do**
+
+- Do not delete anything from either folder by hand. Retention is the job's own
+  decision (§2.5), and the NAS keeps files that Drive has already pruned — that is
+  the point of it.
+- Do not turn on "remove files at the destination" in Cloud Sync. It is what would
+  let a pruning night empty the NAS too (checklist §6b step 7).
+
+If you ever cannot tell whether the backup is good, stop adding real entries and
+ask for a restore drill (§7) rather than guessing.
