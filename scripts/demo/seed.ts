@@ -30,7 +30,11 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import pg from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { calculateEntry, ENGINE_VERSION, type RateSnapshot } from '../../packages/calc/src/index.ts';
+import {
+  calculateEntry,
+  ENGINE_VERSION,
+  type RateSnapshot,
+} from '../../packages/calc/src/index.ts';
 import { computeJcsSha256 } from '../../apps/web/src/lib/sync/canonical.ts';
 
 const { Client } = pg;
@@ -198,10 +202,9 @@ async function ensureRunnerSeat(
   if (error || !data?.user) throw error ?? new Error('runner seat was not created');
 
   for (let attempt = 0; attempt < 10; attempt++) {
-    const profile = await client.query<{ id: string }>(
-      `select id from profiles where id = $1`,
-      [data.user.id],
-    );
+    const profile = await client.query<{ id: string }>(`select id from profiles where id = $1`, [
+      data.user.id,
+    ]);
     if (profile.rowCount) return { id: data.user.id, created: true };
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
@@ -232,19 +235,16 @@ async function ensureCenter(
   ]);
   if (found.rowCount && found.rows[0]) return found.rows[0].id;
 
-  await client.query(
-    `select rpc_create_center($1::uuid, $2, $3, $4, null, null, $5, $6, $7, $8)`,
-    [
-      seatId,
-      CENTER_CODE,
-      CENTER_NAME,
-      CENTER_NAME,
-      'House 1, Road 1, Dhanmondi, Dhaka',
-      '+8801700000000',
-      config.ownerEmail,
-      'Demo Owner',
-    ],
-  );
+  await client.query(`select rpc_create_center($1::uuid, $2, $3, $4, null, null, $5, $6, $7, $8)`, [
+    seatId,
+    CENTER_CODE,
+    CENTER_NAME,
+    CENTER_NAME,
+    'House 1, Road 1, Dhanmondi, Dhaka',
+    '+8801700000000',
+    config.ownerEmail,
+    'Demo Owner',
+  ]);
 
   const created = await client.query<{ id: string }>(`select id from centers where code = $1`, [
     CENTER_CODE,
@@ -339,7 +339,8 @@ async function ensureRates(
     const verified = await client.query<{ tgenabled: string }>(
       `select tgenabled from pg_class where oid = 'rate_profiles'::regclass and relkind = 'r'`,
     );
-    if (verified.rows[0]?.tgenabled !== 'O') throw new Error('rate_profiles triggers not re-enabled');
+    if (verified.rows[0]?.tgenabled !== 'O')
+      throw new Error('rate_profiles triggers not re-enabled');
     return { profileId: current.id, version: current.version };
   }
 
@@ -486,8 +487,7 @@ async function ensureEntries(
       [FIXTURE_DEVICE_ID, ownerId, JSON.stringify([op])],
     );
     const result = pushed.rows[0]?.result as
-      | { results?: Array<{ status?: string; reason?: string }> }
-      | undefined;
+      { results?: Array<{ status?: string; reason?: string }> } | undefined;
     const first = result?.results?.[0];
     if (first?.status !== 'ok') {
       throw new Error(`entry ${index + 1} was rejected: ${first?.reason ?? 'unknown'}`);
@@ -617,5 +617,3 @@ if (invokedDirectly) {
     process.exitCode = 1;
   });
 }
-
-

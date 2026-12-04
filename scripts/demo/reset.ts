@@ -61,10 +61,7 @@ function count(name: string, value: number): void {
 }
 
 /** Every user except the demo owner and the platform runner seat is removed. */
-async function wipeAuthUsers(
-  admin: SupabaseClient,
-  keepEmails: string[],
-): Promise<number> {
+async function wipeAuthUsers(admin: SupabaseClient, keepEmails: string[]): Promise<number> {
   const keep = new Set(keepEmails.map((email) => email.toLowerCase()));
   let removed = 0;
   // Deleting shifts the pages, so each pass restarts at page 1 and stops when a full
@@ -137,7 +134,8 @@ async function assertTriggersEnabled(client: pg.Client): Promise<void> {
   );
   const disabled = rows.rows.filter((row) => row.tgenabled !== 'O');
   if (disabled.length > 0) throw new Error('triggers were not re-enabled after the wipe');
-  if (rows.rowCount !== WIPE_TABLES.length) throw new Error('wipe table list does not match schema');
+  if (rows.rowCount !== WIPE_TABLES.length)
+    throw new Error('wipe table list does not match schema');
 }
 
 async function wipeLedger(client: pg.Client): Promise<Record<string, number>> {
