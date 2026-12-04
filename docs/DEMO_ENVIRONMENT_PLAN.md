@@ -88,7 +88,7 @@ refuse a delete. They are ordinary triggers, not gospel: the role that owns the 
 switch it back on. The repository already ships a routine that does exactly this,
 `maintenance_purge_entries`, which deletes an entry by running
 `alter table entries disable trigger trg_entries_immutability`, deleting, re-enabling, and then
-**checking** that the trigger really is back on (`tgenabled = 'O'`), aborting if it is not.
+**checking** that the trigger really is back on (`pg_trigger.tgenabled = 'O'`), aborting if it is not.
 
 The reset does the same thing, one table at a time:
 
@@ -172,13 +172,35 @@ no second factor, so it cannot be used to enter the project.
 
 The script refuses to run unless **all** of these hold:
 
-- environment variable `DEMO_ALLOW_RESET=1` is set (a deliberate arming step, never set globally);
-- the database host resolves from `DEMO_PROJECT_REF`, an allowlist of exactly one project;
-- the centre it is about to touch has the code `DEMO`;
-- the database contains no centre other than the demo one (an extra centre means this is the wrong
-  project — abort).
+- `DEMO_DATABASE_URL` contains the value of `DEMO_PROJECT_REF`, an allowlist of exactly one project —
+  a copied production connection string fails here, before anything connects;
+- that URL is the **Session pooler** host (`pooler.supabase.com`), because the direct host is IPv6-only
+  and a runner that resolves it writes nowhere and looks like a credential fault;
+- the database holds **exactly one** centre and its code is `DEMO` — or no centre at all, which is the
+  first seed. The wipe's `delete from` statements carry no centre predicate, so a second centre means
+  this is a real ledger: abort.
 
-If any check fails, it prints which one failed and exits without touching anything.
+`assertDemoDatabase()` in `scripts/demo/seed.ts` is that third check, and both entry points call it
+before their first write. If any check fails, it prints which one failed and exits without touching
+anything.
+
+### 2.5a The local-only override
+
+`DEMO_LOCAL_STACK=1` is the one way to run either script without a hosted project: it targets the
+throwaway stack in `e2e/supabase` instead. It skips only the project-ref allowlist, and it pins
+everything else so that skipping it cannot reach anything that matters:
+
+- refused outright when `GITHUB_ACTIONS` or `CI` is set, so a workflow cannot turn it on — the two
+  workflows never set it either;
+- the host must be `127.0.0.1`, `localhost` or `::1`;
+- the port must be `54342`, the isolated stack's; port `54322` (the development database) is refused
+  by name, and so is any other port;
+- it prints a bordered banner saying the allowlist is off before it connects, so a log shows which
+  mode produced it.
+
+The runbook (section 2.1) carries the four values a local run needs. `tests/scripts/demo-guards.test.ts`
+holds all of this to account: the production ref, the IPv6-only direct host, two centres, a single
+non-DEMO centre, and each refusal of the override.
 
 ### 2.6 Keeping the project awake (checked against Supabase's docs, not assumed)
 

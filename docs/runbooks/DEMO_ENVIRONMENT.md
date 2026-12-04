@@ -69,6 +69,26 @@ Expected log (counts will differ):
 A local run needs the same six names in `.env.local`, and `DEMO_DATABASE_URL` must be the pooler
 URL. `pnpm demo:reset` is the only command; there is no dry-run mode, because the wipe is the work.
 
+### 2.1 Proving the scripts without a hosted project
+
+The throwaway stack in `e2e/supabase` (API 54341, DB 54342) is the only target the scripts accept
+without the project-ref allowlist, and `DEMO_LOCAL_STACK=1` is what enables that. It is a hand-run
+escape hatch: it is refused on a CI runner, refused off loopback, and refused on the development
+port 54322. Set only the four values below and run the command twice in a row — the second run is
+the one that exercises the wipe of real rows.
+
+```
+DEMO_LOCAL_STACK=1
+DEMO_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54342/postgres
+DEMO_SUPABASE_URL=http://127.0.0.1:54341
+DEMO_SERVICE_ROLE_KEY=<from `pnpm exec supabase status --workdir e2e -o json`>
+```
+
+The run opens with a banner saying the allowlist is off. If that banner is not there, the flag did
+not take and the allowlist is still on. A fresh database needs `pnpm exec supabase db reset --workdir
+e2e` first; the auth container answers 502 for a few seconds after that reset, so wait for
+`/auth/v1/health` to return 200 before running the script.
+
 ## 3. What the reset does, in order
 
 1. **Wipe the ledger** — `statement_lines`, `statement_payables`, `settlement_payments`,
@@ -89,7 +109,7 @@ profile, its settings and the entry counter.
 
 `trg_entries_immutability` and its siblings are ordinary `BEFORE DELETE` triggers owned by
 `postgres`. The reset disables `trigger USER` on each table, deletes, re-enables, then reads
-`tgenabled` back for every table and aborts if any is not `O` — the same shape as
+`pg_trigger.tgenabled` back for every table and aborts if any is not `O` — the same shape as
 `maintenance_purge_entries`. Foreign keys stay enforced throughout.
 
 If the job dies mid-wipe the transaction rolls back and the demo stays as it was; it is never left
