@@ -34,7 +34,7 @@ const BLOCKED_MESSAGES: Record<DemoBlockedFeature, string> = {
   invite:
     'The demo cannot send invitations. Sign in with the demo account printed on this page instead.',
   upload:
-    'The demo does not accept file uploads. The sample statement and receipts are already attached.',
+    'The demo does not accept file uploads. The sample statement is already reconciled for you.',
   close_month: 'The demo does not close months. The month stays open so the tour always finds it.',
 };
 

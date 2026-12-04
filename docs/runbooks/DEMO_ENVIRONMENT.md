@@ -162,6 +162,11 @@ on its month.
 guard is a no-op — the tests `apps/web/tests/api/demo-mode-unset.test.ts` and
 `apps/web/tests/api/demo-mode-guards.test.ts` prove both halves.
 
+The value must be the **literal word `true`**. `readDemoMode` trims and lowercases it and accepts nothing
+else, so `1`, `0`, `yes`, `on`, an empty value or a trailing typo all mean *production*: the site would
+run with invitations able to email a visitor's address and uploads accepted. After the first deploy, the
+click check in the next section is what proves the flag actually landed.
+
 | Action | Route | Demo answer |
 |---|---|---|
 | Invite staff/admin | `POST /api/v1/admin/users/invite` | `403 demo_mode` |

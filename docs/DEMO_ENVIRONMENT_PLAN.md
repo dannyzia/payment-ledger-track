@@ -248,6 +248,11 @@ code, so the block has to be a setting the code reads.
 Recommended setting: one build-time variable, `PUBLIC_DEMO_MODE=true`, set on the **demo** Vercel project
 only. Every guard below reads it. One small shared helper rather than five scattered checks.
 
+**Only the literal string `true` counts.** The value is trimmed and lowercased, then compared with
+`true` (`apps/web/src/lib/demo.ts`, `readDemoMode`); unset, empty, `0`, `1`, `yes` and `false` all read as
+production. That is deliberate — a typo must fail towards the shipped behaviour — but it means
+`PUBLIC_DEMO_MODE=1` is a demo deployment with **every guard off**. Set `true`, spelled out.
+
 | Guard | Blocked? | Why | Files that change |
 |---|---|---|---|
 | **Invitations that send email** | **Yes — must** | Today any Admin or Owner can send a real email to any address through Supabase Auth using your domain. On a public demo that is an open mail relay with your name on it. | `apps/web/src/routes/api/v1/admin/users/invite/+server.ts`, plus the owner-invite paths in `apps/web/src/routes/api/v1/admin/super/centers/+server.ts` and `.../centers/[id]/+server.ts` → return `403 demo_read_only` |

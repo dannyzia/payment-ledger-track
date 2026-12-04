@@ -70,6 +70,10 @@ describe('the flag with no value set', () => {
     expect(readDemoMode('')).toBe(false);
     expect(readDemoMode('false')).toBe(false);
     expect(readDemoMode('0')).toBe(false);
+    // `1` is the value people reach for first; it must not enable the guards' reverse.
+    // Anything but a literal `true` leaves the deployment in production behaviour.
+    expect(readDemoMode('1')).toBe(false);
+    expect(readDemoMode('yes')).toBe(false);
     expect(readDemoMode(' true ')).toBe(true);
   });
 
