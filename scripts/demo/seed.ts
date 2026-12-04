@@ -21,7 +21,7 @@
  *   - it never prints the host, the project ref, the keys or any email.
  *
  * `DEMO_LOCAL_STACK=1` turns the ref allowlist off for the local throwaway stack in
- * `e2e/supabase` (docs/DEMO_ENVIRONMENT_PLAN.md §2.6). It is refused on a CI runner
+ * `e2e/supabase` (docs/DEMO_ENVIRONMENT_PLAN.md §2.5a). It is refused on a CI runner
  * and it only accepts a loopback database on the isolated stack's port, so neither a
  * workflow nor a hosted project can reach the ledger through it.
  *
@@ -434,10 +434,12 @@ async function ensureRates(
     } finally {
       await client.query('alter table rate_profiles enable trigger user');
     }
-    const verified = await client.query<{ tgenabled: string }>(
-      `select tgenabled from pg_class where oid = 'rate_profiles'::regclass and relkind = 'r'`,
+    // `tgenabled` is on pg_trigger, not pg_class (see scripts/demo/reset.ts).
+    const verified = await client.query<{ enabled: boolean }>(
+      `select coalesce(bool_and(tgenabled = 'O'), true) as enabled
+       from pg_trigger where tgrelid = 'rate_profiles'::regclass and not tgisinternal`,
     );
-    if (verified.rows[0]?.tgenabled !== 'O')
+    if (verified.rows[0]?.enabled !== true)
       throw new Error('rate_profiles triggers not re-enabled');
     return { profileId: current.id, version: current.version };
   }
@@ -580,9 +582,10 @@ async function ensureEntries(
       maxKnownRateVersion: profile.version,
     };
 
+    // Current signature (20261116000010): center, device, caller, role, ops.
     const pushed = await client.query<{ result: unknown }>(
-      `select rpc_push_sync_op($1, $2, 'owner'::user_role, $3::jsonb) as result`,
-      [FIXTURE_DEVICE_ID, ownerId, JSON.stringify([op])],
+      `select rpc_push_sync_op($1::uuid, $2, $3::uuid, 'owner'::user_role, $4::jsonb) as result`,
+      [centerId, FIXTURE_DEVICE_ID, ownerId, JSON.stringify([op])],
     );
     const result = pushed.rows[0]?.result as
       { results?: Array<{ status?: string; reason?: string }> } | undefined;

@@ -21,6 +21,7 @@
  *
  * Usage: pnpm demo:reset
  */
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
@@ -60,10 +61,21 @@ function count(name: string, value: number): void {
   console.log(`   ${name}: ${value}`);
 }
 
-/** Every user except the demo owner and the platform runner seat is removed. */
-async function wipeAuthUsers(admin: SupabaseClient, keepEmails: string[]): Promise<number> {
+/**
+ * Every user except the demo owner and the platform runner seat is removed.
+ *
+ * The runner seat cannot always go: `centers` — which the reset keeps — names the
+ * profile that created the centre, so the cascade delete is refused. That is the
+ * approved fallback in plan §2.4a: keep the seat, rotate its password to 32 random
+ * bytes nobody holds and never prints, so it is not a usable login either way.
+ */
+async function wipeAuthUsers(
+  admin: SupabaseClient,
+  keepEmails: string[],
+): Promise<{ removed: number; kept: number }> {
   const keep = new Set(keepEmails.map((email) => email.toLowerCase()));
   let removed = 0;
+  let kept = 0;
   // Deleting shifts the pages, so each pass restarts at page 1 and stops when a full
   // pass removes nothing. The attempt cap is the safety net, not the loop condition.
   for (let pass = 0; pass < 50; pass++) {
@@ -75,13 +87,24 @@ async function wipeAuthUsers(admin: SupabaseClient, keepEmails: string[]): Promi
       const email = user.email?.toLowerCase() ?? '';
       if (keep.has(email)) continue;
       const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
-      if (deleteError) throw deleteError;
+      if (deleteError) {
+        // A kept row still names this profile (the centre names its creator). Leave the
+        // seat, strip its password, and do not retry it for the rest of this run.
+        const { error: rotateError } = await admin.auth.admin.updateUserById(user.id, {
+          password: crypto.randomBytes(32).toString('base64url'),
+        });
+        if (rotateError) throw rotateError;
+        kept++;
+        removedThisPass++;
+        if (email) keep.add(email);
+        continue;
+      }
       removed++;
       removedThisPass++;
     }
     if (removedThisPass === 0) break;
   }
-  return removed;
+  return { removed, kept };
 }
 
 /** Storage has no "empty bucket" call: list, then remove what is listed. */
@@ -124,18 +147,33 @@ async function enableTriggers(client: pg.Client): Promise<void> {
   }
 }
 
-/** The append-only guarantee is only restored if every trigger reads back enabled. */
-async function assertTriggersEnabled(client: pg.Client): Promise<void> {
-  const rows = await client.query<{ relname: string; tgenabled: string }>(
-    `select c.relname, c.tgenabled
+/**
+ * The append-only guarantee is only restored if every trigger reads back enabled.
+ *
+ * `tgenabled` is a column of `pg_trigger`, not of `pg_class`: `disable trigger user`
+ * marks each non-internal trigger of the table, so that is the row to read back.
+ */
+async function assertTriggersEnabled(
+  client: pg.Client,
+): Promise<{ tables: number; triggers: number }> {
+  const rows = await client.query<{ relname: string; enabled: boolean; triggers: number }>(
+    `select c.relname,
+            coalesce(bool_and(t.tgenabled = 'O'), true) as enabled,
+            count(t.oid)::int as triggers
      from pg_class c
-     where c.relname = any($1::text[]) and c.relkind = 'r'`,
+     left join pg_trigger t on t.tgrelid = c.oid and not t.tgisinternal
+     where c.relname = any($1::text[]) and c.relkind = 'r'
+     group by c.relname`,
     [WIPE_TABLES],
   );
-  const disabled = rows.rows.filter((row) => row.tgenabled !== 'O');
-  if (disabled.length > 0) throw new Error('triggers were not re-enabled after the wipe');
   if (rows.rowCount !== WIPE_TABLES.length)
     throw new Error('wipe table list does not match schema');
+  const disabled = rows.rows.filter((row) => row.enabled !== true);
+  if (disabled.length > 0) throw new Error('triggers were not re-enabled after the wipe');
+  return {
+    tables: rows.rows.length,
+    triggers: rows.rows.reduce((total, row) => total + Number(row.triggers ?? 0), 0),
+  };
 }
 
 async function wipeLedger(client: pg.Client): Promise<Record<string, number>> {
@@ -151,7 +189,9 @@ async function wipeLedger(client: pg.Client): Promise<Record<string, number>> {
   } finally {
     await enableTriggers(client);
   }
-  await assertTriggersEnabled(client);
+  const verified = await assertTriggersEnabled(client);
+  count('tables with triggers checked', verified.tables);
+  count('triggers enabled', verified.triggers);
   return deleted;
 }
 
@@ -209,7 +249,9 @@ export async function run(config: DemoConfig, deps?: ResetDeps): Promise<void> {
     count('files removed', await emptyBuckets(admin));
 
     step('reset auth users');
-    count('users removed', await wipeAuthUsers(admin, [config.ownerEmail]));
+    const users = await wipeAuthUsers(admin, [config.ownerEmail]);
+    count('users removed', users.removed);
+    count('seats kept with a rotated password', users.kept);
 
     step('reseed');
     const seeded = await seedDemo(client, config);
