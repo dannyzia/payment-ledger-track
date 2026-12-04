@@ -4,6 +4,15 @@
   import Button from '$lib/ui/Button.svelte';
   import { messages } from '$lib/i18n/messages';
   import { goto } from '$app/navigation';
+  import {
+    DEMO_BANNER_TEXT,
+    DEMO_LOGIN_EMAIL,
+    DEMO_LOGIN_PASSWORD,
+    isDemoMode,
+  } from '$lib/demo';
+
+  // CLT-T-096: build-time flag; false in production, so nothing below renders there.
+  const demoMode = isDemoMode();
 
   let email = $state('');
   let password = $state('');
@@ -84,6 +93,30 @@
               </div>
             </div>
           </div>
+
+          <!-- The public demo prints its fixed login: same every month, so the text never goes stale. -->
+          {#if demoMode}
+            <div
+              class="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5"
+              data-testid="demo-login-panel"
+            >
+              <p class="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                {messages.demo.loginHeading}
+              </p>
+              <p class="mt-1 text-[11px] leading-relaxed text-[var(--muted)]">
+                {messages.demo.loginBody}
+              </p>
+              <dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                <dt class="font-semibold text-[var(--muted)]">{messages.demo.emailLabel}</dt>
+                <dd class="font-mono text-[var(--ink)] break-all">{DEMO_LOGIN_EMAIL}</dd>
+                <dt class="font-semibold text-[var(--muted)]">{messages.demo.passwordLabel}</dt>
+                <dd class="font-mono text-[var(--ink)] break-all">{DEMO_LOGIN_PASSWORD}</dd>
+              </dl>
+              <p class="mt-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400">
+                {DEMO_BANNER_TEXT}
+              </p>
+            </div>
+          {/if}
 
           {#if errorMessage}
             <div

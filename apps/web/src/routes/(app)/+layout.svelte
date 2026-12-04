@@ -11,6 +11,10 @@
   import { authFetch } from '$lib/api/client';
   import Chip from '$lib/ui/Chip.svelte';
   import { hasCapability } from '$lib/capabilities';
+  import { DEMO_BANNER_TEXT, isDemoMode } from '$lib/demo';
+
+  // CLT-T-096: build-time flag. Unset in production, so the band never renders there.
+  const demoMode = isDemoMode();
 
   let { children } = $props();
 
@@ -157,6 +161,14 @@
   <!-- Primary Content Landmark. On mobile this column ends above the action dock below, so
        page content is never scrolled underneath the fixed floating pill. -->
   <main id="main-content" class="flex-1 overflow-y-auto">
+    {#if demoMode}
+      <div
+        role="status"
+        class="sticky top-0 z-20 w-full border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-center text-[11px] font-semibold text-amber-800 dark:text-amber-300"
+      >
+        {DEMO_BANNER_TEXT}
+      </div>
+    {/if}
     {@render children()}
   </main>
 

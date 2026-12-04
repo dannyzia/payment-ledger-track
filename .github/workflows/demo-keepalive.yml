@@ -1,0 +1,43 @@
+name: demo-keepalive
+
+# A free Supabase project pauses after 7 days of low activity, and the reset only runs
+# monthly, so the demo needs a daily request that touches the database
+# (docs/DEMO_ENVIRONMENT_PLAN.md §2.5). /api/v1/health reads app_settings once, so one
+# GET is enough to count as activity.
+#
+# Public log: the HTTP status only. Never the URL.
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo-keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Wake the demo project
+        env:
+          DEMO_SITE_URL: ${{ vars.DEMO_SITE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEMO_SITE_URL:-}" ]; then
+            echo "DEMO_SITE_URL is not set as a repository variable; nothing pinged."
+            exit 1
+          fi
+          status=$(curl --silent --show-error --output /dev/null \
+            --max-time 30 --retry 2 --retry-delay 5 \
+            --write-out '%{http_code}' "$DEMO_SITE_URL/api/v1/health")
+          echo "health status: $status"
+          case "$status" in
+            200) ;;
+            *) echo "unexpected health status"; exit 1 ;;
+          esac

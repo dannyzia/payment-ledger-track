@@ -22,7 +22,12 @@ import path from 'node:path';
  *                          .sync-indicator then moves from "Offline (n pending)" to "Synced".
  */
 
-const BASE = process.env.TOUR_BASE_URL ?? 'http://localhost:5173';
+/**
+ * Where the kit points. CLT-T-096: the demo site is the sanctioned target, named once
+ * through TOUR_DEMO_SITE_URL. TOUR_BASE_URL stays as the local/dev escape hatch.
+ */
+const DEMO_SITE = (process.env.TOUR_DEMO_SITE_URL ?? '').trim();
+const BASE = DEMO_SITE || process.env.TOUR_BASE_URL || 'http://localhost:5173';
 const EMAIL = process.env.TOUR_EMAIL ?? '';
 const PASSWORD = process.env.TOUR_PASSWORD ?? '';
 const SHOTS = path.join(process.cwd(), 'marketing', 'tour', 'shots');
@@ -33,6 +38,16 @@ const DEMO_CENTER_NAME = 'Demo Center';
 const ALLOW_PRODUCTION_VALUE = 'demo-center-only';
 const ALLOW_PRODUCTION = process.env.TOUR_ALLOW_PRODUCTION ?? '';
 const IS_PRODUCTION = PRODUCTION_HOSTS.includes(new URL(BASE).hostname);
+// The demo site gets the same DEMO-centre assertion as production: if the capture is
+// pointed at a demo project that holds more than the demo centre, it must not file.
+const IS_DEMO_SITE = (() => {
+  if (!DEMO_SITE) return false;
+  try {
+    return new URL(BASE).origin === new URL(DEMO_SITE).origin;
+  } catch {
+    return false;
+  }
+})();
 const UPDATE_GATE = 'Application Update Required';
 // The month that holds the demo statement. /reconcile opens on the current month, which has
 // no statements, so the still would show the empty state. Override with TOUR_RECONCILE_MONTH.
@@ -160,7 +175,7 @@ async function readCenterIdentity(
  * DEMO centre.
  */
 async function assertDemoCenter(page: Page): Promise<void> {
-  if (!IS_PRODUCTION) return;
+  if (!IS_PRODUCTION && !IS_DEMO_SITE) return;
   const centre = await readCenterIdentity(page);
   if (centre.code !== DEMO_CENTER_CODE || centre.name !== DEMO_CENTER_NAME) {
     throw new Error(

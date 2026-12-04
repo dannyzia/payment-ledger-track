@@ -1,6 +1,7 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { demoBlockedResponse, isDemoMode } from '$lib/demo';
 import {
   validateReceiptUpload,
   detectMagicBytes,
@@ -9,6 +10,8 @@ import {
 
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
+  // CLT-T-096: the demo takes no uploads (DEMO_ENVIRONMENT_PLAN §3.2).
+  if (isDemoMode()) return demoBlockedResponse('upload');
   if (caller.role !== 'admin' && caller.role !== 'owner') {
     return new Response(
       JSON.stringify({ error: 'unauthorized', reason: 'Admin or Owner required' }),

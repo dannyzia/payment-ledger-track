@@ -4,6 +4,7 @@ import { getCallerContext, requireRole } from '$lib/server/auth';
 import { requireAssurance } from '$lib/server/assurance';
 import { requireCapability } from '$lib/server/capabilities';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { demoBlockedResponse, isDemoMode } from '$lib/demo';
 
 const createCenterSchema = z.object({
   code: z.string().regex(/^[A-Z0-9]{2,8}$/, 'Code must be 2-8 uppercase alphanumeric characters'),
@@ -74,6 +75,8 @@ export const POST: RequestHandler = async (event) => {
   requireRole(caller, ['super_admin']);
   requireAssurance(caller, 'aal2');
   requireCapability(caller, 'center.create');
+  // CLT-T-096: provisioning a centre invites its owner by email (DEMO_ENVIRONMENT_PLAN §3.1).
+  if (isDemoMode()) return demoBlockedResponse('invite');
 
   let body: unknown;
   try {

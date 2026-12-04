@@ -3,6 +3,14 @@ export const messages = {
     title: 'Kumon Ledger Track',
     subtitle: 'Payment ledger and settlement tracker',
   },
+  demo: {
+    loginHeading: 'Public demo',
+    loginBody:
+      'Sign in with the demo account below. Every centre here is sample data, and the whole ledger is wiped and rebuilt on the 1st of each month.',
+    emailLabel: 'Email',
+    passwordLabel: 'Password',
+    closeBlocked: 'Month closing is switched off in the demo.',
+  },
   menu: {
     newEntry: 'New Entry',
     dashboard: 'Dashboard',

@@ -17,12 +17,12 @@ signals the app actually emits, not guesses (see *What STAMP & FILE does*). Ever
 
 ## Run order
 
-1. **Make a demo centre.** Super Admin > Franchise Centers > create, e.g. code `DEMO`, owner `demo-owner@...`. `supabase/seed.sql` is empty, so there is no demo data until you do this. A `DEMO` / `Demo Center` centre already exists on the live site and is the only production centre a capture may write to.
-2. **Point the dev server at a non-production Supabase.** Open `.env.local` and check. The spec refuses the production URL unless the demo-only flag is set, and it cannot see which database your dev server uses.
-3. **Set demo rates to round numbers** in Admin > Rates (for example 40% commission, 1.15% bKash). The video will show these, and you should not publish a real centre's commercial rates.
+1. **Use the demo site, not production.** The demo project is reset and re-seeded on the 1st of every month by `docs/runbooks/DEMO_ENVIRONMENT.md`, so this step no longer needs a Super Admin click: the `DEMO` / `Demo Center` centre and its 12 sample entries already exist.
+2. **Name the demo site once:** `TOUR_DEMO_SITE_URL=https://<your-demo-site>`. That one variable is the target for the spec and for this file. Without it the kit falls back to `TOUR_BASE_URL` (default `http://localhost:5173`), which is only for local work.
+3. **Get the demo login from the demo site's own login page.** It is printed there on purpose and is the same every month; never put it in this file.
 4. **Capture** (from the repo root):
    ```
-   TOUR_BASE_URL=http://localhost:5173 TOUR_EMAIL=demo-owner@... TOUR_PASSWORD=... \
+   TOUR_DEMO_SITE_URL=https://<your-demo-site> TOUR_EMAIL=<demo email> TOUR_PASSWORD=<demo password> \
    pnpm exec playwright test -c marketing/tour/playwright.tour.config.ts --headed
    ```
    Stills land in `marketing/tour/shots/`. **Look at every one** before using it.
@@ -31,7 +31,8 @@ signals the app actually emits, not guesses (see *What STAMP & FILE does*). Ever
 
 | Var | Default | What it does |
 |---|---|---|
-| `TOUR_BASE_URL` | `http://localhost:5173` | Target app |
+| `TOUR_DEMO_SITE_URL` | unset | **The target.** The demo site; the DEMO-centre assertion applies to it |
+| `TOUR_BASE_URL` | `http://localhost:5173` | Local/dev target, used only when `TOUR_DEMO_SITE_URL` is unset |
 | `TOUR_EMAIL`, `TOUR_PASSWORD` | required | Owner login of the demo centre |
 | `TOUR_ALLOW_PRODUCTION` | unset | Must be `demo-center-only` for the live host |
 | `TOUR_SEED_LIMIT` | `all` | How many seed entries to file (`1` = trial) |
@@ -67,26 +68,23 @@ Offline the saved entry is a `#LOCAL-…` with a `Pending Sync` chip in the ledg
 reconnect it becomes `E-YYYYMM-000NNN`. The banner is not updated afterwards, so a still
 taken post-sync still reads "pending background sync" — do not use that for the video.
 
-### Capturing against the live site
+### Capturing against the demo site
 
-The spec refuses `payment-ledger-track.vercel.app` by default. Production is allowed only
-when **both** of these are true:
-
-1. `TOUR_ALLOW_PRODUCTION=demo-center-only` is set, and
-2. after sign-in the centre the session is bound to is the DEMO centre: the sidebar centre
-   badge (`apps/web/src/routes/(app)/+layout.svelte`) must read `DEMO - Demo Center`. The
-   badge is read through its `textContent`, so it works at phone width where the sidebar is
-   hidden; if the badge is absent the spec reads the same value from
-   `/api/v1/auth/session`.
+The kit writes entries it cannot delete, so it checks the target before filing anything.
+On the demo site (and on the live production host) sign-in must land in the DEMO centre:
+the sidebar centre badge (`apps/web/src/routes/(app)/+layout.svelte`) must read
+`DEMO - Demo Center`. The badge is read through its `textContent`, so it works at phone
+width where the sidebar is hidden; if the badge is absent the spec reads the same value
+from `/api/v1/auth/session`.
 
 If the centre does not match, the spec throws right after sign-in, before any entry is
-filed (entries are immutable and cannot be deleted from the app). Every other production
-host, and production without the flag, is still refused.
+filed. Production (`payment-ledger-track.vercel.app`) still additionally requires
+`TOUR_ALLOW_PRODUCTION=demo-center-only`, so a forgotten variable cannot write into real
+centre data.
 
 ```
-TOUR_BASE_URL=https://payment-ledger-track.vercel.app \
-TOUR_EMAIL=demoadmin@example.com TOUR_PASSWORD=demopass \
-TOUR_ALLOW_PRODUCTION=demo-center-only \
+TOUR_DEMO_SITE_URL=https://<your-demo-site> \
+TOUR_EMAIL=<demo email> TOUR_PASSWORD=<demo password> \
   pnpm exec playwright test -c marketing/tour/playwright.tour.config.ts --headed
 ```
 

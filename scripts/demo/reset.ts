@@ -1,0 +1,244 @@
+#!/usr/bin/env tsx
+/**
+ * CLT-T-096 — the monthly demo reset (docs/DEMO_ENVIRONMENT_PLAN.md §2).
+ *
+ * Order matters and is the whole design:
+ *
+ *   1. wipe the ledger, leaving the centre, its methods, its payables, its rate
+ *      profiles, its settings and the demo owner;
+ *   2. empty the two Storage buckets (SQL deletes leave the files behind);
+ *   3. delete every auth user except the demo owner;
+ *   4. re-seed through scripts/demo/seed.ts, i.e. through the app's own routines;
+ *   5. only THEN write the `demo.reset` audit row — the wipe includes `audit_log`, so
+ *      a row written before it would be deleted with everything else (plan §2.2).
+ *
+ * Append-only is not an obstacle: `trg_entries_immutability` and its siblings are
+ * ordinary BEFORE DELETE triggers. They are disabled for this transaction, the rows
+ * are deleted, the triggers are re-enabled, and `tgenabled` is read back and asserted
+ * — the same shape as `maintenance_purge_entries`.
+ *
+ * Public log: step names and counts only. No host, project ref, key or address.
+ *
+ * Usage: pnpm demo:reset
+ */
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import pg from 'pg';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { readConfig, safeError, seedDemo, type DemoConfig } from './seed.ts';
+
+const { Client } = pg;
+
+/**
+ * Children first. `center_counters` is the only table that cascades from `centers`,
+ * so everything below `centers` has to go in this order. Kept tables: `centers`,
+ * `profiles`, `payment_methods`, `method_rates`, `payables`, `rate_profiles`,
+ * `app_settings`, `center_counters`.
+ */
+const WIPE_TABLES = [
+  'statement_lines',
+  'statement_payables',
+  'settlement_payments',
+  'entry_reconciliation_exceptions',
+  'month_close_events',
+  'month_closes',
+  'settlements',
+  'statements',
+  'sync_ops',
+  'entries',
+  'devices',
+  'audit_log',
+] as const;
+
+const STORAGE_BUCKETS = ['receipts', 'statements'] as const;
+
+function step(name: string): void {
+  console.log(`== ${name}`);
+}
+
+function count(name: string, value: number): void {
+  console.log(`   ${name}: ${value}`);
+}
+
+/** Every user except the demo owner and the platform runner seat is removed. */
+async function wipeAuthUsers(
+  admin: SupabaseClient,
+  keepEmails: string[],
+): Promise<number> {
+  const keep = new Set(keepEmails.map((email) => email.toLowerCase()));
+  let removed = 0;
+  // Deleting shifts the pages, so each pass restarts at page 1 and stops when a full
+  // pass removes nothing. The attempt cap is the safety net, not the loop condition.
+  for (let pass = 0; pass < 50; pass++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
+    if (error) throw error;
+    const users = data?.users ?? [];
+    let removedThisPass = 0;
+    for (const user of users) {
+      const email = user.email?.toLowerCase() ?? '';
+      if (keep.has(email)) continue;
+      const { error: deleteError } = await admin.auth.admin.deleteUser(user.id);
+      if (deleteError) throw deleteError;
+      removed++;
+      removedThisPass++;
+    }
+    if (removedThisPass === 0) break;
+  }
+  return removed;
+}
+
+/** Storage has no "empty bucket" call: list, then remove what is listed. */
+async function emptyBuckets(admin: SupabaseClient): Promise<number> {
+  let removed = 0;
+  for (const bucket of STORAGE_BUCKETS) {
+    const { data: entries, error } = await admin.storage.from(bucket).list('', { limit: 1000 });
+    if (error) {
+      // A bucket that was never created is empty, not broken (same rule as the backup).
+      continue;
+    }
+    const paths: string[] = [];
+    for (const entry of entries ?? []) {
+      if (entry.id === null) {
+        const { data: nested } = await admin.storage.from(bucket).list(entry.name, { limit: 1000 });
+        for (const child of nested ?? []) {
+          if (child.id !== null) paths.push(`${entry.name}/${child.name}`);
+        }
+      } else {
+        paths.push(entry.name);
+      }
+    }
+    if (paths.length === 0) continue;
+    const { error: removeError } = await admin.storage.from(bucket).remove(paths);
+    if (removeError) throw removeError;
+    removed += paths.length;
+  }
+  return removed;
+}
+
+async function disableTriggers(client: pg.Client): Promise<void> {
+  for (const table of WIPE_TABLES) {
+    await client.query(`alter table ${table} disable trigger user`);
+  }
+}
+
+async function enableTriggers(client: pg.Client): Promise<void> {
+  for (const table of WIPE_TABLES) {
+    await client.query(`alter table ${table} enable trigger user`);
+  }
+}
+
+/** The append-only guarantee is only restored if every trigger reads back enabled. */
+async function assertTriggersEnabled(client: pg.Client): Promise<void> {
+  const rows = await client.query<{ relname: string; tgenabled: string }>(
+    `select c.relname, c.tgenabled
+     from pg_class c
+     where c.relname = any($1::text[]) and c.relkind = 'r'`,
+    [WIPE_TABLES],
+  );
+  const disabled = rows.rows.filter((row) => row.tgenabled !== 'O');
+  if (disabled.length > 0) throw new Error('triggers were not re-enabled after the wipe');
+  if (rows.rowCount !== WIPE_TABLES.length) throw new Error('wipe table list does not match schema');
+}
+
+async function wipeLedger(client: pg.Client): Promise<Record<string, number>> {
+  const deleted: Record<string, number> = {};
+  await disableTriggers(client);
+  try {
+    for (const table of WIPE_TABLES) {
+      const before = await client.query<{ n: string }>(`select count(*)::text as n from ${table}`);
+      await client.query(`delete from ${table}`);
+      deleted[table] = Number(before.rows[0]?.n ?? '0');
+      count(table, deleted[table] ?? 0);
+    }
+  } finally {
+    await enableTriggers(client);
+  }
+  await assertTriggersEnabled(client);
+  return deleted;
+}
+
+async function writeResetRecord(
+  client: pg.Client,
+  centerId: string,
+  summary: { deleted: Record<string, number>; filed: number; seededStatement: boolean },
+): Promise<void> {
+  const totalDeleted = Object.values(summary.deleted).reduce((sum, n) => sum + n, 0);
+  await client.query(
+    `insert into audit_log (center_id, actor, action, target_table, target_id, after)
+     values ($1::uuid, null, 'demo.reset', 'centers', $2, $3::jsonb)`,
+    [
+      centerId,
+      centerId,
+      JSON.stringify({
+        rows_deleted: totalDeleted,
+        tables_wiped: Object.keys(summary.deleted).length,
+        entries_seeded: summary.filed,
+        statement_seeded: summary.seededStatement,
+      }),
+    ],
+  );
+}
+
+async function run(config: DemoConfig): Promise<void> {
+  const client = new Client({ connectionString: config.databaseUrl });
+  await client.connect();
+  const admin = createClient(config.supabaseUrl, config.serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  try {
+    step('preflight');
+    const center = await client.query<{ id: string }>(`select id from centers where code = 'DEMO'`);
+    count('demo centre present', center.rowCount ?? 0);
+
+    step('wipe ledger');
+    const deleted = await wipeLedger(client);
+
+    step('empty storage');
+    count('files removed', await emptyBuckets(admin));
+
+    step('reset auth users');
+    count('users removed', await wipeAuthUsers(admin, [config.ownerEmail]));
+
+    step('reseed');
+    const seeded = await seedDemo(client, config);
+    count('entries filed', seeded.filed);
+
+    step('write reset record');
+    // After the wipe, never before it: this row is the one that survives.
+    await writeResetRecord(client, seeded.centerId, {
+      deleted,
+      filed: seeded.filed,
+      seededStatement: seeded.statementCreated,
+    });
+    count('reset records written', 1);
+
+    step('done');
+  } finally {
+    await client.end();
+  }
+}
+
+async function main(): Promise<void> {
+  const config = readConfig();
+  if (!config.databaseUrl.includes('pooler.supabase.com')) {
+    // The direct host is IPv6-only; a runner that resolves it writes nowhere and the
+    // failure looks like a credential problem. Say the real cause (no host printed).
+    throw new Error(
+      'DEMO_DATABASE_URL is not a Session pooler URL; the direct Supabase host is IPv6-only',
+    );
+  }
+  await run(config);
+}
+
+const invokedDirectly =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (invokedDirectly) {
+  main().catch((error: unknown) => {
+    // Action log is public: code or a scrubbed message, never the raw error.
+    console.error(`demo reset failed: ${safeError(error)}`);
+    process.exitCode = 1;
+  });
+}

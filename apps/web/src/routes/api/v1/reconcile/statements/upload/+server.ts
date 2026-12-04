@@ -6,6 +6,7 @@ import { getServiceSupabase } from '$lib/server/supabase';
 import { bkashCsvAdapter } from '$lib/server/reconcile/adapters/bkash-csv';
 import { cardCombinedCsvAdapter } from '$lib/server/reconcile/adapters/card-combined-csv';
 import type { StatementAdapter, ParsedStatement } from '$lib/server/reconcile/adapters/types';
+import { demoBlockedResponse, isDemoMode } from '$lib/demo';
 
 const ALLOWED_MIME_TYPES = [
   'text/csv',
@@ -18,6 +19,8 @@ const ALLOWED_MIME_TYPES = [
 
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
+  // CLT-T-096: the demo ships one seeded statement and accepts no uploads.
+  if (isDemoMode()) return demoBlockedResponse('upload');
   if (caller.role !== 'admin' && caller.role !== 'owner') {
     throw error(403, 'unauthorized: Admin or Owner role required');
   }

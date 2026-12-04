@@ -5,6 +5,7 @@ import { requireAssurance } from '$lib/server/assurance';
 import { requireCapability } from '$lib/server/capabilities';
 import { getServiceSupabase } from '$lib/server/supabase';
 import type { Database, Json } from '$lib/database.types';
+import { demoBlockedResponse, isDemoMode } from '$lib/demo';
 
 const updateCenterSchema = z
   .object({
@@ -54,6 +55,12 @@ export const PATCH: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'invalid_payload', issues: parsed.error.issues }), {
       status: 400,
     });
+  }
+
+  // CLT-T-096: changing the owner here re-sends an invitation email. Status and profile
+  // edits still work in the demo; only the invitation half is withheld.
+  if (parsed.data.ownerEmail !== undefined || parsed.data.ownerPassword !== undefined) {
+    if (isDemoMode()) return demoBlockedResponse('invite');
   }
 
   // Plan 023 §6.1: name the licensed power, not only the role. Archive and suspend are
