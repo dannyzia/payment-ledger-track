@@ -2,6 +2,7 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { isForeignCenterPath } from '$lib/server/storage-scope';
 import type { Database } from '$lib/database.types';
 
 const createStatementSchema = z.object({
@@ -65,6 +66,12 @@ export const POST: RequestHandler = async (event) => {
       }),
       { status: 400 },
     );
+  }
+
+  // A row that names another center's file would make that file signable for this
+  // center, so a foreign prefix is refused before the RPC writes it.
+  if (parsed.data.fileStoragePath && isForeignCenterPath(parsed.data.fileStoragePath, centerId)) {
+    return new Response(JSON.stringify({ error: 'invalid_storage_path' }), { status: 400 });
   }
 
   const supabase = getServiceSupabase();

@@ -2,6 +2,7 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { isForeignCenterPath } from '$lib/server/storage-scope';
 import type { Database } from '$lib/database.types';
 
 const paymentSchema = z.object({
@@ -71,6 +72,11 @@ export const POST: RequestHandler = async (event) => {
       }),
       { status: 400 },
     );
+  }
+
+  // Referencing another center's receipt would make it signable here later.
+  if (effectiveReceiptPath && isForeignCenterPath(effectiveReceiptPath, centerId)) {
+    return new Response(JSON.stringify({ error: 'invalid_storage_path' }), { status: 400 });
   }
 
   const supabase = getServiceSupabase();
