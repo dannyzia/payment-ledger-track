@@ -404,13 +404,6 @@ append-only, non-zero `auth.users` / `auth.identities`, and a bundle that opens.
 It writes `docs/orchestration/reports/RESTORE_DRILL_<timestamp>.json`. Run
 quarterly.
 
-**Known gap, recorded 2026-12-04.** `EXPECTED_PUBLIC_TABLES` in
-`scripts/ops/restore-drill.ts` still enumerates **18** names: it predates the
-multi-tenant migration and omits `centers` and `center_counters`. The drill
-therefore passes without asserting those two. §4's query is the authoritative
-20-table check until that array is extended under its own task — this
-documentation pass deliberately did not change the script.
-
 ```bash
 export BACKUP_REMOTES="gdrive:clt-backups"
 export RCLONE_CONFIG_B64=$(base64 -w0 ~/.config/rclone/rclone.conf)
