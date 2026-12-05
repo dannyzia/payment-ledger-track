@@ -201,3 +201,135 @@ centre already exists, so the tour needs no Super Admin step.
   (Projects → the demo project → **Restore**), then the reset re-run by hand.
 - GitHub disables scheduled workflows on a repository with no activity for 60 days. If the demo
   stops refreshing, check **Actions** for the "disabled" banner and press **Enable workflow**.
+
+## 10. First-time setup, click by click
+
+This is the whole build of the demo, in the order it has to happen. Every step is clicks in a
+browser; nothing here needs a terminal, an `rclone` config, or a local `.env` file.
+
+**The migrations are not your job.** `demo-reset` runs them itself: the step
+**Apply migrations to the demo project** executes `pnpm exec supabase db push --db-url
+"$DEMO_DATABASE_URL"` on the empty project, then the step **Reset and reseed the demo** builds the
+DEMO centre on top of the schema it just created. All 15 files in `supabase/migrations` are applied
+in order, so a brand-new project needs **no SQL Editor step, no pasted schema and no manual
+migration**. The workflow can only do that once it has its settings, which is steps 4 and 5 below —
+that is the whole dependency.
+
+### 10.1 The demo Supabase project
+
+1. Go to <https://supabase.com/dashboard> → **New project** → pick your organisation → name it
+   `clt-demo` → **Generate a password** and save it in the password manager (step 2 needs it once)
+   → region **Southeast Asia (Singapore)** → **Create new project**. Wait for *Project is ready*.
+2. **Settings → API**: copy **Project URL**, **anon public**, and **service_role** (keep the last
+   one out of any chat, issue or note).
+3. **Settings → Database → Connection string → URI**: switch the picker to **Session pooler** and
+   copy the URI (`...pooler.supabase.com:5432`). **Not** the direct connection: the direct host is
+   IPv6-only, GitHub's runners and Vercel are not, and the reset would fail to connect without
+   saying why. Put the password from step 1 into the URI's `[YOUR-PASSWORD]` slot.
+4. Note the **project ref**: it is the `<ref>` in
+   `https://supabase.com/dashboard/project/<ref>`.
+5. **Authentication → Sign In / Providers → Email** → turn **Allow new users to sign up** **off** →
+   **Save**. The demo has one account, created by the reset; nobody signs themselves up.
+
+### 10.2 The six GitHub settings
+
+Repository → **Settings → Secrets and variables → Actions**. Names are case-sensitive and must be
+spelled exactly as below; these are the only ones the two workflows read.
+
+**Secrets** tab → **New repository secret**, three times:
+
+| Secret | Value |
+|---|---|
+| `DEMO_DATABASE_URL` | the **Session pooler** URI from 10.1 step 3 |
+| `DEMO_SUPABASE_URL` | **Project URL** from 10.1 step 2 |
+| `DEMO_SERVICE_ROLE_KEY` | the **service_role** key from 10.1 step 2 |
+
+**Variables** tab → **New repository variable**, for `DEMO_PROJECT_REF` and `DEMO_OWNER_EMAIL` now,
+and `DEMO_SITE_URL` at 10.4 (its value does not exist until the site is deployed):
+
+| Variable | Value |
+|---|---|
+| `DEMO_PROJECT_REF` | the `<ref>` from 10.1 step 4. Not a credential: it exists so `seed.ts` can refuse a database URL that belongs to another project |
+| `DEMO_OWNER_EMAIL` | **`demo-owner@cosmoledger.demo`**, spelled exactly. The login page prints this address as a fixed constant (`DEMO_LOGIN_EMAIL` in `apps/web/src/lib/demo.ts`), so any other value here creates an owner the panel does not name and you cannot sign in with what is on screen |
+| `DEMO_SITE_URL` | the deployed URL from 10.3 — **set it at 10.4** |
+
+There is no owner-password secret and no super-admin secret. The reset creates the platform seat for
+the length of one run with a random password nobody holds (§7), and the owner password is the fixed
+`DemoLedger2026` printed on the login page. `DEMO_OWNER_PASSWORD` exists in `seed.ts` as an override,
+but the workflow does not pass it, so on the hosted demo it must stay unsaid.
+
+### 10.3 The demo Vercel project
+
+1. <https://vercel.com/new> → **Import** `dannyzia/payment-ledger-track` → **Root Directory:**
+   leave it at the repository root (the same as the production project) → framework **SvelteKit**
+   (auto-detected) → name it `payment-ledger-track-demo`.
+2. Before pressing Deploy, open **Environment Variables** and add these six, each ticked for
+   **Production** and **Preview**:
+
+| Vercel variable | Value |
+|---|---|
+| `PUBLIC_SUPABASE_URL` | the demo **Project URL** |
+| `PUBLIC_SUPABASE_ANON_KEY` | the demo **anon public** key |
+| `SUPABASE_URL` | the same demo **Project URL** (the server reads this first) |
+| `SUPABASE_SERVICE_ROLE_KEY` | the demo **service_role** key |
+| `DATABASE_URL` | the **Session pooler** URI, the same value as `DEMO_DATABASE_URL` |
+| `PUBLIC_DEMO_MODE` | **`true`** — the literal word, nothing else |
+
+3. **Deploy**, and wait for the build to finish.
+
+`PUBLIC_DEMO_MODE` is read at **build** time, not at request time, so it has to be present before the
+build that serves the demo. Set it afterwards and the deploy you already have keeps serving with every
+guard off until you press **Redeploy**. Its value must be the literal word `true` (§6): `1`, `on`,
+`yes`, `True` with a capital or an empty string all read as *production*.
+
+### 10.4 Point the wiring at the deployed site
+
+1. Copy the demo URL from Vercel (**Domains**), e.g. `https://payment-ledger-track-demo.vercel.app`.
+2. GitHub → **Settings → Secrets and variables → Actions → Variables** → **New repository variable**
+   → name `DEMO_SITE_URL` → paste that URL. The daily keep-alive pings
+   `<DEMO_SITE_URL>/api/v1/health`; without this variable it exits 1 on purpose rather than pinging
+   nothing.
+3. Supabase → **Authentication → URL Configuration** → **Site URL** = the demo URL, and add
+   `https://<demo-url>/callback` to **Redirect URLs** → **Save**.
+
+### 10.5 Run the reset, then the ping
+
+1. GitHub → **Actions** → **demo-reset** → **Run workflow** → branch `main` → **Run workflow**.
+2. Open the run. Two steps must be green: **Apply migrations to the demo project** (this is the one
+   that builds the schema on the empty project) and **Reset and reseed the demo**. The second prints
+   step names and counts only — `demo centre present: 1`, `entries filed: 12`, `statements created: 1`,
+   `reset records written: 1`, then `== done`.
+3. If it goes red, the job opens (or comments on) an issue labelled `demo-reset` with the failed step
+   name. §4 has the table of causes.
+4. GitHub → **Actions** → **demo-keepalive** → **Run workflow** → **Run workflow**; the log should say
+   `health status: 200`.
+
+### 10.6 The three checks on the live site
+
+Do these in a normal browser window (not signed in), in this order. All three must behave as written;
+if any one does not, the deployment is not a demo and `PUBLIC_DEMO_MODE` did not land.
+
+1. **The banner shows.** Open the demo URL. The login page shows the demo panel with
+   `demo-owner@cosmoledger.demo`, the password, and the line
+   `Demo: data resets on the 1st of every month`. Sign in and confirm the same amber band sits across
+   the top of every app page. If the panel is missing, `PUBLIC_DEMO_MODE` was not `true` at build time
+   — fix the value and **Redeploy**; the flag is a constant in the build, so a refresh will not do it.
+2. **An invite is refused.** As the demo owner: **Admin → Users → Invite Team Member** → fill
+   **Full Name** and **Email Address** (any address, e.g. `nobody@example.com`) → leave the role →
+   **Send Invitation**. The modal must come back with
+   *"The demo cannot send invitations. Sign in with the demo account printed on this page instead."*
+   and **no** invitation email may arrive. This is the check that matters most: an accepted invite
+   emails a stranger's address from the project's own mail, which is the one thing the reset cannot
+   undo.
+3. **A month close is refused.** This screen belongs to the owner, and the demo owner is an owner, so
+   sign in as the demo account and use the dashboard button **Month Close Controls** (same page as
+   **Close Months** on the unclosed-months banner; the current month is preselected). The button
+   **Close Month Permanently** is enabled only once the gates pass, and on a freshly seeded demo they
+   do. Press it. The page must show
+   *"The demo does not close months. The month stays open so the tour always finds it."* and the month
+   must stay **Open for Entries**. If the button is greyed out with **Cannot Close Month**, the gates
+   are what stopped it, not the demo flag — that is not this check passing; re-run the reset and try
+   again.
+
+A refusal that arrives as a message on screen is the proof: these routes answer HTTP `403 demo_mode`
+server-side (§6), so hiding the button in the interface would not be what produced it.
