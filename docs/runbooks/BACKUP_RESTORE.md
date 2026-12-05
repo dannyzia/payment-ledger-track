@@ -506,7 +506,7 @@ and `statements/s1.pdf`.
 | D | export with `broken:` added | exit **1**: `backup_remote_failed: broken:/proc/clt-nope: rclone copy exited with status 1`; the rclone log names the four files it could not write. Drive had already received the set |
 | E | 39 older sets fabricated on both remotes (165 files on Drive), `BACKUP_PRUNE_EXCLUDE=nas:…` | prune exit 0: `removing 36 file(s), keeping 128`. Drive went 165 → 129 files (`manifest.json` plus 32 kept sets); **NAS still 161** — untouched. `2026-10-24` and `2026-11-01` (first of the month) survived; `2026-11-02` was removed |
 | F | `BACKUP_PRUNE=off` | exit 0: `prune: disabled by BACKUP_PRUNE=off`; nothing removed |
-| G | restore from `drive:` into `clt_restore_drill` | exit 0: **PASSED** — 18/18 tables, zero write grants, `audit_log` append-only, 5 users / 5 identities / 1 MFA factor, and the storage bundle decrypted and extracted with 2 objects. Report: `docs/orchestration/reports/RESTORE_DRILL_2026-12-02T08-02-41-013Z.json` |
+| G | restore from `drive:` into `clt_restore_drill` | exit 0: **PASSED** — 18/18 tables (the array then held 18 names; `CLT-T-095` extends it to 20), zero write grants, `audit_log` append-only, 5 users / 5 identities / 1 MFA factor, and the storage bundle decrypted and extracted with 2 objects. Report: `docs/orchestration/reports/RESTORE_DRILL_2026-12-02T08-02-41-013Z.json` |
 
 Run G is the one that matters for the encrypted bundle: the receipts and
 statements only exist inside `storage_bundle_<ts>.tar.gz.gpg`, and the drill is
