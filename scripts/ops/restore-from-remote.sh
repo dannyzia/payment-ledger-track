@@ -5,7 +5,10 @@
 # Downloads the newest set from an rclone destination, prompts for the GPG
 # passphrase with a silent prompt (never stored, never echoed), restores the
 # public and auth dumps into a FRESH local PostgreSQL 17 database, decrypts the
-# Storage bundle, and checks the row counts that matter.
+# Storage bundle, prints the SHA-256 and size of every extracted object, and
+# checks the row counts that matter. The per-file lines are what turn a storage
+# restore into evidence: a restored object can be matched byte-for-byte against
+# the file that was uploaded, which a bare object count cannot show.
 #
 # Production runs PostgreSQL 17, so the throwaway database is a `postgres:17`
 # container: restoring a version-17 dump into an older server is not supported.
@@ -22,9 +25,12 @@
 #   EXPECT_DEMO_ENTRIES / EXPECT_MHK_ENTRIES / EXPECT_RMP_ENTRIES
 #                       expected entry counts             (defaults: 13 / 0 / 0)
 #   KEEP_DRILL=1        leave the container running for inspection
+#   KEEP_STORAGE=1      keep the extracted Storage tree instead of deleting it
+#   KEEP_STORAGE_DIR    where to keep it (default: a fresh mktemp directory)
 #
 # Nothing is written inside the repository. Everything lives in a temp
-# directory that is removed on exit.
+# directory that is removed on exit, except the extracted Storage tree when
+# KEEP_STORAGE=1 names a directory to keep.
 set -euo pipefail
 
 REMOTE="${BACKUP_REMOTE:-}"
@@ -46,6 +52,7 @@ RCLONE_BIN="${RCLONE_BIN:-rclone}"
 command -v "${RCLONE_BIN}" >/dev/null || { echo "FAIL: rclone is not installed (or RCLONE_BIN does not point at it)." >&2; exit 1; }
 command -v docker >/dev/null || { echo "FAIL: docker is not installed." >&2; exit 1; }
 command -v gpg >/dev/null || { echo "FAIL: gpg is not installed." >&2; exit 1; }
+command -v sha256sum >/dev/null || { echo "FAIL: sha256sum is not installed (coreutils)." >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/clt-restore-XXXXXX")"
 chmod 700 "${WORK}"
@@ -150,8 +157,32 @@ if [ -f "${WORK}/storage_bundle.tar.gz.gpg" ]; then
   decrypt "${WORK}/storage_bundle.tar.gz.gpg" "${WORK}/storage_bundle.tar.gz"
   mkdir -p "${WORK}/storage"
   tar -xzf "${WORK}/storage_bundle.tar.gz" -C "${WORK}"
-  STORAGE_OBJECTS="$(find "${WORK}/storage" -type f 2>/dev/null | wc -l | tr -d ' ')"
-  echo "    storage bundle decrypted and extracted: ${STORAGE_OBJECTS} object(s)"
+  echo "    storage bundle decrypted and extracted"
+  if [ ! -d "${WORK}/storage" ]; then
+    echo "    WARNING: the bundle contains no storage/ directory" >&2
+  fi
+  # One line per object: <sha256>  <bytes>  <path inside the bundle>.
+  # Sorted so two runs (source and restore) can be compared with diff.
+  STORAGE_OBJECTS=0
+  STORAGE_BYTES=0
+  while IFS= read -r -d '' obj; do
+    REL="${obj#"${WORK}/"}"
+    SUM="$(sha256sum "${obj}" | cut -d' ' -f1)"
+    BYTES="$(wc -c <"${obj}" | tr -d ' ')"
+    printf '    %s  %8s  %s\n' "${SUM}" "${BYTES}" "${REL}"
+    STORAGE_OBJECTS=$((STORAGE_OBJECTS + 1))
+    STORAGE_BYTES=$((STORAGE_BYTES + BYTES))
+  done < <(find "${WORK}/storage" -type f -print0 2>/dev/null | sort -z)
+  echo "    storage: ${STORAGE_OBJECTS} object(s), ${STORAGE_BYTES} bytes"
+  if [ "${KEEP_STORAGE:-0}" = "1" ]; then
+    KEEP_DIR="${KEEP_STORAGE_DIR:-}"
+    if [ -z "${KEEP_DIR}" ]; then
+      KEEP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/clt-restored-storage-XXXXXX")"
+    fi
+    mkdir -p "${KEEP_DIR}"
+    cp -a "${WORK}/storage/." "${KEEP_DIR}/"
+    echo "    kept: ${KEEP_DIR} (KEEP_STORAGE=1)"
+  fi
 fi
 
 STATUS=PASS

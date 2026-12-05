@@ -412,6 +412,41 @@ export DRILL_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:54322/clt_re
 npx tsx scripts/ops/restore-drill.ts
 ```
 
+### 7.1 Proving the Storage restore, file by file
+
+`scripts/ops/restore-from-remote.sh` is the interactive counterpart: it pulls the
+set named by `daily/manifest.json`, asks for the passphrase with a silent prompt,
+restores both dumps into a throwaway `postgres:17` container, and decrypts and
+extracts the Storage bundle. A bare object count is not proof — an archive can
+hold the right number of files with the wrong contents — so the script now prints
+one line per extracted object:
+
+```
+    <sha256>  <bytes>  storage/receipts/<center-id>/<month>/<file>
+    storage: 2 object(s), 1042 bytes
+```
+
+The lines are sorted, so the same two commands produce a diff-able pair:
+
+```bash
+# 1. the originals, from wherever the files were kept after upload
+cd /path/to/originals && sha256sum -b <file> ... | sed 's|  \*|  |'
+# 2. the restored copies
+BACKUP_REMOTE='gdrive:clt-backups' KEEP_STORAGE=1 \
+  KEEP_STORAGE_DIR=/tmp/clt-restored-storage \
+  bash scripts/ops/restore-from-remote.sh
+```
+
+`KEEP_STORAGE=1` copies the extracted tree to `KEEP_STORAGE_DIR` (default: a fresh
+`mktemp -d` directory, announced as `kept: <path>`) instead of deleting it with
+the rest of the temp work directory. Without it the work directory is removed on
+exit as before, and `KEEP_DRILL=1` still keeps only the Postgres container.
+
+A byte-identical SHA-256 for every restored object is what makes §3 step 9 a
+verified restore rather than an upload that appeared to work. A mismatch means
+the bundle on that remote is wrong or the file changed after it was archived —
+stop and use the other destination.
+
 ## 8. Drill record — 2026-12-01 (local only, AWS-era archive)
 
 Environment: local Supabase (`127.0.0.1:54322`), branch `fix/backup-pipeline`.
