@@ -25,6 +25,8 @@
     "test:e2e:device": "tsx scripts/e2e/verify-device-fixtures.ts && tsx scripts/e2e/verify-owner-screens.ts && tsx scripts/e2e/verify-owner-screens.ts --expect=staff",
     "db:purge-entry": "tsx scripts/maintenance/purge-entry.ts",
     "db:prune-devices": "tsx scripts/maintenance/prune-devices.ts",
+    "demo:seed": "tsx scripts/demo/seed.ts",
+    "demo:reset": "tsx scripts/demo/reset.ts",
     "plan:verify": "tsx scripts/verify-plan.ts"
   },
   "devDependencies": {

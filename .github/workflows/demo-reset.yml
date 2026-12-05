@@ -1,0 +1,94 @@
+name: demo-reset
+
+# Wipes and rebuilds the public demo on the 1st of every month (03:00 UTC).
+# Plan: docs/DEMO_ENVIRONMENT_PLAN.md §2 — the runbook is docs/runbooks/DEMO_ENVIRONMENT.md.
+#
+# The log and the failure issue are PUBLIC (this repository is public), so nothing here
+# echoes a setting. The script prints step names and counts only; the issue body is
+# static text plus the run link.
+
+on:
+  schedule:
+    - cron: '0 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: demo-reset
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Session pooler URL: the direct Supabase host is IPv6-only and runners are IPv4.
+      DEMO_DATABASE_URL: ${{ secrets.DEMO_DATABASE_URL }}
+      DEMO_SUPABASE_URL: ${{ secrets.DEMO_SUPABASE_URL }}
+      DEMO_SERVICE_ROLE_KEY: ${{ secrets.DEMO_SERVICE_ROLE_KEY }}
+      DEMO_PROJECT_REF: ${{ vars.DEMO_PROJECT_REF }}
+      DEMO_OWNER_EMAIL: ${{ vars.DEMO_OWNER_EMAIL }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Apply migrations to the demo project
+        run: pnpm exec supabase db push --db-url "$DEMO_DATABASE_URL"
+
+      - name: Reset and reseed the demo
+        run: pnpm demo:reset
+
+      - name: Close the open failure issue
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          number=$(gh issue list --label demo-reset --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue close "$number" --comment "The monthly demo reset finished. Closing."
+          fi
+
+      - name: Report the failed step
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh label create demo-reset \
+            --description "Monthly demo reset failure" \
+            --color FBCA04 --force >/dev/null
+          body=$(printf '%s\n' \
+            'The monthly demo reset did not finish, so the demo still shows last month.' \
+            '' \
+            '**Failed step:** `Reset and reseed the demo`' \
+            '' \
+            'That step prints step names and counts only. No connection string, host,' \
+            'project ref, key or address is in this issue or in the job log.' \
+            '' \
+            "**Run:** $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '' \
+            'Fix or check by hand: see `docs/runbooks/DEMO_ENVIRONMENT.md` (section 4).')
+          number=$(gh issue list --label demo-reset --state open --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "Demo reset failed" --label demo-reset --body "$body"
+          fi

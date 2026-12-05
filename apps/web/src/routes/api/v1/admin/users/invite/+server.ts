@@ -2,6 +2,7 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { demoBlockedResponse, isDemoMode } from '$lib/demo';
 
 const inviteUserSchema = z.object({
   email: z.string().email(),
@@ -11,6 +12,8 @@ const inviteUserSchema = z.object({
 
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
+  // CLT-T-096: the demo never sends invitation email (DEMO_ENVIRONMENT_PLAN §3.1).
+  if (isDemoMode()) return demoBlockedResponse('invite');
   if (caller.role !== 'admin' && caller.role !== 'owner') {
     return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
   }

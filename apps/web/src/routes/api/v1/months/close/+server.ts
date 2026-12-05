@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
 import type { Database } from '$lib/database.types';
+import { demoBlockedResponse, isDemoMode } from '$lib/demo';
 
 const closeSchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}-01$/),
@@ -14,6 +15,8 @@ const closeSchema = z.object({
  */
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
+  // CLT-T-096: the demo month never closes (DEMO_ENVIRONMENT_PLAN §3.3).
+  if (isDemoMode()) return demoBlockedResponse('close_month');
   if (caller.role !== 'owner') {
     return new Response(
       JSON.stringify({ error: 'unauthorized', reason: 'Owner required to close month' }),

@@ -1,0 +1,70 @@
+/**
+ * CLT-T-096 — the public demo flag (docs/DEMO_ENVIRONMENT_PLAN.md §3).
+ *
+ * One build-time flag, `PUBLIC_DEMO_MODE`, decides whether this deployment is the
+ * demo. It is unset in production, so `isDemoMode()` is false there and every guard
+ * below is a no-op: the response a real user gets is byte-for-byte the one they got
+ * before this file existed.
+ *
+ * The three guarded actions are the ones that reach outside the demo database or
+ * cannot be undone by the monthly reset:
+ *
+ *   invite      — sends email through Supabase Auth to an address a visitor typed.
+ *   upload      — writes a file into Storage that the reset would have to chase.
+ *   close_month — locks a month, after which the tour's reconcile stills are empty.
+ *
+ * Only the server calls `isDemoMode()`. Hiding a button is not enforcement; the
+ * route refuses and the caller may not know the flag exists.
+ */
+
+/** Printed on every demo screen and in the demo login panel. */
+export const DEMO_BANNER_TEXT = 'Demo: data resets on the 1st of every month';
+
+/**
+ * The fixed demo login. It is published on the demo login page on purpose, so the
+ * text never goes stale after a reset. The platform super-admin seat is separate and
+ * is never printed anywhere.
+ */
+export const DEMO_LOGIN_EMAIL = 'demo-owner@cosmoledger.demo';
+export const DEMO_LOGIN_PASSWORD = 'DemoLedger2026';
+
+export type DemoBlockedFeature = 'invite' | 'upload' | 'close_month';
+
+const BLOCKED_MESSAGES: Record<DemoBlockedFeature, string> = {
+  invite:
+    'The demo cannot send invitations. Sign in with the demo account printed on this page instead.',
+  upload:
+    'The demo does not accept file uploads. The sample statement is already reconciled for you.',
+  close_month: 'The demo does not close months. The month stays open so the tour always finds it.',
+};
+
+/**
+ * `PUBLIC_DEMO_MODE` is read through `import.meta.env`, which Vite replaces at build
+ * time (the app already reads its other PUBLIC_* values this way). Anything that is
+ * not an explicit `true` — unset, empty, `0`, `false`, whitespace — means production.
+ */
+export function readDemoMode(value: unknown): boolean {
+  if (value === true) return true;
+  if (typeof value !== 'string') return false;
+  return value.trim().toLowerCase() === 'true';
+}
+
+export function isDemoMode(): boolean {
+  return readDemoMode(import.meta.env.PUBLIC_DEMO_MODE);
+}
+
+/**
+ * The refusal every guarded route returns. 403 rather than 404: the action exists
+ * and is intentionally withheld, and the message is written for the person who
+ * clicked, not for a log parser.
+ */
+export function demoBlockedResponse(feature: DemoBlockedFeature): Response {
+  return new Response(
+    JSON.stringify({
+      error: 'demo_mode',
+      feature,
+      message: BLOCKED_MESSAGES[feature],
+    }),
+    { status: 403, headers: { 'Content-Type': 'application/json' } },
+  );
+}
