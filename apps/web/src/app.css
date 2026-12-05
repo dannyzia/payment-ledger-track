@@ -55,7 +55,8 @@
   --surface: #ffffff; /* coupon white */
   --ink: #1d2333; /* navy carbon ink — 14.5:1 on coupon white */
   --muted: #5a6373; /* 5.3:1 on white, 4.8:1 on stock */
-  --accent: #d7262d; /* jet red — 4.9:1 against white (both directions) */
+  --accent: #d1252c; /* jet red as ink — 4.70:1 on stock, 5.23:1 on coupon white */
+  --accent-fill: #d7262d; /* solid jet-red plate; white on it is 4.99:1 */
   --accent-2: #0d1b3d; /* carrier navy — shell bands, 15:1 on white */
   --carbon: #4b2e83; /* carbon purple — entered figures, 9.4:1 on white */
   --navy-band: #0d1b3d;
@@ -90,7 +91,8 @@
   --surface: #141d36; /* coupon navy card */
   --ink: #e9edf6;
   --muted: #a3aec6; /* 4.9:1 on surface */
-  --accent: #d7262d;
+  --accent: #ff8a8f; /* jet red lifted for night ink — 7.38:1 on coupon navy */
+  --accent-fill: #d7262d; /* the plate stays the same red at night; white on it is 4.99:1 */
   --accent-2: #1a2749; /* shell band, lifted for night */
   --carbon: #b9a7ec; /* 7.3:1 on surface */
   --navy-band: #131e3e;
@@ -258,7 +260,7 @@ select {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #ffffff;
   font-family: var(--font-narrow);
   font-weight: 700;
@@ -330,6 +332,10 @@ select {
   border-color: var(--c-mastercard);
   color: #ffffff;
 }
+/* Dark: the dark .glass rule above out-specifies the variant fills just as it does
+   .btn-stamp, so each variant must re-assert its own background — without this a
+   method button stayed coupon navy with #0a1124 ink on it (1.13:1, an unreadable
+   label in night mode). */
 [data-theme='dark'] .btn--commission,
 [data-theme='dark'] .btn--vat,
 [data-theme='dark'] .btn--bkash,
@@ -337,13 +343,33 @@ select {
 [data-theme='dark'] .btn--mastercard {
   color: #0a1124;
 }
+[data-theme='dark'] .btn--commission {
+  background: var(--c-commission);
+  border-color: var(--c-commission);
+}
+[data-theme='dark'] .btn--vat {
+  background: var(--c-vat);
+  border-color: var(--c-vat);
+}
+[data-theme='dark'] .btn--bkash {
+  background: var(--c-bkash);
+  border-color: var(--c-bkash);
+}
+[data-theme='dark'] .btn--visa {
+  background: var(--c-visa);
+  border-color: var(--c-visa);
+}
+[data-theme='dark'] .btn--mastercard {
+  background: var(--c-mastercard);
+  border-color: var(--c-mastercard);
+}
 
 /* The stamp action: solid jet red, narrow caps — the wallet's one primary.
    Declared after .btn-glass so the world's fill wins the cascade. */
 .btn-stamp {
-  background: var(--accent);
+  background: var(--accent-fill);
   color: #ffffff;
-  border-color: var(--accent);
+  border-color: var(--accent-fill);
   font-family: var(--font-narrow);
   font-weight: 700;
   text-transform: uppercase;
@@ -359,8 +385,8 @@ select {
 /* Dark: the dark .glass rule out-specifies .btn-stamp, so the one red stamp
    primary must re-assert its fill here — solid jet red at night, never outline. */
 [data-theme='dark'] .btn-stamp {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #ffffff;
 }
 [data-theme='dark'] .btn-stamp .btn-label {

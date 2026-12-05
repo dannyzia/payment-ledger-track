@@ -93,7 +93,7 @@
               type="button"
               class="w-full px-4 py-2.5 rounded-xl text-left text-sm flex items-center justify-between min-h-[44px] transition-colors {i ===
               selectedIndex
-                ? 'bg-[var(--accent)] text-white'
+                ? 'bg-[var(--accent-fill)] text-white'
                 : 'hover:bg-black/5 dark:hover:bg-white/5 text-[var(--ink)]'}"
               onclick={() => handleSelect(cmd.route)}
             >

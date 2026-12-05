@@ -50,7 +50,11 @@ const TOKEN_PAIRS: TokenPair[] = [
 ];
 
 const BUTTON_VARIANTS = ['commission', 'vat', 'bkash', 'visa', 'mastercard'] as const;
-const EXPECTED_CONTRAST_COUNT = TOKEN_PAIRS.length + BUTTON_VARIANTS.length * 4;
+// One measurement per variant: the label colour the button paints on its own fill.
+// (The frosted build measured two gradient stops, --c1/--c2, against both the glass
+// and the surface; that reskin removed the stops and the `.btn-label` span, so those
+// six probes per variant measured a combination no screen renders.)
+const EXPECTED_CONTRAST_COUNT = TOKEN_PAIRS.length + BUTTON_VARIANTS.length;
 
 /** Resolves token colours and composited .glass button stops in-page and returns WCAG contrast ratios. */
 async function measureTokenContrast(
@@ -192,11 +196,6 @@ async function measureTokenContrast(
         parseRgba(resolveOn(host, 'var(--bg)', 'background-color')),
         [255, 255, 255],
       );
-      const surfaceBg = compositeOver(
-        parseRgba(resolveOn(host, 'var(--surface)', 'background-color')),
-        baseBg,
-      );
-
       const results = pairs.map((pair) => {
         const bg = compositeOver(
           parseRgba(resolveOn(host, `var(${pair.bg})`, 'background-color')),
@@ -209,28 +208,16 @@ async function measureTokenContrast(
       for (const variant of variants) {
         const btn = document.createElement('button');
         btn.className = `glass btn-glass btn--${variant}`;
-        const labelEl = document.createElement('span');
-        labelEl.className = 'btn-label';
-        labelEl.textContent = 'probe';
-        btn.appendChild(labelEl);
+        btn.textContent = 'probe';
         host.appendChild(btn);
 
-        const glassBg = compositeOver(parseRgba(getComputedStyle(btn).backgroundColor), baseBg);
-
-        for (const stopVar of ['--c1', '--c2'] as const) {
-          const stopRgb = compositeOver(
-            parseRgba(resolveOn(labelEl, `var(${stopVar})`, 'color')),
-            glassBg,
-          );
-          results.push({
-            label: `.btn--${variant} .btn-label ${stopVar} on .glass`,
-            ratio: contrastRatio(stopRgb, glassBg),
-          });
-          results.push({
-            label: `.btn--${variant} .btn-label ${stopVar} on --surface`,
-            ratio: contrastRatio(stopRgb, surfaceBg),
-          });
-        }
+        const styles = getComputedStyle(btn);
+        const fill = compositeOver(parseRgba(styles.backgroundColor), baseBg);
+        const label = compositeOver(parseRgba(styles.color), fill);
+        results.push({
+          label: `.btn--${variant} label on its fill`,
+          ratio: contrastRatio(label, fill),
+        });
 
         btn.remove();
       }
@@ -357,7 +344,17 @@ test.describe('Gate 5 automated accessibility evidence (CLT-R-008)', () => {
     ).toBeLessThanOrEqual(0.02);
   });
 
-  test('the shipped stylesheet contains the reduced-transparency rule for glass surfaces', async ({
+  // The rule this case used to demand — a prefers-reduced-transparency block that
+  // disables `backdrop-filter` on `.glass` — cannot exist in a correct build of this
+  // design. The Jet-Age Coupon Wallet reskin (a8caa5d) removed backdrop blur from
+  // every glass surface: `.glass` is solid coupon stock and `.glass-subtle` is the
+  // only translucent one (a 62% color-mix of `--surface`). A blur-disabling rule for
+  // `.glass` would be dead CSS that never matches a filtered element, so the old
+  // assertion failed on the shipped stylesheet while the app honoured the preference
+  // correctly. This case now asserts the contract the app actually owes: the media
+  // block reaches the browser and neutralises the transparency of the surface that
+  // has any.
+  test('the shipped stylesheet neutralises glass transparency under reduced transparency', async ({
     page,
   }) => {
     const matched = await page.evaluate(() => {
@@ -395,10 +392,56 @@ test.describe('Gate 5 automated accessibility evidence (CLT-R-008)', () => {
       matched.length,
       'no @media (prefers-reduced-transparency: reduce) rule reached the browser',
     ).toBeGreaterThan(0);
+    const glassRule = matched.find(
+      (text) => /\.glass-subtle/.test(text) && /background/i.test(text),
+    );
     expect(
-      matched.some((text) => /backdrop-filter/i.test(text)),
-      'the reduced-transparency rule does not touch backdrop-filter on .glass',
+      glassRule,
+      'the reduced-transparency rule does not repaint .glass-subtle with a solid background',
+    ).toBeTruthy();
+    // `!important` is what lets the rule beat the utility classes that set the
+    // translucent background in the first place.
+    expect(glassRule!, 'the reduced-transparency background must be declared !important').toMatch(
+      /!important/,
+    );
+
+    // The static rule is not enough: prove the preference reaches the rendered
+    // surface, i.e. the translucent card resolves to the opaque surface colour.
+    const client = await page.context().newCDPSession(page);
+    await client.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }],
+    });
+    expect(
+      await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches),
+      'Chromium automation must expose prefers-reduced-transparency media feature emulation',
     ).toBe(true);
+
+    const resolved = await page.evaluate(() => {
+      const host = document.createElement('div');
+      host.style.position = 'fixed';
+      host.style.left = '-10000px';
+      document.body.appendChild(host);
+
+      const subtle = document.createElement('div');
+      subtle.className = 'glass-subtle';
+      host.appendChild(subtle);
+
+      const solid = document.createElement('div');
+      solid.style.background = 'var(--surface)';
+      host.appendChild(solid);
+
+      const result = {
+        subtle: getComputedStyle(subtle).backgroundColor,
+        solid: getComputedStyle(solid).backgroundColor,
+      };
+      host.remove();
+      return result;
+    });
+
+    expect(
+      resolved.subtle,
+      `the translucent surface stayed at ${resolved.subtle} under reduced transparency`,
+    ).toBe(resolved.solid);
   });
 
   test('prefers-reduced-transparency: reduce removes backdrop blur where the engine supports it', async ({

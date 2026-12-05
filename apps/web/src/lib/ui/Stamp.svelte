@@ -17,7 +17,7 @@
       ? 'text-[var(--accent-2)] dark:text-[var(--navy-muted)]'
       : tone === 'amber'
         ? 'text-[var(--c-vat)]'
-        : 'text-[var(--accent)] dark:text-[#ff8a8f]',
+        : 'text-[var(--accent)]',
   );
 </script>
 

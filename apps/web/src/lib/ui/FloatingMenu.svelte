@@ -92,8 +92,13 @@
         <span class="w-[2px] h-[14px] rounded-full bg-[var(--ink)] opacity-40"></span>
       </span>
 
+      <!-- draggable="false": a mouse press on this link started the browser's own
+           link drag, which fires dragstart and then pointercancel, so the pill's drag
+           gesture was cancelled after one move and the release snapped it back
+           (CLT-T-050 g: it moved 6px instead of snapping to the far edge). -->
       <a
         href="/entries/new"
+        draggable="false"
         class="btn-glass btn-stamp rounded-full px-4 py-2 flex items-center gap-1.5 text-sm font-semibold"
         aria-label={messages.menu.newEntry}
       >

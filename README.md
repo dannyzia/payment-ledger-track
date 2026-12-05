@@ -14,7 +14,7 @@ Offline-first payment ledger and settlement tracking application designed to rep
   - Table-level direct writes revoked; all mutations guarded by `SECURITY DEFINER` RPCs.
   - Immutable entry snapshots with audit logging and collision-free advisory lock serialization.
   - Strict 5-state settlement lifecycle (`not_applicable`, `due`, `partly_paid`, `paid`, `overpaid`) with Owner overpayment approval gating.
-- **Premium Frosted Design**: Custom design system featuring subtle pearl grain, frosted glass sheets, and WCAG AA ($\ge 4.5:1$) contrast-verified color tokens.
+- **Coupon-Wallet Design**: Custom design system with pearl grain and solid coupon-stock sheets, and a light/dark token set whose text-on-ground pairs are verified at WCAG AA ($\ge 4.5:1$) by `apps/web/tests/e2e/accessibility.spec.ts`.
 
 ## Architecture & Tech Stack
 
