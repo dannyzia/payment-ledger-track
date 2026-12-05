@@ -312,8 +312,10 @@ UPDATE public.audit_log SET action = action
 
 ## 5. Read-only database role for the dump
 
-The dump currently runs as `postgres`, the cluster superuser. One leaked CI
-secret would then mean `DROP TABLE` and a full read of every tenant. Replace it.
+The dump runs as `clt_backup_reader`, not `postgres`, **since 2026-12-02**. Until
+that date it ran as `postgres`, the cluster superuser, where one leaked CI secret
+would have meant `DROP TABLE` and a full read of every tenant. The read-only login
+and the proof that it cannot write are below.
 
 SQL: [`docs/runbooks/backup_reader_role.sql`](./backup_reader_role.sql) — run it
 **once**, on the project you are backing up, with the database owner password.
@@ -536,7 +538,7 @@ Docker `postgres:17` container at `127.0.0.1:55432`, archive pulled from
 | Check | Result |
 |---|---|
 | Drill result | **`RESULT: PASS`** |
-| Public tables in the restored database | 20 (counted with §4's query; the drill's own enumerated list is the 18 in §7) |
+| Public tables in the restored database | 20 (counted with §4's query). The drill's own enumerated list holds **20** tables since `CLT-T-095`; on 2026-12-03, the day of this drill, it still held 18 |
 | Row counts | `entries` 13, all in the DEMO centre (`MHK` 0, `RMP` 0), `audit_log` 51, `auth.users` 4 |
 | Ledger dump decrypted | 364,518 bytes plaintext |
 | Auth dump decrypted | 97,323 bytes plaintext |
@@ -567,6 +569,49 @@ passed once on 2026-12-02T15:50.
 
 Both wrote a complete set to `gdrive:clt-backups/daily`; the 2026-12-03 set
 (`2026-12-03T07-02-09-370Z`) is the one §8.3 restored.
+
+### 8.5 Real-file test — 2026-12-05 (upload → backup → restore, per file)
+
+The drills above restored an archive that the test had filled. This one starts
+with a real upload: two generated files, each visibly stamped **"BACKUP TEST, not
+a real receipt"**, posted through the live endpoint to the production **DEMO**
+centre, then carried by the nightly job and restored back out of the bundle. It is
+the first time the same bytes were traced through all three stages.
+
+| Stage | Result |
+|---|---|
+| Upload | `POST /api/v1/settlements/receipts/upload` as the DEMO owner: **2 × HTTP 200**, both paths under the centre's own prefix |
+| Objects in Storage | 2, sizes 17,761 and 24,401 bytes, `receipts` bucket still `public: false`, 0 storage policies |
+| Round trip before backup | each object read back through `GET /api/v1/settlements/receipts/signed-url`; both sha256 identical to the originals |
+| Backup run | [`47489463265`](https://github.com/dannyzia/payment-ledger-track/actions/runs/47489463265), `workflow_dispatch` on `main` @ `5872b10`, **success** in 1m47s |
+| Manifest as published | `receipts`: **2 objects, 42,162 bytes** (= 17,761 + 24,401); `statements`: 0; three `.gpg` files: `ledger_snapshot_…sql.gpg`, `auth_snapshot_…sql.gpg`, `storage_bundle_…tar.gz.gpg` |
+| Nothing plaintext on the remote | listing of `gdrive:clt-backups/daily` holds only `.gpg` archives and the run manifests — no `.sql`, `.tar.gz` or `.csv` in the clear |
+| Restore, per file | `restore-from-remote.sh` printed **identical sha256** for both objects (`KEEP_STORAGE=1`) |
+| Restore, ledger | **20** tables present, `entries` 13 (all DEMO), `audit_log` 51, `auth.users` 4 |
+
+The two object keys, and what the restore printed for each:
+
+| Object key (DEMO centre `10d31670-5f0e-40b3-ba15-17dc386a14b0`) | Bytes | SHA-256 |
+|---|---|---|
+| `10d31670-5f0e-40b3-ba15-17dc386a14b0/receipts/2026-12/34a0d0b6-532e-4e3c-bc92-8f550427bdb3.png` | 17,761 | `1d401c3616c32ba9cde0d52cbaf2e03687e2a7736f48e32fa8dec1f1d9c95ac5` |
+| `10d31670-5f0e-40b3-ba15-17dc386a14b0/receipts/2026-12/caa3699f-024b-48f2-801d-4bd37d118f41.pdf` | 24,401 | `8726c63b93a022ca3aa4f904130592f4167f3d1a3a5b0d2095118d3d3b9d18a3` |
+
+Both are the same values printed for the originals before upload, and the same
+values the restore printed 30 minutes later out of
+the `storage_bundle_2026-12-05T06-33-09-401Z.tar.gz.gpg` archive. The digest match
+across all three stages is what makes this a verified archive rather than a count.
+
+**The two test objects were deliberately left in place** in the production DEMO
+centre, so a later drill can restore them again and compare. They are the only
+objects in that bucket, they are labelled as tests, and the monthly demo reset
+empties both buckets — so they do not outlive the demo data they belong to. The
+manifest carries filenames, sizes and hashes; the files themselves exist only
+inside the encrypted bundle.
+
+**One honest limit:** the manifest is plaintext JSON by design (it names files and
+hashes so a restore can verify them). It holds no ledger rows and no file
+contents, which is why "nothing plaintext on the remote" refers to the data
+archives, not to that pointer.
 
 ## 9. Weekly check — for the owner, five minutes
 
