@@ -108,7 +108,7 @@ async function wipeAuthUsers(
 }
 
 /** Storage has no "empty bucket" call: list, then remove what is listed. */
-async function emptyBuckets(admin: SupabaseClient): Promise<number> {
+export async function emptyBuckets(admin: SupabaseClient): Promise<number> {
   let removed = 0;
   for (const bucket of STORAGE_BUCKETS) {
     const { data: entries, error } = await admin.storage.from(bucket).list('', { limit: 1000 });
