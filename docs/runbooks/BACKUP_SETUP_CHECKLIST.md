@@ -109,6 +109,12 @@ must say **In production**, not Testing. A second check costs nothing: the night
 backup keeps succeeding past eight days after you clicked Allow. If it starts failing
 with an auth error exactly a week later, the app is still in Testing.
 
+**Confirmed In production, 2026-12-03.** Re-check on **2027-03-03** (quarterly),
+and again immediately after any change to the `CLT Backup` project, to its OAuth
+client, or to the Google account that granted consent. To re-check: open the same
+**Audience** page, read the **Publishing status** line, and confirm the previous
+seven days hold green scheduled runs — an expired token shows up there first.
+
 After the client is published, the token lives in `rclone.conf` under
 `[gdrive]` as `client_id`, `client_secret` and `token`. That whole file is the
 `RCLONE_CONFIG_B64` secret (§3); nothing else changes.
@@ -233,9 +239,10 @@ remote (rclone supports Synology over WebDAV or SFTP; see `rclone config`) and u
 gdrive:clt-backups,nas:clt-backups
 ```
 
-Then set the repository **variable** `BACKUP_PRUNE_EXCLUDE` to `nas:clt-backups`
-(§7b) so retention never deletes on the NAS. The job fails if **any** listed remote
-fails, and the failure issue names that remote.
+Do **not** set `BACKUP_PRUNE_EXCLUDE` in this case (§7b). The NAS is not an rclone
+remote: CI never writes it and the prune step cannot reach it, so naming it would
+exclude a remote that does not exist and change nothing. The job fails if **any**
+listed remote fails, and the failure issue names that remote.
 
 ### 6b. Synology Cloud Sync: Drive → NAS, one-way
 
@@ -309,12 +316,14 @@ variable.**
 
 | Variable | Value | Why |
 |---|---|---|
-| `BACKUP_PRUNE_EXCLUDE` | `nas:clt-backups` (only if the NAS is in `BACKUP_REMOTES`) | Retention must never delete the NAS copy |
-| `BACKUP_PRUNE` | `off` | Turns the prune step into a no-op; leave unset otherwise |
+| `BACKUP_PRUNE_EXCLUDE` | **Leave unset** | It lists remotes for retention to leave alone. The NAS is not an rclone remote and is not in `BACKUP_REMOTES`, so CI never prunes it and there is nothing to exclude. Set it only if you later add a remote whose copy must survive pruning, e.g. `nas:clt-backups` when the NAS is written by CI |
+| `BACKUP_PRUNE` | **Leave unset** (pruning runs); `off` only to switch pruning off deliberately | Turns the prune step into a no-op |
 
 Retention keeps the newest 30 nightly sets plus the first set of each of the last
-84 calendar months. Without either variable, every remote in `BACKUP_REMOTES` is
-pruned — which is correct for Drive and wrong for a NAS copy, hence the exclude.
+84 calendar months. With neither variable set, every remote in `BACKUP_REMOTES` is
+pruned. That is correct here because `BACKUP_REMOTES` holds only `gdrive:clt-backups`:
+the NAS copy is made by Cloud Sync pulling **from** Drive, and Cloud Sync is set to
+keep files deleted at the source (§6b step 7), so pruning Drive never empties the NAS.
 
 These seven secrets (plus the optional region) are the complete set. The runbook
 §2.1 table and `.github/workflows/daily-backup.yml` use the same names; if they
