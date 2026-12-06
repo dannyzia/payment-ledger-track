@@ -36,6 +36,10 @@ for (const key of [
   'SUPABASE_SERVICE_ROLE_KEY',
   'DATABASE_URL',
   'PUBLIC_API_BASE',
+  // CLT-T-100: the accessibility spec only audits the demo link when the build
+  // under test carries the address, so the value has to reach the spawned server.
+  'PUBLIC_DEMO_URL',
+  'PUBLIC_DEMO_MODE',
   'PUBLIC_SUPABASE_URL',
   'PUBLIC_SUPABASE_ANON_KEY',
   'CLT_E2E_ISOLATED',
