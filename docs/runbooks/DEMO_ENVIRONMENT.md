@@ -204,6 +204,30 @@ What it does:
   top-level navigation to a foreign origin to `Intent.ACTION_VIEW`. An APK built before the variable was
   set shows no button at all — the value is in the bundle, not fetched.
 
+The button's hint says what it opens: **"Opens in your browser. Web-only: not part of the Android
+app. No sign-up."** The wording lives in the message catalog (`messages.login.tryDemoHint`,
+`apps/web/src/lib/i18n/messages.ts`), which is English-only today; there is no Bengali set for the
+login screen, so none was added for this line.
+
+### 6.2 Why the demo is web-only (decision, 2026-12-06)
+
+**Decided by Zia: the demo lives in the browser and is not part of the Android app.** This is a
+product decision, not a gap left to fill later.
+
+The reason is the data boundary. The APK talks to the **production** server and keeps real ledger
+records on the phone; there is one app, one local Dexie ledger, one sync outbox and one signed-in
+account per device. A demo mode inside that app would put sample records and real records in the same
+local store and the same sync queue, and a mixed queue can push a demo row into a real centre — the
+exact mix the immutability, per-centre numbering and reconciliation rules exist to prevent. A second
+build with its own bundle would still share the device's storage and the user's installed app.
+
+So the demo stays what it already is: a separate deployment with a separate database, reached by
+opening `PUBLIC_DEMO_URL` in the phone's browser. That is why:
+
+- the production login page says the demo is web-only, next to the button that opens it;
+- the demo deployment shows neither the demo link nor the APK download block (§6.1) — the printed demo
+  login would fail inside an APK that calls production, so the app is not offered there at all.
+
 ## 7. The platform seat
 
 `rpc_create_center` only accepts an active `super_admin` profile with a NULL centre. The reset
