@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type pg from 'pg';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -8,7 +10,7 @@ import {
   LOCAL_STACK_FLAG,
   type DemoConfig,
 } from '../../scripts/demo/seed.ts';
-import { run as runReset } from '../../scripts/demo/reset.ts';
+import { emptyBuckets, run as runReset } from '../../scripts/demo/reset.ts';
 
 /**
  * The demo reset deletes rows with no center predicate. Two things stand between it
@@ -196,5 +198,35 @@ describe('a database with two centers is never the demo', () => {
     expect(client.calls.join('\n')).not.toMatch(/delete from/i);
     // The preflight check is the only statement that reached the database.
     expect(client.calls).toHaveLength(1);
+  });
+});
+
+describe('demo-reset workflow and missing Storage buckets', () => {
+  it('specifies a pnpm version in demo-reset.yml or packageManager in package.json', () => {
+    const repoRoot = path.resolve(__dirname, '../..');
+    const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+      packageManager?: string;
+    };
+    const workflow = fs.readFileSync(
+      path.join(repoRoot, '.github/workflows/demo-reset.yml'),
+      'utf8',
+    );
+    const hasActionVersion =
+      /uses:\s*pnpm\/action-setup@v\d+[\s\S]*?with:[\s\S]*?^\s+version:\s*\S+/m.test(workflow);
+    expect(Boolean(pkg.packageManager) || hasActionVersion).toBe(true);
+  });
+
+  it('emptyBuckets skips buckets that do not exist yet without failing', async () => {
+    const remove = vi.fn();
+    const list = vi.fn().mockResolvedValue({ data: null, error: new Error('Bucket not found') });
+    const admin = {
+      storage: {
+        from: vi.fn(() => ({ list, remove })),
+      },
+    } as unknown as SupabaseClient;
+
+    await expect(emptyBuckets(admin)).resolves.toBe(0);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(remove).not.toHaveBeenCalled();
   });
 });
