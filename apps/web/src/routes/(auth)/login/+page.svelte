@@ -4,10 +4,19 @@
   import Button from '$lib/ui/Button.svelte';
   import { messages } from '$lib/i18n/messages';
   import { goto } from '$app/navigation';
-  import { DEMO_BANNER_TEXT, DEMO_LOGIN_EMAIL, DEMO_LOGIN_PASSWORD, isDemoMode } from '$lib/demo';
+  import {
+    DEMO_BANNER_TEXT,
+    DEMO_LOGIN_EMAIL,
+    DEMO_LOGIN_PASSWORD,
+    demoLinkUrl,
+    isDemoMode,
+  } from '$lib/demo';
+  import { openExternallyInApp } from '$lib/native/external-link';
 
   // CLT-T-096: build-time flag; false in production, so nothing below renders there.
   const demoMode = isDemoMode();
+  // CLT-T-100: the demo address for this build, or null when it must not be offered.
+  const demoLink = demoLinkUrl();
 
   let email = $state('');
   let password = $state('');
@@ -90,6 +99,45 @@
           </div>
 
           <!-- The public demo prints its fixed login: same every month, so the text never goes stale. -->
+          <!-- CLT-T-100: the production login offers the demo. `demoLink` is null when
+               PUBLIC_DEMO_URL is unset, unparsable or not https, and always null on the
+               demo deployment, so this block is simply absent wherever it does not belong. -->
+          {#if demoLink}
+            <a
+              href={demoLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="demo-link"
+              class="mb-4 flex w-full items-center justify-between gap-3 min-h-[44px] px-4 py-4 rounded-xl border border-[var(--accent)] bg-[var(--accent)]/10 text-[var(--ink)] font-semibold text-sm hover:bg-[var(--accent)]/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-2 transition-colors"
+              onclick={(event) => {
+                if (!demoLink) return;
+                if (openExternallyInApp(demoLink)) event.preventDefault();
+              }}
+            >
+              <span>
+                {messages.login.tryDemo}
+                <span class="block text-[11px] font-normal text-[var(--muted)] mt-0.5">
+                  {messages.login.tryDemoHint}
+                </span>
+              </span>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                class="w-4 h-4 shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  d="M14 5h5v5m0-5l-9 9M19 14v5a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h5"
+                />
+              </svg>
+            </a>
+          {/if}
+
           {#if demoMode}
             <div
               class="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5"
@@ -213,78 +261,84 @@
             </div>
           </form>
 
-          <!-- Android APK Download & QR Scan Section -->
-          <div class="mt-5 pt-4 border-t border-[var(--pearl-border)]">
-            <div
-              class="p-3.5 rounded-2xl bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/25 flex flex-col gap-3"
-            >
-              <!-- Top Row: Icon, App Info & Download Button -->
-              <div class="flex items-center justify-between gap-3">
-                <div class="flex items-center gap-2.5 min-w-0">
-                  <div
-                    class="w-9 h-9 rounded-xl bg-[#83CDF4] text-white flex items-center justify-center shrink-0 shadow-sm"
+          <!-- Android APK Download & QR Scan Section.
+               Hidden on the demo deployment: the APK calls production, so the demo login
+               printed above would fail inside it (CLT-T-100). The contact block stays. -->
+          {#if !demoMode}
+            <div class="mt-5 pt-4 border-t border-[var(--pearl-border)]" data-testid="apk-block">
+              <div
+                class="p-3.5 rounded-2xl bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/25 flex flex-col gap-3"
+              >
+                <!-- Top Row: Icon, App Info & Download Button -->
+                <div class="flex items-center justify-between gap-3">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <div
+                      class="w-9 h-9 rounded-xl bg-[#83CDF4] text-white flex items-center justify-center shrink-0 shadow-sm"
+                    >
+                      <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                        <path
+                          d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.551 0 .9993.4482.9993.9993.0001.5511-.4483.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.4116 13.8533 8.125 12 8.125c-1.8533 0-3.5902.2866-5.1368.8247L4.8409 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3432-4.1021-2.6889-7.5743-6.1185-9.4396"
+                        />
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-[var(--ink)] truncate">
+                        {messages.login.apkTitle}
+                      </div>
+                      <div class="text-[11px] text-[var(--muted)] truncate">
+                        {messages.login.apkMeta}
+                      </div>
+                    </div>
+                  </div>
+
+                  <a
+                    href="/downloads/kumon-ledger-track.apk"
+                    download="kumon-ledger-track.apk"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 font-semibold text-xs transition-opacity shadow-sm shrink-0 min-h-[44px]"
                   >
-                    <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      class="w-3.5 h-3.5"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                      stroke="currentColor"
+                      stroke-width="2.5"
+                    >
                       <path
-                        d="M17.523 15.3414c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.551 0 .9993.4482.9993.9993.0001.5511-.4483.9997-.9993.9997m-11.046 0c-.5511 0-.9993-.4486-.9993-.9997s.4482-.9993.9993-.9993c.5511 0 .9993.4482.9993.9993 0 .5511-.4482.9997-.9993.9997m11.4045-6.02l1.9973-3.4592a.416.416 0 00-.1521-.5676.416.416 0 00-.5676.1521l-2.0223 3.503C15.5902 8.4116 13.8533 8.125 12 8.125c-1.8533 0-3.5902.2866-5.1368.8247L4.8409 5.4467a.4161.4161 0 00-.5677-.1521.4157.4157 0 00-.1521.5676l1.9973 3.4592C2.6889 11.1867.3432 14.6589 0 18.761h24c-.3432-4.1021-2.6889-7.5743-6.1185-9.4396"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
                       />
                     </svg>
-                  </div>
-                  <div class="min-w-0">
-                    <div class="text-xs font-bold text-[var(--ink)] truncate">
-                      {messages.login.apkTitle}
-                    </div>
-                    <div class="text-[11px] text-[var(--muted)] truncate">
-                      {messages.login.apkMeta}
-                    </div>
-                  </div>
+                    <span>{messages.login.downloadApk}</span>
+                  </a>
                 </div>
 
-                <a
-                  href="/downloads/kumon-ledger-track.apk"
-                  download="kumon-ledger-track.apk"
-                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 font-semibold text-xs transition-opacity shadow-sm shrink-0 min-h-[44px]"
+                <!-- Bottom Row: QR Code Scan -->
+                <div
+                  class="flex items-center gap-3 p-2.5 rounded-xl bg-white/70 dark:bg-black/30 border border-[var(--pearl-border)]"
                 >
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    class="w-3.5 h-3.5"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    stroke-width="2.5"
+                  <div
+                    class="p-1 rounded-lg bg-white shrink-0 border border-slate-200/80 shadow-sm"
                   >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                    <img
+                      src="/images/apk-qr.svg"
+                      alt={messages.login.qrAlt}
+                      class="w-16 h-16 sm:w-18 sm:h-18"
+                      width="72"
+                      height="72"
                     />
-                  </svg>
-                  <span>{messages.login.downloadApk}</span>
-                </a>
-              </div>
-
-              <!-- Bottom Row: QR Code Scan -->
-              <div
-                class="flex items-center gap-3 p-2.5 rounded-xl bg-white/70 dark:bg-black/30 border border-[var(--pearl-border)]"
-              >
-                <div class="p-1 rounded-lg bg-white shrink-0 border border-slate-200/80 shadow-sm">
-                  <img
-                    src="/images/apk-qr.svg"
-                    alt={messages.login.qrAlt}
-                    class="w-16 h-16 sm:w-18 sm:h-18"
-                    width="72"
-                    height="72"
-                  />
-                </div>
-                <div class="text-xs text-[var(--muted)] leading-tight">
-                  <div class="font-bold text-[var(--ink)] mb-0.5">{messages.login.qrTitle}</div>
-                  <p class="text-[11px] text-[var(--muted)] leading-relaxed">
-                    {messages.login.qrBody}
-                  </p>
+                  </div>
+                  <div class="text-xs text-[var(--muted)] leading-tight">
+                    <div class="font-bold text-[var(--ink)] mb-0.5">{messages.login.qrTitle}</div>
+                    <p class="text-[11px] text-[var(--muted)] leading-relaxed">
+                      {messages.login.qrBody}
+                    </p>
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          {/if}
         </div>
 
         <div class="mt-6 pt-4 border-t border-[var(--pearl-border)] text-center">

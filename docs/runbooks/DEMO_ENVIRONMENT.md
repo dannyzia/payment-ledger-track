@@ -178,6 +178,32 @@ click check in the next section is what proves the flag actually landed.
 
 Hiding a button is not enforcement: the route refuses, and the flag is server-side.
 
+### 6.1 Telling prospects where the demo is (`PUBLIC_DEMO_URL`)
+
+One build-time variable, `PUBLIC_DEMO_URL`, adds the **Try the live demo** button to the production
+login page. It is read through `import.meta.env` (`resolveDemoUrl` in `apps/web/src/lib/demo.ts`), so it
+is baked into the bundle like `PUBLIC_SUPABASE_URL` and `PUBLIC_DEMO_MODE` — setting it does nothing
+until the project is redeployed.
+
+| Where | Value |
+|---|---|
+| Vercel project `payment-ledger-track` (production), **Production** and **Preview** | `https://payment-ledger-track-demo.vercel.app` — the same URL as `DEMO_SITE_URL` |
+| Vercel project `payment-ledger-track-demo` | **never set it.** The demo never links to itself |
+
+What it does:
+
+- **Shown** only when the value is a valid absolute `https` address *and* `PUBLIC_DEMO_MODE` is not
+  `true`. The button sits above the sign-in form, in the first screen of a phone-width viewport, and
+  opens the address in a new tab.
+- **Absent** when the value is unset, empty, not a URL, not `https`, or on the demo deployment with any
+  value at all. With it unset the production login page is unchanged — `apps/web/tests/api/demo-link.test.ts`
+  proves both halves.
+- In the APK the same page is bundled, so the address is baked in the same way `PUBLIC_API_BASE` is
+  (§2 of `AGENTS.md`) and read by the Android build's `pnpm --filter @clt/web build`. Inside the app the
+  button opens the phone's own browser rather than a WebView: Capacitor's Android bridge sends a
+  top-level navigation to a foreign origin to `Intent.ACTION_VIEW`. An APK built before the variable was
+  set shows no button at all — the value is in the bundle, not fetched.
+
 ## 7. The platform seat
 
 `rpc_create_center` only accepts an active `super_admin` profile with a NULL centre. The reset
@@ -276,6 +302,9 @@ but the workflow does not pass it, so on the hosted demo it must stay unsaid.
 | `PUBLIC_DEMO_MODE` | **`true`** — the literal word, nothing else |
 
 3. **Deploy**, and wait for the build to finish.
+
+This project is the demo and only the demo: do **not** add `PUBLIC_DEMO_URL` here (§6.1). That variable
+belongs to the production project.
 
 `PUBLIC_DEMO_MODE` is read at **build** time, not at request time, so it has to be present before the
 build that serves the demo. Set it afterwards and the deploy you already have keeps serving with every

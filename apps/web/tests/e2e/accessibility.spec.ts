@@ -36,17 +36,17 @@ interface TokenPair {
  * appear on both `--bg` and `--surface` cards, so both grounds are measured.
  */
 const TOKEN_PAIRS: TokenPair[] = [
-  { label: 'ink on bg', fg: '--ink', bg: '--bg' },
-  { label: 'ink on surface', fg: '--ink', bg: '--surface' },
-  { label: 'muted on bg', fg: '--muted', bg: '--bg' },
-  { label: 'muted on surface', fg: '--muted', bg: '--surface' },
-  { label: 'accent on bg', fg: '--accent', bg: '--bg' },
-  { label: 'accent on surface', fg: '--accent', bg: '--surface' },
-  { label: 'commission on bg', fg: '--c-commission', bg: '--bg' },
-  { label: 'vat on bg', fg: '--c-vat', bg: '--bg' },
-  { label: 'bkash on bg', fg: '--c-bkash', bg: '--bg' },
-  { label: 'visa on bg', fg: '--c-visa', bg: '--bg' },
-  { label: 'mastercard on bg', fg: '--c-mastercard', bg: '--bg' },
+  { label: 'ink on bg', fg: 'var(--ink)', bg: 'var(--bg)' },
+  { label: 'ink on surface', fg: 'var(--ink)', bg: 'var(--surface)' },
+  { label: 'muted on bg', fg: 'var(--muted)', bg: 'var(--bg)' },
+  { label: 'muted on surface', fg: 'var(--muted)', bg: 'var(--surface)' },
+  { label: 'accent on bg', fg: 'var(--accent)', bg: 'var(--bg)' },
+  { label: 'accent on surface', fg: 'var(--accent)', bg: 'var(--surface)' },
+  { label: 'commission on bg', fg: 'var(--c-commission)', bg: 'var(--bg)' },
+  { label: 'vat on bg', fg: 'var(--c-vat)', bg: 'var(--bg)' },
+  { label: 'bkash on bg', fg: 'var(--c-bkash)', bg: 'var(--bg)' },
+  { label: 'visa on bg', fg: 'var(--c-visa)', bg: 'var(--bg)' },
+  { label: 'mastercard on bg', fg: 'var(--c-mastercard)', bg: 'var(--bg)' },
 ];
 
 const BUTTON_VARIANTS = ['commission', 'vat', 'bkash', 'visa', 'mastercard'] as const;
@@ -56,13 +56,24 @@ const BUTTON_VARIANTS = ['commission', 'vat', 'bkash', 'visa', 'mastercard'] as 
 // six probes per variant measured a combination no screen renders.)
 const EXPECTED_CONTRAST_COUNT = TOKEN_PAIRS.length + BUTTON_VARIANTS.length;
 
-/** Resolves token colours and composited .glass button stops in-page and returns WCAG contrast ratios. */
-async function measureTokenContrast(
+interface ContrastRequest {
+  theme: 'light' | 'dark';
+  pairs: TokenPair[];
+  variants?: readonly string[];
+  /** CSS colour painted underneath the measured surfaces. Defaults to the page ground. */
+  base?: string;
+}
+
+/**
+ * Resolves any CSS colour (token or literal, including `oklab()` with alpha), composites
+ * it the way the screen does, and returns WCAG contrast ratios for each pair.
+ */
+async function measureContrast(
   page: Page,
-  theme: 'light' | 'dark',
+  request: ContrastRequest,
 ): Promise<Array<{ label: string; ratio: number }>> {
   return page.evaluate(
-    ({ theme, pairs, variants }) => {
+    ({ theme, pairs, variants, base }) => {
       const root = document.documentElement;
       const previous = root.getAttribute('data-theme');
       if (theme === 'dark') root.setAttribute('data-theme', 'dark');
@@ -193,15 +204,12 @@ async function measureTokenContrast(
       };
 
       const baseBg = compositeOver(
-        parseRgba(resolveOn(host, 'var(--bg)', 'background-color')),
+        parseRgba(resolveOn(host, base, 'background-color')),
         [255, 255, 255],
       );
       const results = pairs.map((pair) => {
-        const bg = compositeOver(
-          parseRgba(resolveOn(host, `var(${pair.bg})`, 'background-color')),
-          baseBg,
-        );
-        const fg = compositeOver(parseRgba(resolveOn(host, `var(${pair.fg})`, 'color')), bg);
+        const bg = compositeOver(parseRgba(resolveOn(host, pair.bg, 'background-color')), baseBg);
+        const fg = compositeOver(parseRgba(resolveOn(host, pair.fg, 'color')), bg);
         return { label: pair.label, ratio: contrastRatio(fg, bg) };
       });
 
@@ -228,8 +236,21 @@ async function measureTokenContrast(
 
       return results;
     },
-    { theme, pairs: TOKEN_PAIRS, variants: [...BUTTON_VARIANTS] },
+    {
+      theme: request.theme,
+      pairs: request.pairs,
+      variants: request.variants ? [...request.variants] : [...BUTTON_VARIANTS],
+      base: request.base ?? 'var(--bg)',
+    },
   );
+}
+
+/** The design-token half of the audit: every pair the shipped stylesheet paints. */
+function measureTokenContrast(
+  page: Page,
+  theme: 'light' | 'dark',
+): Promise<Array<{ label: string; ratio: number }>> {
+  return measureContrast(page, { theme, pairs: TOKEN_PAIRS });
 }
 
 /** Reads the durations the browser computes for a glass button and an animated box. */
@@ -485,5 +506,142 @@ test.describe('Gate 5 automated accessibility evidence (CLT-R-008)', () => {
       ['none', ''].includes(glass.backdropFilter),
       `backdrop-filter was "${glass.backdropFilter}" with reduced transparency requested`,
     ).toBe(true);
+  });
+});
+
+/**
+ * CLT-T-100 — the "Try the live demo" link the production login now paints above the
+ * form. The Gate 5 cases above measure design tokens and synthetic buttons; none of
+ * them reads a control the login page actually renders, so this link could have
+ * shipped with low-contrast text, a 20px tap target or a broken tab order and the
+ * suite would still pass. These cases close that gap at phone width.
+ *
+ * They run only when the build under test carries `PUBLIC_DEMO_URL`; without it the
+ * link does not exist, so the block is skipped rather than asserting on nothing.
+ */
+const PHONE_WIDTH = { width: 390, height: 844 } as const;
+
+const DEMO_URL = (() => {
+  const raw = process.env.PUBLIC_DEMO_URL?.trim();
+  return raw && /^https:\/\//i.test(raw) ? raw : null;
+})();
+
+interface DemoLinkProbe {
+  width: number;
+  height: number;
+  background: string;
+  colours: Array<{ label: string; colour: string; fontSize: string }>;
+}
+
+/** Reads the link's painted fill and each text span's resolved colour for one theme. */
+async function probeDemoLink(page: Page, theme: 'light' | 'dark'): Promise<DemoLinkProbe> {
+  return page.evaluate((theme) => {
+    const root = document.documentElement;
+    const previous = root.getAttribute('data-theme');
+    if (theme === 'dark') root.setAttribute('data-theme', 'dark');
+    else root.removeAttribute('data-theme');
+
+    const el = document.querySelector<HTMLElement>('[data-testid="demo-link"]');
+    if (!el) throw new Error('the demo link is not rendered');
+
+    // The anchor paints with `transition-colors` (150ms). Reading a colour mid-flight
+    // compares the previous theme's ink against the new theme's fill, so hold the
+    // transition still for the measurement and put it back afterwards.
+    const declaredTransition = el.style.transition;
+    el.style.transition = 'none';
+    const rect = el.getBoundingClientRect();
+    const result = {
+      width: rect.width,
+      height: rect.height,
+      background: getComputedStyle(el).backgroundColor,
+      colours: [...el.querySelectorAll<HTMLElement>('span')]
+        .filter((span) => (span.textContent ?? '').trim().length > 0)
+        .map((span, index) => ({
+          label: `demo link text ${index + 1}`,
+          colour: getComputedStyle(span).color,
+          fontSize: getComputedStyle(span).fontSize,
+        })),
+    };
+
+    if (previous === null) root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme', previous);
+    el.style.transition = declaredTransition;
+    return result;
+  }, theme);
+}
+
+test.describe('CLT-T-100 demo link on the login page', () => {
+  test.setTimeout(60_000);
+  test.skip(!DEMO_URL, 'PUBLIC_DEMO_URL is not set for the build under test');
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ ...PHONE_WIDTH });
+    await page.goto('/login', { waitUntil: 'load' });
+    await expect(page.getByTestId('demo-link')).toBeVisible({ timeout: 30_000 });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() =>
+            getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),
+          ),
+        { timeout: 15_000 },
+      )
+      .not.toBe('');
+  });
+
+  test('is a 44px target at phone width and points at the configured demo', async ({ page }) => {
+    const link = page.getByTestId('demo-link');
+    await expect(link).toHaveAttribute('href', new URL(DEMO_URL!).toString());
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', /noopener/);
+
+    for (const theme of ['light', 'dark'] as const) {
+      const probe = await probeDemoLink(page, theme);
+      expect(probe.width, `${theme}: demo link width`).toBeGreaterThanOrEqual(44);
+      expect(probe.height, `${theme}: demo link height`).toBeGreaterThanOrEqual(44);
+    }
+  });
+
+  test('its text keeps 4.5:1 contrast in both themes', async ({ page }) => {
+    for (const theme of ['light', 'dark'] as const) {
+      const probe = await probeDemoLink(page, theme);
+      expect(probe.colours.length, `${theme}: the link paints a title and a hint span`).toBe(2);
+      const results = await measureContrast(page, {
+        theme,
+        base: 'var(--surface)',
+        variants: [],
+        pairs: probe.colours.map((text) => ({
+          label: `${theme}: ${text.label} at ${text.fontSize}`,
+          fg: text.colour,
+          bg: probe.background,
+        })),
+      });
+      for (const { label, ratio } of results) {
+        expect(ratio, `${label} is ${ratio}:1, below the 4.5:1 AA minimum`).toBeGreaterThanOrEqual(
+          AA_NORMAL_TEXT,
+        );
+      }
+    }
+  });
+
+  test('is the first keyboard stop and shows a visible focus indicator', async ({ page }) => {
+    const link = page.getByTestId('demo-link');
+    await page.keyboard.press('Tab');
+    await expect(link).toBeFocused();
+
+    const focus = await link.evaluate((el) => {
+      const styles = getComputedStyle(el);
+      return {
+        boxShadow: styles.boxShadow,
+        outlineStyle: styles.outlineStyle,
+        outlineWidth: styles.outlineWidth,
+      };
+    });
+    const ring = focus.boxShadow !== '' && focus.boxShadow !== 'none';
+    const outline = focus.outlineStyle !== 'none' && parseFloat(focus.outlineWidth) > 0;
+    expect(ring || outline, `no visible focus indicator: ${JSON.stringify(focus)}`).toBe(true);
+
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#login-email')).toBeFocused();
   });
 });
