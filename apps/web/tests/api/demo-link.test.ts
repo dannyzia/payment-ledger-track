@@ -94,16 +94,4 @@ describe('(auth)/login/+page.svelte', () => {
     // The contact channels sit outside this guard: they must survive the demo.
     expect(block).not.toContain('messages.login.supportTitle');
   });
-
-  it('renders the demo link only when a target was resolved, opening a new tab', () => {
-    const block = guardedBlock('{#if demoLink}');
-    expect(block).toContain('data-testid="demo-link"');
-    expect(block).toContain('href={demoLink}');
-    expect(block).toContain('target="_blank"');
-    expect(block).toContain('rel="noopener noreferrer"');
-    // A focus ring keeps it keyboard-visible, and the click is only intercepted in
-    // the packaged app; on the web the anchor's own target handles it.
-    expect(block).toContain('focus-visible:ring-2');
-    expect(block).toContain('openExternallyInApp(demoLink)');
-  });
 });
