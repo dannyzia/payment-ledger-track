@@ -54,6 +54,38 @@ export function isDemoMode(): boolean {
 }
 
 /**
+ * CLT-T-100 — the "Try the live demo" link on the production login page.
+ *
+ * `PUBLIC_DEMO_URL` is set on the production deployment only, and only once the demo
+ * exists. It is accepted when it is an absolute `https` address that `URL` can parse;
+ * anything else (unset, empty, `http:`, a bare host, a typo) yields `null` and the
+ * login page renders exactly as it did before this link existed.
+ *
+ * The demo deployment always yields `null`, whatever the value: pointing the demo at
+ * itself would be a dead end for a prospect, and the task that added this link asked
+ * for it never to appear there.
+ */
+export function resolveDemoUrl(value: unknown, demoMode: boolean): string | null {
+  if (demoMode) return null;
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || !url.hostname) return null;
+  return url.toString();
+}
+
+/** The link target for this build, or `null` when it must not be shown. */
+export function demoLinkUrl(): string | null {
+  return resolveDemoUrl(import.meta.env.PUBLIC_DEMO_URL, isDemoMode());
+}
+
+/**
  * The refusal every guarded route returns. 403 rather than 404: the action exists
  * and is intentionally withheld, and the message is written for the person who
  * clicked, not for a log parser.
