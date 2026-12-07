@@ -24,9 +24,15 @@ export const DEMO_BANNER_TEXT = 'Demo: data resets on the 1st of every month';
  * The fixed demo login. It is published on the demo login page on purpose, so the
  * text never goes stale after a reset. The platform super-admin seat is separate and
  * is never printed anywhere.
+ *
+ * The literals sit behind the build-time demo flag on purpose (CLT-T-102): Vite inlines
+ * `PUBLIC_DEMO_MODE`, Rollup folds the ternary, so a production bundle carries no demo
+ * credentials at all — they exist only in the build that renders the demo panel.
  */
-export const DEMO_LOGIN_EMAIL = 'demo-owner@cosmoledger.demo';
-export const DEMO_LOGIN_PASSWORD = 'DemoLedger2026';
+export const DEMO_LOGIN_EMAIL =
+  import.meta.env.PUBLIC_DEMO_MODE === 'true' ? 'demo-owner@cosmoledger.demo' : '';
+export const DEMO_LOGIN_PASSWORD =
+  import.meta.env.PUBLIC_DEMO_MODE === 'true' ? 'DemoLedger2026' : '';
 
 export type DemoBlockedFeature = 'invite' | 'upload' | 'close_month';
 

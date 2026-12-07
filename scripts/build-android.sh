@@ -61,6 +61,22 @@ if [[ ! -f "${WEB_DIR}/build/index.html" ]]; then
   exit 1
 fi
 
+# 4b. Keep the downloadable APK out of the app bundle (CLT-T-102).
+# `static/downloads/` holds the APK the website hands out, and the static build copies
+# `static/` wholesale into `build/`. Packaged as-is, that nests the whole 28 MB APK
+# inside the app (the download page is never reachable from inside the shell anyway),
+# so every APK file is dropped here and the build fails if one survives.
+echo "Removing downloadable APKs from the app bundle..."
+mapfile -t BUNDLED_APKS < <(find "${WEB_DIR}/build" -type f -iname '*.apk' -print)
+if (( ${#BUNDLED_APKS[@]} > 0 )); then
+  printf '  dropping %s\n' "${BUNDLED_APKS[@]#${WEB_DIR}/}"
+  rm -f -- "${BUNDLED_APKS[@]}"
+fi
+if [[ -n "$(find "${WEB_DIR}/build" -type f -iname '*.apk' -print -quit)" ]]; then
+  echo "ERROR: an .apk file is still present under ${WEB_DIR}/build" >&2
+  exit 1
+fi
+
 # 5. Initialize Android container if not present
 cd "${WEB_DIR}"
 if [[ ! -d "${ANDROID_DIR}" ]]; then
@@ -81,6 +97,28 @@ cp "${WEB_DIR}/android-config/AndroidManifest.xml" "${ANDROID_DIR}/app/src/main/
 # 8. Synchronize web assets and native plugins
 echo "Synchronizing web assets and plugins to Android project..."
 pnpm exec cap sync android
+
+# 8a. Prove the copy Capacitor packaged carries no APK either.
+if [[ -n "$(find "${ANDROID_DIR}/app/src/main/assets" -type f -iname '*.apk' -print -quit 2>/dev/null)" ]]; then
+  echo "ERROR: an .apk file was packaged into ${ANDROID_DIR}/app/src/main/assets" >&2
+  exit 1
+fi
+
+# 8b. Stamp the version. `android/` is generated and git-ignored, so the release
+# version cannot live in a committed edit to app/build.gradle: the caller passes
+# ANDROID_VERSION_CODE / ANDROID_VERSION_NAME (see docs/runbooks/APK_RELEASE.md).
+GRADLE_FILE="${ANDROID_DIR}/app/build.gradle"
+if [[ -n "${ANDROID_VERSION_CODE:-}" ]]; then
+  if [[ ! "${ANDROID_VERSION_CODE}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: ANDROID_VERSION_CODE must be a positive integer, got '${ANDROID_VERSION_CODE}'" >&2
+    exit 1
+  fi
+  sed -i -E "s/^([[:space:]]*versionCode[[:space:]]+).*/\1${ANDROID_VERSION_CODE}/" "${GRADLE_FILE}"
+fi
+if [[ -n "${ANDROID_VERSION_NAME:-}" ]]; then
+  sed -i -E "s/^([[:space:]]*versionName[[:space:]]+).*/\1\"${ANDROID_VERSION_NAME}\"/" "${GRADLE_FILE}"
+fi
+echo "Android version: $(grep -E '^[[:space:]]*(versionCode|versionName)' "${GRADLE_FILE}" | tr -s ' ' | tr '\n' ' ')"
 
 # 9. Execute Gradle compilation
 cd "${ANDROID_DIR}"
@@ -128,6 +166,13 @@ else
       --ks-key-alias "${RELEASE_KEY_ALIAS}" \
       --key-pass "env:RELEASE_KEY_PASSWORD" \
       --out "${SIGNED_APK}" "${UNSIGNED_APK}"
+    # 10. A signed APK must not ship another APK inside its assets.
+    if unzip -Z1 "${SIGNED_APK}" | grep -qiE '\.apk$'; then
+      echo "ERROR: the signed APK contains a nested .apk:" >&2
+      unzip -Z1 "${SIGNED_APK}" | grep -iE '\.apk$' >&2
+      exit 1
+    fi
+    echo "Nested-APK check: no .apk inside ${SIGNED_APK##*/}."
     echo "SUCCESS: Signed APK ready for installation: ${SIGNED_APK}"
     sha256sum "${SIGNED_APK}"
   else
