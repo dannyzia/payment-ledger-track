@@ -76,6 +76,12 @@ export ANDROID_VERSION_NAME=1.0.1            # shown in Settings → Apps
 export PUBLIC_API_BASE=https://payment-ledger-track.vercel.app
 export PUBLIC_DEMO_URL=https://demo.klt.digital-papyrus.com
 
+# The Supabase origin is baked in too. `.env.local` carries the LOCAL stack
+# (http://127.0.0.1:54321); a release built with it cannot sign in on a phone, because
+# every auth call resolves to the handset's own loopback.
+export PUBLIC_SUPABASE_URL=https://tobobydowcglgmpsrxui.supabase.co
+export PUBLIC_SUPABASE_ANON_KEY="<anon key from the deployed site's bundle>"
+
 ./scripts/build-android.sh --apk
 ```
 
@@ -83,8 +89,11 @@ export PUBLIC_DEMO_URL=https://demo.klt.digital-papyrus.com
 `apps/web/android/` is generated and git-ignored: a version bump cannot live in a
 committed edit to `app/build.gradle`.
 
-`PUBLIC_API_BASE` is mandatory and is baked into the bundle at build time. A phone that
-is not in Bangladesh still talks to this origin, so it must be the deployed one.
+`PUBLIC_API_BASE`, `PUBLIC_SUPABASE_URL` and `PUBLIC_SUPABASE_ANON_KEY` are mandatory and
+are baked into the bundle at build time (the anon key is public: it is already in every
+deployed page). A phone that is not in Bangladesh still talks to these origins, so they
+must be the deployed ones, not the values `.env.local` holds for the local stack. Export
+them AFTER sourcing `.env.local` so they win.
 
 Output: `apps/web/android/app/build/outputs/apk/release/app-release-signed.apk`.
 
@@ -93,7 +102,11 @@ The script itself refuses to finish if:
 - an `.apk` is still present in `apps/web/build` (the static build copies
   `static/downloads/` wholesale, which would nest the whole APK inside the app), or
 - an `.apk` reached `android/app/src/main/assets`, or
-- the signed APK contains any nested `.apk`.
+- the signed APK contains any nested `.apk`, or
+- `PUBLIC_SUPABASE_URL`/`PUBLIC_SUPABASE_ANON_KEY` are unset, or the URL points at
+  `localhost` / `127.0.0.1` / `[::1]`, or
+- the configured `PUBLIC_API_BASE` or `PUBLIC_SUPABASE_URL` string is absent from the
+  built bundle (proof the app actually carries the backends it was built for).
 
 ---
 
@@ -124,7 +137,14 @@ grep -rlF 'demo.klt.digital-papyrus.com' "$A"                 # present
 grep -rlF 'Web-only: not part of the Android app' "$A"        # present
 grep -rlF 'DemoLedger2026' "$A"                               # must be empty
 grep -rlF 'payment-ledger-track-demo' "$A"                    # must be empty
+
+# The backends the app will actually call (a missing Supabase origin = no sign-in):
+grep -rlF 'tobobydowcglgmpsrxui.supabase.co' "$A"             # present
 ```
+
+The Supabase origin line is the check that matters most in practice: supabase-js
+falls back to a loopback URL, so an APK built from the local `.env.local` values
+installs, launches and then fails sign-in with `Failed to fetch` on the phone.
 
 `PUBLIC_DEMO_MODE` must not be set: it turns the app into the demo deployment, prints
 demo credentials and hides the APK block on the login page.

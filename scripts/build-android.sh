@@ -28,6 +28,22 @@ fi
 
 echo "API Base URL configured: ${PUBLIC_API_BASE}"
 
+# 1b. The Supabase origin is baked into the bundle the same way, and `.env.local`
+# carries the local stack (`http://127.0.0.1:54321`). A release build carrying that
+# origin cannot sign in on a phone: every auth call resolves to the handset's own
+# loopback. Require an explicitly configured, non-loopback, HTTPS origin.
+if [[ -z "${PUBLIC_SUPABASE_URL:-}" || -z "${PUBLIC_SUPABASE_ANON_KEY:-}" ]]; then
+  echo "ERROR: PUBLIC_SUPABASE_URL and PUBLIC_SUPABASE_ANON_KEY are mandatory for native builds." >&2
+  echo "Set them to the hosted project before building; .env.local holds the local stack values." >&2
+  exit 1
+fi
+if [[ "${PUBLIC_SUPABASE_URL}" =~ ^https?://(localhost|127\.0\.0\.1|\[::1\])(:|/|$) ]]; then
+  echo "ERROR: PUBLIC_SUPABASE_URL points at loopback ('${PUBLIC_SUPABASE_URL}')." >&2
+  echo "A release APK must bake the hosted Supabase origin, not the local dev stack." >&2
+  exit 1
+fi
+echo "Supabase origin configured: ${PUBLIC_SUPABASE_URL}"
+
 # 2. Gate production store release on AGENTS.md Rule 20
 # DECISIONS.md convention (CLT-D-022): each of Q1-Q4 needs a marker line of the form
 #   Q1: Status: CONFIRMED
@@ -76,6 +92,18 @@ if [[ -n "$(find "${WEB_DIR}/build" -type f -iname '*.apk' -print -quit)" ]]; th
   echo "ERROR: an .apk file is still present under ${WEB_DIR}/build" >&2
   exit 1
 fi
+
+# 4c. Prove the configured backends actually reached the bundle. A SPA that ships
+# without them silently falls back to relative paths and cannot authenticate.
+if ! grep -rqF -- "${PUBLIC_API_BASE}" "${WEB_DIR}/build"; then
+  echo "ERROR: PUBLIC_API_BASE ('${PUBLIC_API_BASE}') is not present in the built bundle." >&2
+  exit 1
+fi
+if ! grep -rqF -- "${PUBLIC_SUPABASE_URL}" "${WEB_DIR}/build"; then
+  echo "ERROR: PUBLIC_SUPABASE_URL ('${PUBLIC_SUPABASE_URL}') is not present in the built bundle." >&2
+  exit 1
+fi
+echo "Baked backends verified in the bundle: API ${PUBLIC_API_BASE}, Supabase ${PUBLIC_SUPABASE_URL}"
 
 # 5. Initialize Android container if not present
 cd "${WEB_DIR}"
