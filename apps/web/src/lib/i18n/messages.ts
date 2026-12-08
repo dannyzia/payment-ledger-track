@@ -33,7 +33,7 @@ export const messages = {
     submit: 'Sign In',
     invalidCredentials: 'Invalid email or password.',
     tryDemo: 'Try the live demo',
-    tryDemoHint: 'See the whole app with sample data. No sign-up.',
+    tryDemoHint: 'Opens in your browser. Web-only: not part of the Android app. No sign-up.',
     iconAlt: 'Kumon Ledger Track Icon',
     apkTitle: 'Android App (APK)',
     apkMeta: 'Direct Install · 7.4 MB',
