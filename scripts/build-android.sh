@@ -28,6 +28,22 @@ fi
 
 echo "API Base URL configured: ${PUBLIC_API_BASE}"
 
+# 1b. The Supabase origin is baked into the bundle the same way, and `.env.local`
+# carries the local stack (`http://127.0.0.1:54321`). A release build carrying that
+# origin cannot sign in on a phone: every auth call resolves to the handset's own
+# loopback. Require an explicitly configured, non-loopback, HTTPS origin.
+if [[ -z "${PUBLIC_SUPABASE_URL:-}" || -z "${PUBLIC_SUPABASE_ANON_KEY:-}" ]]; then
+  echo "ERROR: PUBLIC_SUPABASE_URL and PUBLIC_SUPABASE_ANON_KEY are mandatory for native builds." >&2
+  echo "Set them to the hosted project before building; .env.local holds the local stack values." >&2
+  exit 1
+fi
+if [[ "${PUBLIC_SUPABASE_URL}" =~ ^https?://(localhost|127\.0\.0\.1|\[::1\])(:|/|$) ]]; then
+  echo "ERROR: PUBLIC_SUPABASE_URL points at loopback ('${PUBLIC_SUPABASE_URL}')." >&2
+  echo "A release APK must bake the hosted Supabase origin, not the local dev stack." >&2
+  exit 1
+fi
+echo "Supabase origin configured: ${PUBLIC_SUPABASE_URL}"
+
 # 2. Gate production store release on AGENTS.md Rule 20
 # DECISIONS.md convention (CLT-D-022): each of Q1-Q4 needs a marker line of the form
 #   Q1: Status: CONFIRMED
@@ -61,6 +77,34 @@ if [[ ! -f "${WEB_DIR}/build/index.html" ]]; then
   exit 1
 fi
 
+# 4b. Keep the downloadable APK out of the app bundle (CLT-T-102).
+# `static/downloads/` holds the APK the website hands out, and the static build copies
+# `static/` wholesale into `build/`. Packaged as-is, that nests the whole 28 MB APK
+# inside the app (the download page is never reachable from inside the shell anyway),
+# so every APK file is dropped here and the build fails if one survives.
+echo "Removing downloadable APKs from the app bundle..."
+mapfile -t BUNDLED_APKS < <(find "${WEB_DIR}/build" -type f -iname '*.apk' -print)
+if (( ${#BUNDLED_APKS[@]} > 0 )); then
+  printf '  dropping %s\n' "${BUNDLED_APKS[@]#${WEB_DIR}/}"
+  rm -f -- "${BUNDLED_APKS[@]}"
+fi
+if [[ -n "$(find "${WEB_DIR}/build" -type f -iname '*.apk' -print -quit)" ]]; then
+  echo "ERROR: an .apk file is still present under ${WEB_DIR}/build" >&2
+  exit 1
+fi
+
+# 4c. Prove the configured backends actually reached the bundle. A SPA that ships
+# without them silently falls back to relative paths and cannot authenticate.
+if ! grep -rqF -- "${PUBLIC_API_BASE}" "${WEB_DIR}/build"; then
+  echo "ERROR: PUBLIC_API_BASE ('${PUBLIC_API_BASE}') is not present in the built bundle." >&2
+  exit 1
+fi
+if ! grep -rqF -- "${PUBLIC_SUPABASE_URL}" "${WEB_DIR}/build"; then
+  echo "ERROR: PUBLIC_SUPABASE_URL ('${PUBLIC_SUPABASE_URL}') is not present in the built bundle." >&2
+  exit 1
+fi
+echo "Baked backends verified in the bundle: API ${PUBLIC_API_BASE}, Supabase ${PUBLIC_SUPABASE_URL}"
+
 # 5. Initialize Android container if not present
 cd "${WEB_DIR}"
 if [[ ! -d "${ANDROID_DIR}" ]]; then
@@ -81,6 +125,28 @@ cp "${WEB_DIR}/android-config/AndroidManifest.xml" "${ANDROID_DIR}/app/src/main/
 # 8. Synchronize web assets and native plugins
 echo "Synchronizing web assets and plugins to Android project..."
 pnpm exec cap sync android
+
+# 8a. Prove the copy Capacitor packaged carries no APK either.
+if [[ -n "$(find "${ANDROID_DIR}/app/src/main/assets" -type f -iname '*.apk' -print -quit 2>/dev/null)" ]]; then
+  echo "ERROR: an .apk file was packaged into ${ANDROID_DIR}/app/src/main/assets" >&2
+  exit 1
+fi
+
+# 8b. Stamp the version. `android/` is generated and git-ignored, so the release
+# version cannot live in a committed edit to app/build.gradle: the caller passes
+# ANDROID_VERSION_CODE / ANDROID_VERSION_NAME (see docs/runbooks/APK_RELEASE.md).
+GRADLE_FILE="${ANDROID_DIR}/app/build.gradle"
+if [[ -n "${ANDROID_VERSION_CODE:-}" ]]; then
+  if [[ ! "${ANDROID_VERSION_CODE}" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: ANDROID_VERSION_CODE must be a positive integer, got '${ANDROID_VERSION_CODE}'" >&2
+    exit 1
+  fi
+  sed -i -E "s/^([[:space:]]*versionCode[[:space:]]+).*/\1${ANDROID_VERSION_CODE}/" "${GRADLE_FILE}"
+fi
+if [[ -n "${ANDROID_VERSION_NAME:-}" ]]; then
+  sed -i -E "s/^([[:space:]]*versionName[[:space:]]+).*/\1\"${ANDROID_VERSION_NAME}\"/" "${GRADLE_FILE}"
+fi
+echo "Android version: $(grep -E '^[[:space:]]*(versionCode|versionName)' "${GRADLE_FILE}" | tr -s ' ' | tr '\n' ' ')"
 
 # 9. Execute Gradle compilation
 cd "${ANDROID_DIR}"
@@ -128,6 +194,13 @@ else
       --ks-key-alias "${RELEASE_KEY_ALIAS}" \
       --key-pass "env:RELEASE_KEY_PASSWORD" \
       --out "${SIGNED_APK}" "${UNSIGNED_APK}"
+    # 10. A signed APK must not ship another APK inside its assets.
+    if unzip -Z1 "${SIGNED_APK}" | grep -qiE '\.apk$'; then
+      echo "ERROR: the signed APK contains a nested .apk:" >&2
+      unzip -Z1 "${SIGNED_APK}" | grep -iE '\.apk$' >&2
+      exit 1
+    fi
+    echo "Nested-APK check: no .apk inside ${SIGNED_APK##*/}."
     echo "SUCCESS: Signed APK ready for installation: ${SIGNED_APK}"
     sha256sum "${SIGNED_APK}"
   else

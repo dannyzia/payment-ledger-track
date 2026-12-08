@@ -62,7 +62,7 @@
               Kumon Ledger Track
             </h1>
             <p class="text-xs text-[var(--muted)] mt-0.5">
-              Official Android APK · Version 1.0 · 7.4 MB
+              Official Android APK · Version 1.0.1 · 5.3 MB
             </p>
           </div>
         </div>
@@ -104,7 +104,7 @@
               d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
             />
           </svg>
-          <span>Download APK (7.4 MB)</span>
+          <span>Download APK (5.3 MB)</span>
         </a>
         <p class="text-[11px] text-[var(--muted)] mt-1.5">
           If the download didn't trigger, tap the button above.
