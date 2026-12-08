@@ -43,7 +43,7 @@ export const messages = {
     qrBody: 'Point your phone camera to download and install the offline ledger app directly.',
     onboardingHintDesktop: 'New center onboarding details on the right',
     onboardingHintMobile: 'New center onboarding details below',
-    version: 'v1.0 Production',
+    version: 'v1.0.1 Production',
     aboutTitle: 'About Kumon Ledger Track',
     aboutKicker: 'Modern Offline-First Payment Ledger for Centers',
     description:
