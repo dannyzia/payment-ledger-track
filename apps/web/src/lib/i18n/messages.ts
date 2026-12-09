@@ -36,7 +36,7 @@ export const messages = {
     tryDemoHint: 'Opens in your browser. Web-only: not part of the Android app. No sign-up.',
     iconAlt: 'dp Ledger Track Icon',
     apkTitle: 'Android App (APK)',
-    apkMeta: 'Direct Install · 5.3 MB',
+    apkMeta: 'Direct Install · 5.7 MB',
     downloadApk: 'Download APK',
     qrAlt: 'Scan QR code to download Android App',
     qrTitle: 'Scan to Download on Phone',

@@ -1,4 +1,4 @@
-# Cosmo Ledger Track — Customer Presentation Deck
+# dp Ledger Track — Customer Presentation Deck
 
 > **Enterprise Payment Ledger & Settlement Tracker**
 > *Replacing manual handwritten payment notebooks with speed, calculation accuracy, and audit certainty.*
@@ -7,7 +7,7 @@
 
 ## Executive Overview
 
-**Cosmo Ledger Track** is an offline-first payment recording and monthly settlement tracking solution designed specifically for businesses handling multi-channel retail payments in Bangladesh (bKash, Visa, Mastercard, Cash, and Bank Transfers).
+**dp Ledger Track** is an offline-first payment recording and monthly settlement tracking solution designed specifically for businesses handling multi-channel retail payments in Bangladesh (bKash, Visa, Mastercard, Cash, and Bank Transfers).
 
 Staff record one gross payment received; the app splits it in real time into **VAT**, **merchant commission**, and **channel processing charges**, manages fixed monthly settlement liabilities, and reconciles monthly statements down to the exact poisha.
 
@@ -121,7 +121,7 @@ Hardcoding rates inside software or spreadsheets causes massive accounting chaos
 
 ## Summary of Customer ROI
 
-| Metric | Previous Reality | With Cosmo Ledger Track |
+| Metric | Previous Reality | With dp Ledger Track |
 |---|---|---|
 | **Counter Entry Time** | 2–3 minutes with manual calculator | **< 20 seconds** on mobile device |
 | **Offline Reliability** | Book recording lost / Excel unsynced | **Instant <100ms local save** |

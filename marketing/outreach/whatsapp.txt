@@ -1,6 +1,6 @@
 Hello {{Name}},
 
-I'm {{Your name}}. I built *Kumon Ledger Track*, a payment ledger app for Kumon franchise centers, and I'd like you to see it.
+I'm {{Your name}}. I built *dp Ledger Track*, a payment ledger app for Kumon franchise centers, and I'd like you to see it.
 
 *What it is*
 A phone app that replaces your payment notebook. Your staff enter one amount and pick bKash, card or cash. The app works out the commission and the bKash/card charge on the spot and files the entry in your ledger.

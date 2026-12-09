@@ -7,10 +7,35 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link rel="icon" href="/icons/icon-192.png" type="image/png" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <meta
+      name="description"
+      content="Record the fee payments a centre receives and keep the monthly totals, charges and settlements in one place."
+    />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>dp Ledger Track</title>
+    <!-- Link preview for WhatsApp, Messenger and email. The image is 1200x630 and
+         lives on the production origin because crawlers need an absolute URL. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="dp Ledger Track" />
+    <meta property="og:title" content="dp Ledger Track" />
+    <meta
+      property="og:description"
+      content="Record fee payments for centers: one amount in, and the VAT, commission and payment charges are split and filed for you."
+    />
+    <meta property="og:image" content="https://klt.digital-papyrus.com/images/og-preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="dp Ledger Track" />
+    <meta property="og:url" content="https://klt.digital-papyrus.com/" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="dp Ledger Track" />
+    <meta
+      name="twitter:description"
+      content="Record fee payments for centers: one amount in, and the VAT, commission and payment charges are split and filed for you."
+    />
+    <meta name="twitter:image" content="https://klt.digital-papyrus.com/images/og-preview.png" />
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">

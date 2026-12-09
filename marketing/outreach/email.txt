@@ -1,5 +1,5 @@
 SUBJECT OPTIONS (pick one)
-1. Replace the payment notebook: Kumon Ledger Track
+1. Replace the payment notebook: dp Ledger Track
 2. A 45-second tour: payments, splits and settlements on your phone
 3. Your center's payment ledger, without the calculator
 
@@ -7,11 +7,11 @@ SUBJECT OPTIONS (pick one)
 
 Hello {{Name}},
 
-I'm {{Your name}}. I built Kumon Ledger Track, a payment ledger app for Kumon franchise centers, and I'd like to show it to you.
+I'm {{Your name}}. I built dp Ledger Track, a payment ledger app for Kumon franchise centers, and I'd like to show it to you.
 
 WHAT IT IS
 
-Kumon Ledger Track is an Android app (it also runs in a phone browser) that replaces your payment notebook. Your staff enter one amount and choose bKash, card or cash. The app works out the commission and the bKash or card charge on the spot and files the entry in your ledger. At month end it shows what you owe and helps you check it against your statements.
+dp Ledger Track is an Android app (it also runs in a phone browser) that replaces your payment notebook. Your staff enter one amount and choose bKash, card or cash. The app works out the commission and the bKash or card charge on the spot and files the entry in your ledger. At month end it shows what you owe and helps you check it against your statements.
 
 WHY CENTERS USE IT
 

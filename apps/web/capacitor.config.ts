@@ -2,7 +2,9 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.cosmo.ledgertrack',
-  appName: 'dp Ledger Track',
+  // The launcher label only: phones truncate long labels. The in-app name is the
+  // full "dp Ledger Track" in the i18n catalog.
+  appName: 'dp Ledger',
   webDir: 'build',
   server: {
     androidScheme: 'https',

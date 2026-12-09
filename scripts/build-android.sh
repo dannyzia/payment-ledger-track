@@ -112,15 +112,23 @@ if [[ ! -d "${ANDROID_DIR}" ]]; then
   pnpm exec cap add android
 fi
 
-# 6. Generate adaptive icons and splash assets (AFTER container exists)
+# 6. Generate adaptive icons and splash assets (AFTER container exists).
+# The repo's own generator writes the 108dp adaptive layers with no inset; the
+# @capacitor/assets CLI emits 48-192 px layers with a 16.7% inset on the
+# background, which leaves a transparent ring inside the mask.
 if [[ -f "${WEB_DIR}/assets/icon.png" && -f "${WEB_DIR}/assets/splash.png" ]]; then
   echo "Generating adaptive launcher icons and splash screens..."
-  pnpm --filter @clt/web exec capacitor-assets generate --android
+  python3 "${PROJECT_ROOT}/scripts/generate-android-assets.py"
 fi
 
 # 7. Apply AndroidManifest.xml template
 echo "Applying native Android manifest configuration..."
 cp "${WEB_DIR}/android-config/AndroidManifest.xml" "${ANDROID_DIR}/app/src/main/AndroidManifest.xml"
+
+# 7b. Repair the shell identity (app_name label, debug cleartext, Android 12 splash
+# theme) from the committed config, because `cap sync` does not rewrite those files.
+echo "Repairing the Android shell identity..."
+node "${WEB_DIR}/scripts/prepare-android.mjs"
 
 # 8. Synchronize web assets and native plugins
 echo "Synchronizing web assets and plugins to Android project..."
