@@ -362,6 +362,17 @@
             >
           </div>
 
+          <!-- Site logo, cut from the white-background artwork. The flood fill starts at
+               the border only, so the white eyes inside the dp bowls stay white and the
+               logo reads on the light and dark themes. -->
+          <img
+            src="/images/brand-logo-transparent.png"
+            alt={messages.app.title}
+            class="w-40 sm:w-44 mb-4"
+            width="966"
+            height="688"
+          />
+
           <h2 class="text-xl font-bold tracking-tight text-[var(--ink)] mb-1">
             {messages.login.aboutTitle}
           </h2>
