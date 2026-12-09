@@ -16,7 +16,7 @@ name: '01 Login and first sync'
     timeout: 90000
 
 # Login screen renders with its real controls (email, password, reveal toggle, submit).
-- assertVisible: 'Kumon Ledger Track'
+- assertVisible: 'dp Ledger Track'
 - assertVisible: 'Email Address'
 - assertVisible:
     text: '^Password$'

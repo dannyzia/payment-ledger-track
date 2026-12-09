@@ -1,4 +1,4 @@
-# Gate Parity Runbook — Cosmo Ledger Track
+# Gate Parity Runbook — dp Ledger Track
 
 Plan 023. `apps/web/tests/admin/gate-parity.test.ts` keeps the screen and the server in
 step: a link, button or command that a role can reach must be backed by a route that

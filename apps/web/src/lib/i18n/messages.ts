@@ -1,6 +1,6 @@
 export const messages = {
   app: {
-    title: 'Kumon Ledger Track',
+    title: 'dp Ledger Track',
     subtitle: 'Payment ledger and settlement tracker',
   },
   demo: {
@@ -34,7 +34,7 @@ export const messages = {
     invalidCredentials: 'Invalid email or password.',
     tryDemo: 'Try the live demo',
     tryDemoHint: 'Opens in your browser. Web-only: not part of the Android app. No sign-up.',
-    iconAlt: 'Kumon Ledger Track Icon',
+    iconAlt: 'dp Ledger Track Icon',
     apkTitle: 'Android App (APK)',
     apkMeta: 'Direct Install · 5.3 MB',
     downloadApk: 'Download APK',
@@ -43,11 +43,11 @@ export const messages = {
     qrBody: 'Point your phone camera to download and install the offline ledger app directly.',
     onboardingHintDesktop: 'New center onboarding details on the right',
     onboardingHintMobile: 'New center onboarding details below',
-    version: 'v1.0.1 Production',
-    aboutTitle: 'About Kumon Ledger Track',
+    version: 'v1.0.2 Production',
+    aboutTitle: 'About dp Ledger Track',
     aboutKicker: 'Modern Offline-First Payment Ledger for Centers',
     description:
-      'Kumon Ledger Track replaces manual notebooks with a resilient, offline-first digital ledger. Designed specifically for educational franchise centers, it delivers quick payment recording, automated VAT/commission splits, and seamless multi-channel settlement tracking.',
+      'dp Ledger Track replaces manual notebooks with a resilient, offline-first digital ledger. Designed specifically for educational franchise centers, it delivers quick payment recording, automated VAT/commission splits, and seamless multi-channel settlement tracking.',
     features: {
       fastEntry: 'Built for the counter, no network needed',
       fastEntryValue: 'Fast Offline Entry',
@@ -74,7 +74,7 @@ export const messages = {
   setPassword: {
     tab: 'Set Password',
     heading: 'Set Your Password',
-    subheading: 'Complete your account setup to access Kumon Ledger Track.',
+    subheading: 'Complete your account setup to access dp Ledger Track.',
     passwordLabel: 'New Password',
     passwordPlaceholder: 'At least 8 characters',
     rule: 'Passwords must be at least 8 characters long.',
@@ -130,7 +130,7 @@ export const messages = {
     mobileRegion: 'Mobile actions region',
     desktopSidebar: 'Desktop navigation sidebar',
     mainNav: 'Main navigation links',
-    footerBrand: 'Kumon Ledger Track',
+    footerBrand: 'dp Ledger Track',
   },
   pwa: {
     staleRateBadge: 'Stale Rate',
@@ -141,7 +141,7 @@ export const messages = {
     upgradeModalBody:
       'Your offline client calculation rules differ from the server. Please reload the app to download the latest update and ensure continuous sync.',
     upgradeModalButton: 'Reload Application',
-    installBannerAria: 'Install Kumon Ledger Track application',
+    installBannerAria: 'Install dp Ledger Track application',
     installBannerTitle: 'Install App',
     installBannerSubtitle: 'Install for fast offline recording',
     dismissButton: 'Dismiss',

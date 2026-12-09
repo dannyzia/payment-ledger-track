@@ -114,7 +114,7 @@
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
         friendlyName: 'Super Admin',
-        issuer: 'Kumon Ledger Track',
+        issuer: 'dp Ledger Track',
       });
       if (error) throw new Error(error.message);
       factorId = data.id;

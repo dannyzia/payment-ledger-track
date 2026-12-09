@@ -292,8 +292,8 @@
                   </div>
 
                   <a
-                    href="/downloads/kumon-ledger-track.apk"
-                    download="kumon-ledger-track.apk"
+                    href="/downloads/dp-ledger-track.apk"
+                    download="dp-ledger-track.apk"
                     class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 font-semibold text-xs transition-opacity shadow-sm shrink-0 min-h-[44px]"
                   >
                     <svg
@@ -465,7 +465,7 @@
 
           <div class="flex items-center gap-2 flex-wrap">
             <a
-              href="https://wa.me/8801613249520?text=Hello%2C%20I%20would%20like%20to%20register%20a%20new%20center%20for%20Kumon%20Ledger%20Track."
+              href="https://wa.me/8801613249520?text=Hello%2C%20I%20would%20like%20to%20register%20a%20new%20center%20for%20dp%20Ledger%20Track."
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs shadow-sm transition-colors min-h-[44px]"
@@ -479,7 +479,7 @@
             </a>
 
             <a
-              href="mailto:admin@klt.digital-papyrus.com?subject=Kumon%20Ledger%20Track%20-%20Center%20Registration%20%2F%20Support"
+              href="mailto:admin@klt.digital-papyrus.com?subject=dp%20Ledger%20Track%20-%20Center%20Registration%20%2F%20Support"
               class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-medium text-xs shadow-sm transition-colors min-h-[44px]"
             >
               <svg class="w-4 h-4 fill-none stroke-current" stroke-width="2" viewBox="0 0 24 24">

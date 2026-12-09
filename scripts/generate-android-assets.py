@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Generate Android and Web assets for Kumon Ledger Track from source images in docs/Images.
+Generate Android and Web assets for dp Ledger Track from source images in docs/Images.
 Replaces black corners with the branded Kumon blue (#83CDF4 / rgb(131, 205, 244)),
 and generates:
 - Adaptive icon foreground & background
@@ -144,7 +144,7 @@ def main():
     try:
         import qrcode
         import qrcode.image.svg
-        apk_url = "https://payment-ledger-track.vercel.app/downloads/kumon-ledger-track.apk"
+        apk_url = "https://payment-ledger-track.vercel.app/downloads/dp-ledger-track.apk"
         qr = qrcode.QRCode(
             version=1,
             error_correction=qrcode.constants.ERROR_CORRECT_M,

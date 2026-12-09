@@ -40,7 +40,7 @@
       </svg>
     </div>
     <div class="text-center">
-      <h1 class="text-2xl font-bold tracking-tight text-[var(--ink)]">Kumon Ledger Track</h1>
+      <h1 class="text-2xl font-bold tracking-tight text-[var(--ink)]">dp Ledger Track</h1>
       <p class="text-xs text-[var(--muted)] mt-1">Loading ledger workspace…</p>
     </div>
   </div>

@@ -1,4 +1,4 @@
-# Backup Setup Checklist — Cosmo Ledger Track
+# Backup Setup Checklist — dp Ledger Track
 
 Owner: Zia. Rewritten 2026-12-02 for the rclone pipeline. This is the click-path
 that turns `CLT-R-033` (no working backup) from open to resolved. It contains

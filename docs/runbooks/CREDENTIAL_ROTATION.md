@@ -1,4 +1,4 @@
-# Credential & Secret Rotation Runbook — Cosmo Ledger Track
+# Credential & Secret Rotation Runbook — dp Ledger Track
 
 Plan 021 §6.11. Four routines: service role key, database password, JWT secret,
 bootstrap owner credentials. Rotate one at a time and verify after each.
