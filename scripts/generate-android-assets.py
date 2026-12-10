@@ -2,10 +2,11 @@
 """
 Generate the dp Ledger Track brand assets from the approved artwork.
 
-Sources (copies in apps/web/assets/brand; originals stay in docs/Images/dp):
-  icon-source.webp    118fc040…  blue rounded tile: dp mark + yellow wordmark
-  splash-source.webp  14fba641…  dark blue splash: dp + wordmark + loading bar + version
-  logo-source.webp    8de10681…  the same logo on white
+Sources (copies in apps/web/assets/brand; originals stay in docs/Images/dp/New):
+  launcher-tile.webp  Launcher Icon.webp        blue tile: navy dp mark on a light blue plate
+  launcher-mark.webp  Launcher Icon_light.webp  the same mark on white; the alpha layer is cut here
+  splash-screen.webp  SplashScreen.webp         dark blue splash: dp + "Ledger Track" + underline
+  logo-source.webp    8de10681…webp             the same logo on white (login page only)
 
 Outputs
   Android  adaptive icon layers (108 dp), legacy + round icons, splash screens,
@@ -13,8 +14,9 @@ Outputs
   Web      favicon, apple-touch icon, 192/512 and maskable PWA icons, site logo,
            link-preview image (1200x630)
 
-Colours are sampled, never guessed: the blue is the mode of the icon tile, the dark
-blue the mode of the splash art. Run from anywhere:  python3 scripts/generate-android-assets.py
+Colours are sampled, never guessed: the tile blue is the mode of the tile, the navy the
+mode of the mark's dark pixels, the splash blue the mode of the splash art.
+Run from anywhere:  python3 scripts/generate-android-assets.py
 """
 
 from __future__ import annotations
@@ -32,25 +34,25 @@ SRC = "apps/web/assets/brand"
 WEB = "apps/web"
 RES = f"{WEB}/android/app/src/main/res"
 
-ICON_SRC = f"{SRC}/icon-source.webp"
-SPLASH_SRC = f"{SRC}/splash-source.webp"
+TILE_SRC = f"{SRC}/launcher-tile.webp"
+MARK_SRC = f"{SRC}/launcher-mark.webp"
+SPLASH_SRC = f"{SRC}/splash-screen.webp"
 LOGO_SRC = f"{SRC}/logo-source.webp"
 
-# box of the dp mark inside icon-source.webp (2048x2048), measured from the art
-TILE_MARK_BOX = (535, 330, 1511, 960)
-# box of the dp mark inside splash-source.webp (1530x2720)
-SPLASH_MARK_BOX = (219, 887, 1310, 1560)
-# logo group inside splash-source.webp: mark + yellow wordmark + underline, no loader,
-# no version footer
-SPLASH_GROUP_BOX = (205, 873, 1334, 1772)
+# box of the dp mark inside launcher-mark.webp (1024x1024), measured from the art
+MARK_BOX = (160, 254, 862, 770)
+# the dp mark inside splash-screen.webp (1530x2720), plate included
+SPLASH_MARK_BOX = (222, 967, 1315, 1500)
+# logo group inside splash-screen.webp: mark + yellow wordmark + underline
+SPLASH_GROUP_BOX = (222, 967, 1322, 1754)
 # logo on white inside logo-source.webp (2048x2048)
 LOGO_BOX = (549, 673, 1515, 1361)
 
-ADAPTIVE_MARK_W = 0.56  # 66% source mark, scaled down ~15%: the 61% circular mask keeps it whole
-LEGACY_MARK_W = 0.66
-ROUND_MARK_W = 0.60
-WEB_MARK_W = 0.80
-WEB_SAFE_MARK_W = 0.60
+# The adaptive foreground must fit inside the 61% circular mask: the mark's box is
+# scaled so that its corners stay inside that circle (max side 0.61 / sqrt(2)).
+ADAPTIVE_MARK_W = 0.61 / 2**0.5
+LEGACY_MARK_W = 0.62
+ROUND_MARK_W = 0.52
 
 
 def mode_colour(im: Image.Image, box=None) -> tuple[int, int, int]:
@@ -63,19 +65,20 @@ def lumin(r: int, g: int, b: int) -> float:
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
-def mark_alpha(crop: Image.Image, navy: tuple[int, int, int], bg_lum: float) -> Image.Image:
-    """Fixed-colour mark with alpha from darkness, so no halo and no fringe.
+def mark_from_white(crop: Image.Image, navy: tuple[int, int, int]) -> Image.Image:
+    """Fixed-colour mark whose alpha comes from darkness.
 
-    Both source marks sit on a light or mid blue plate; every pixel far from the plate
-    colour becomes blue (the bowl interiors and eyes), every dark pixel becomes the mark.
+    The source sits on white. Every white or near-white pixel — the page and the inside
+    of both bowls — becomes transparent, every dark pixel becomes the mark colour, and
+    the anti-aliased edge keeps a soft alpha. No halo, no fringe, no white plate.
     """
     px = crop.load()
     w, h = crop.size
     out = Image.new("RGBA", (w, h), navy + (0,))
     alpha = Image.new("L", (w, h), 0)
     ap = alpha.load()
-    lo = 70.0  # fully opaque below this luminance
-    hi = bg_lum - 10.0  # fully transparent at the plate colour
+    hi = 245.0  # fully transparent at the page white
+    lo = 90.0  # fully opaque from here down
     for y in range(h):
         for x in range(w):
             l = lumin(*px[x, y])
@@ -154,23 +157,22 @@ def compose(W: int, H: int, group: Image.Image, frac: float, path: str, bg, cap=
 
 
 def main() -> None:
-    icon_art = Image.open(ICON_SRC).convert("RGB")
+    tile_art = Image.open(TILE_SRC).convert("RGB")
+    mark_art = Image.open(MARK_SRC).convert("RGB")
     splash_art = Image.open(SPLASH_SRC).convert("RGB")
     logo_art = Image.open(LOGO_SRC).convert("RGB")
 
     # 1. Sampled colours.
-    blue = mode_colour(icon_art, (int(icon_art.size[0] * 0.10), int(icon_art.size[1] * 0.10),
-                                  int(icon_art.size[0] * 0.90), int(icon_art.size[1] * 0.92)))
+    blue = mode_colour(tile_art)
     dark = mode_colour(splash_art)
-    tile_mark = icon_art.crop(TILE_MARK_BOX)
-    # The mark colour is the mode of the DARK pixels; the plain mode of the crop is the plate.
-    dark_px = [p for p in tile_mark.getdata() if lumin(*p) < 100]
+    mark_crop = mark_art.crop(MARK_BOX)
+    dark_px = [p for p in mark_crop.getdata() if lumin(*p) < 100]
     navy = Counter(dark_px).most_common(1)[0][0]
 
-    # 2. The mark, cut from the tile.
-    mark = mark_alpha(tile_mark, navy, lumin(*blue))
+    # 2. The mark: navy fill, alpha from darkness, bowls and page transparent.
+    mark = mark_from_white(mark_crop, navy)
 
-    # 3. Adaptive layers at every density, no inset.
+    # 3. Adaptive layers at every density, no inset: the foreground is already 108 dp.
     for name, size in {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}.items():
         out = f"{RES}/mipmap-{name}"
         os.makedirs(out, exist_ok=True)
@@ -181,9 +183,7 @@ def main() -> None:
     for name, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
         out = f"{RES}/mipmap-{name}"
         place(mark, size, LEGACY_MARK_W, bg=blue).convert("RGB").save(f"{out}/ic_launcher.png")
-        round_icon(mark, size, ROUND_MARK_W, blue).convert("RGB").save(
-            f"{out}/ic_launcher_round.png"
-        )
+        round_icon(mark, size, ROUND_MARK_W, blue).convert("RGB").save(f"{out}/ic_launcher_round.png")
 
     # 5. Adaptive icon XML (no insets: the layers are already 108 dp).
     os.makedirs(f"{RES}/mipmap-anydpi-v26", exist_ok=True)
@@ -197,7 +197,7 @@ def main() -> None:
                 "</adaptive-icon>\n"
             )
 
-    # 6. Splash screens: logo group on the sampled dark blue, at every existing size.
+    # 6. Splash screens: the logo group on the sampled splash blue, at every existing size.
     group = splash_art.crop(SPLASH_GROUP_BOX)
     group.save(f"{WEB}/static/images/brand-logo-group.png")
     for path in glob.glob(f"{RES}/**/splash.png", recursive=True):
@@ -221,20 +221,18 @@ def main() -> None:
         rgba.putalpha(alpha)
         rgba.resize((size, size), Image.LANCZOS).save(f"{out}/ic_splash_logo.png")
 
-    # 8. Web, PWA and apple-touch icons.
+    # 8. Web, PWA and apple-touch icons: the tile itself, which already carries the mark.
     os.makedirs(f"{WEB}/static/icons", exist_ok=True)
-    place(mark, 512, WEB_MARK_W, bg=blue).convert("RGB").save(f"{WEB}/static/icons/icon-512.png")
-    place(mark, 192, WEB_MARK_W, bg=blue).convert("RGB").save(f"{WEB}/static/icons/icon-192.png")
-    place(mark, 512, WEB_SAFE_MARK_W, bg=blue).convert("RGB").save(
-        f"{WEB}/static/icons/icon-512-maskable.png"
-    )
-    place(mark, 192, WEB_SAFE_MARK_W, bg=blue).convert("RGB").save(
-        f"{WEB}/static/icons/icon-192-maskable.png"
-    )
-    place(mark, 180, 0.76, bg=blue).convert("RGB").save(f"{WEB}/static/icons/apple-touch-icon.png")
-    place(mark, 64, 0.84, bg=blue).convert("RGB").save(f"{WEB}/static/favicon.png")
+    for size, name in ((512, "icon-512.png"), (192, "icon-192.png"), (180, "apple-touch-icon.png")):
+        path = f"{WEB}/static/icons/{name}" if size != 180 else f"{WEB}/static/icons/apple-touch-icon.png"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tile_art.resize((size, size), Image.LANCZOS).save(path)
+    # Maskable icons get more padding, so a circular crop of the tile never clips the mark.
+    place(mark, 512, 0.56, bg=blue).convert("RGB").save(f"{WEB}/static/icons/icon-512-maskable.png")
+    place(mark, 192, 0.56, bg=blue).convert("RGB").save(f"{WEB}/static/icons/icon-192-maskable.png")
+    tile_art.resize((64, 64), Image.LANCZOS).save(f"{WEB}/static/favicon.png")
     for size in (48, 72):
-        place(mark, size, 0.84, bg=blue).convert("RGB").save(f"/tmp/icon-{size}.png")
+        tile_art.resize((size, size), Image.LANCZOS).save(f"/tmp/icon-{size}.png")
 
     # 9. Site logo from the white-background artwork: opaque and transparent.
     logo = logo_art.crop(LOGO_BOX)
@@ -253,10 +251,11 @@ def main() -> None:
 
     print(
         "brand assets written"
-        f"\n  blue #{blue[0]:02X}{blue[1]:02X}{blue[2]:02X} (mode of the icon tile)"
-        f"\n  navy #{navy[0]:02X}{navy[1]:02X}{navy[2]:02X} (the mark)"
-        f"\n  dark #{dark[0]:02X}{dark[1]:02X}{dark[2]:02X} (mode of the splash art)"
-        f"\n  mark {mark.size}, splash mark {smark.size}, logo group {group.size}"
+        f"\n  blue #{blue[0]:02X}{blue[1]:02X}{blue[2]:02X} (mode of launcher-tile.webp)"
+        f"\n  navy #{navy[0]:02X}{navy[1]:02X}{navy[2]:02X} (mode of the mark's dark pixels)"
+        f"\n  dark #{dark[0]:02X}{dark[1]:02X}{dark[2]:02X} (mode of splash-screen.webp)"
+        f"\n  mark {mark.size}, adaptive width {ADAPTIVE_MARK_W:.3f},"
+        f" splash mark {smark.size}, logo group {group.size}"
     )
 
 
