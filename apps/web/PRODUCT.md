@@ -49,7 +49,7 @@ An offline-first payment ledger purpose-built for Bangladesh after-school educat
 ## Evidence on Hand
 
 - Hand-calculated paper-ledger fixtures (PRD §6.6/§6.7): real historical payment splits, quoted exactly in `packages/calc` tests.
-- Brand assets: `docs/Images/kumon-ledger-track-logo.png`, `Kumon Ledger Track Logo.png`, splash PNG/GIF, icon PNGs, animation progression GIF; `apps/web/static/` favicon and icons.
+- Brand assets: the sources are `apps/web/assets/brand/{launcher-tile,launcher-mark,splash-screen,logo-source}.webp`, copied from `docs/Images/dp/New/`. `scripts/generate-android-assets.py` builds every output from them: `static/favicon.png`, `static/icons/*`, `static/images/{brand-logo-group,brand-logo-transparent,og-preview}.png`, and the Android launcher and splash resources. The older files in `docs/Images/` (`kumon-ledger-track-logo.png`, splash PNG/GIF, icon PNGs, animation GIF) are not used and are not the source of truth.
 - A documented visual system exists in `docs/design/DESIGN.md` ("Calm Financial Clarity") — incumbent authority for refinement, to be recorded properly via `/impeccable document` if wanted.
 - **Absences that must not be fabricated**: no customer testimonials, press, case studies, or usage metrics exist; real bKash/card statement formats are not on hand (Mode B adapters unverified).
 
