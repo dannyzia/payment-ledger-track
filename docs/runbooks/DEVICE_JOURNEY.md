@@ -1,4 +1,4 @@
-# Physical Device Journey Runbook — Cosmo Ledger Track
+# Physical Device Journey Runbook — dp Ledger Track
 
 How to run `scripts/e2e/test-device-journey.ts` against a chosen centre on a real
 handset, including switching fixture accounts. Plan 019 §8 and the Gate 5 device

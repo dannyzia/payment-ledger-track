@@ -1,4 +1,6 @@
-# Payment Ledger App (`payment-ledger-track`)
+# dp Ledger Track (`payment-ledger-track`)
+
+Offline-first payment ledger for centre fee payments. Product name: **dp Ledger Track** (renamed from "Kumon Ledger Track" on 2026-12-09). Internal repo name: `payment-ledger-track`.
 
 Offline-first payment ledger and settlement tracking application designed to replace paper payment notebooks for retail and service businesses.
 

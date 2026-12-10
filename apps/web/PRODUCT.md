@@ -42,14 +42,15 @@ An offline-first payment ledger purpose-built for Bangladesh after-school educat
 
 ## Brand Commitments
 
-- **Name: "Kumon Ledger Track"** — confirmed binding by Zia, 2026-11-23. The repo/package/docs names ("Cosmo Ledger Track", `payment-ledger-track`, key `CLT`) are internal engineering identifiers, not the user-facing brand; the Android app label, i18n catalog, `/download` page, and logo all carry the Kumon name.
-- Kumon branding is a binding identity commitment; brand assets live in `docs/Images/` (logo, splash, icon variants, animation) and `apps/web/static/` (favicon, icons). The Android notification tint uses Kumon blue `#2B4C7E`.
+- **Name: "dp Ledger Track"** — renamed from "Kumon Ledger Track" by Zia, 2026-12-09 (dp = Digital Papyrus, version 1.0.2). The repo/package/docs names ("Cosmo Ledger Track", `payment-ledger-track`, key `CLT`), the domain `klt.digital-papyrus.com` and the Android package `com.cosmo.ledgertrack` are internal engineering identifiers, not the user-facing brand; the Android app label, i18n catalog, `/download` page, and logo carry the dp name.
+- dp branding is a binding identity commitment: navy `#0D1B32` mark, launcher blue `#47C6FD`, splash blue `#004E98`. Sources live in `apps/web/assets/brand/` (copies of `docs/Images/dp/New/`); all generated assets come from `scripts/generate-android-assets.py`. The Android notification tint stays `#2B4C7E`.
 - Voice/personality: no confirmed voice guideline exists yet — do not invent one.
 
 ## Evidence on Hand
 
 - Hand-calculated paper-ledger fixtures (PRD §6.6/§6.7): real historical payment splits, quoted exactly in `packages/calc` tests.
-- Brand assets: `docs/Images/kumon-ledger-track-logo.png`, `Kumon Ledger Track Logo.png`, splash PNG/GIF, icon PNGs, animation progression GIF; `apps/web/static/` favicon and icons.
+- Brand assets: the sources are `apps/web/assets/brand/{launcher-tile,launcher-mark,splash-screen,logo-source}.webp`, copied from `docs/Images/dp/New/`. `scripts/generate-android-assets.py` builds every output from them: `apps/web/static/favicon.png`, `apps/web/static/icons/` (`icon-192.png`, `icon-512.png`, `icon-192-maskable.png`, `icon-512-maskable.png`, `apple-touch-icon.png`), `apps/web/static/images/{brand-logo-group,brand-logo-transparent,og-preview}.png`, and the Android launcher and splash resources.
+- Historical only: the older Kumon-named exports in `docs/Images/` are still tracked and on disk (`kumon-ledger-track-logo.png`, `Kumon Ledger Track Logo.png`, `kumon-ledger-track-splash.png`, `kumon-ledger-track-splash.gif`, `Kumon Ledger Track Animation Progression.gif`, `icon_blue.png`, `icon_transparent.png`, `logo.svg`, `a_clean_flat_friendly_app_icon_design_with_round.png`). Nothing uses them and none is a brand source.
 - A documented visual system exists in `docs/design/DESIGN.md` ("Calm Financial Clarity") — incumbent authority for refinement, to be recorded properly via `/impeccable document` if wanted.
 - **Absences that must not be fabricated**: no customer testimonials, press, case studies, or usage metrics exist; real bKash/card statement formats are not on hand (Mode B adapters unverified).
 

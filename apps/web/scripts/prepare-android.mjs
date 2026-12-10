@@ -25,6 +25,8 @@ const androidRoot = path.join(appRoot, 'android');
 const mainManifestPath = path.join(androidRoot, 'app/src/main/AndroidManifest.xml');
 const debugManifestPath = path.join(androidRoot, 'app/src/debug/AndroidManifest.xml');
 const stringsPath = path.join(androidRoot, 'app/src/main/res/values/strings.xml');
+const stylesPath = path.join(androidRoot, 'app/src/main/res/values/styles.xml');
+const colorsPath = path.join(androidRoot, 'app/src/main/res/values/colors.xml');
 const configPath = path.join(appRoot, 'capacitor.config.ts');
 
 if (!fs.existsSync(mainManifestPath)) {
@@ -88,6 +90,44 @@ strings = setStringResource(strings, 'title_activity_main', appName);
 strings = setStringResource(strings, 'package_name', appId);
 strings = setStringResource(strings, 'custom_url_scheme', appId);
 writeIfChanged(stringsPath, strings, 'strings.xml (app_name/title_activity_main/package_name)');
+
+// 1b. Android 12+ system splash: the dp mark on the brand dark blue, instead of the
+//     template's default (a plain white screen, or the whole launcher icon).
+const splashBackground = '#004E98';
+if (fs.existsSync(stylesPath)) {
+  const colorsTemplate = "<?xml version='1.0' encoding='utf-8'?>\n<resources>\n</resources>\n";
+  let colors = fs.existsSync(colorsPath) ? fs.readFileSync(colorsPath, 'utf8') : colorsTemplate;
+  if (!/<color name="splash_background">/.test(colors)) {
+    colors = colors.replace(
+      /<\/resources>/,
+      `    <color name="splash_background">${splashBackground}</color>\n</resources>`,
+    );
+    writeIfChanged(colorsPath, colors, 'colors.xml (splash_background)');
+  }
+
+  let styles = fs.readFileSync(stylesPath, 'utf8');
+  const launchStart = styles.indexOf('AppTheme.NoActionBarLaunch');
+  if (launchStart !== -1) {
+    const closeTag = styles.indexOf('</style>', launchStart);
+    if (closeTag !== -1) {
+      // Written whole each time so repeated runs cannot stack duplicate <item> lines.
+      // Starts at '<style' because the indentation before it is kept by the slice.
+      const launch = [
+        '<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">',
+        '    <item name="android:background">@drawable/splash</item>',
+        '    <item name="android:windowBackground">@drawable/splash</item>',
+        '    <item name="windowSplashScreenBackground">@color/splash_background</item>',
+        '    <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>',
+        '    <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>',
+        '</style>',
+      ].join('\n');
+      const styleOpen = styles.lastIndexOf('<style', launchStart);
+      const next = styles.slice(0, styleOpen) + launch + styles.slice(closeTag + '</style>'.length);
+      writeIfChanged(stylesPath, next, 'styles.xml (splash background, icon, theme)');
+      styles = next;
+    }
+  }
+}
 
 // 2. Main manifest: label via the string resource, and no cleartext. Release
 //    builds stay HTTPS-only; plain HTTP is a debug-only affordance below.

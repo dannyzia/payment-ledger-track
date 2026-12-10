@@ -90,7 +90,7 @@ describe('(auth)/login/+page.svelte', () => {
   it('renders the APK download block only when the demo flag is off', () => {
     const block = guardedBlock('{#if !demoMode}');
     expect(block).toContain('data-testid="apk-block"');
-    expect(block).toContain('/downloads/kumon-ledger-track.apk');
+    expect(block).toContain('/downloads/dp-ledger-track.apk');
     // The contact channels sit outside this guard: they must survive the demo.
     expect(block).not.toContain('messages.login.supportTitle');
   });

@@ -1,165 +1,264 @@
 #!/usr/bin/env python3
 """
-Generate Android and Web assets for Kumon Ledger Track from source images in docs/Images.
-Replaces black corners with the branded Kumon blue (#83CDF4 / rgb(131, 205, 244)),
-and generates:
-- Adaptive icon foreground & background
-- Legacy & round launcher icons for all mipmap densities (ldpi, mdpi, hdpi, xhdpi, xxhdpi, xxxhdpi)
-- Splash screens for portrait and landscape across all densities and night variants
-- Web icons (192, 512, favicon) and static logo
+Generate the dp Ledger Track brand assets from the approved artwork.
+
+Sources (copies in apps/web/assets/brand; originals stay in docs/Images/dp/New):
+  launcher-tile.webp  Launcher Icon.webp        blue tile: navy dp mark on a light blue plate
+  launcher-mark.webp  Launcher Icon_light.webp  the same mark on white; the alpha layer is cut here
+  splash-screen.webp  SplashScreen.webp         dark blue splash: dp + "Ledger Track" + underline
+  logo-source.webp    8de10681…webp             the same logo on white (login page only)
+
+Outputs
+  Android  adaptive icon layers (108 dp), legacy + round icons, splash screens,
+           Android 12 system-splash icon
+  Web      favicon, apple-touch icon, 192/512 and maskable PWA icons, site logo,
+           link-preview image (1200x630)
+
+Colours are sampled, never guessed: the tile blue is the mode of the tile, the navy the
+mode of the mark's dark pixels, the splash blue the mode of the splash art.
+Run from anywhere:  python3 scripts/generate-android-assets.py
 """
 
-import os
+from __future__ import annotations
+
 import glob
-from collections import deque
+import os
+from collections import Counter
+
 from PIL import Image, ImageDraw
 
-KUMON_BLUE = (131, 205, 244, 255)
-img_dir = "docs/Images"
-res_dir = "apps/web/android/app/src/main/res"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+os.chdir(ROOT)
 
-def main():
-    icon_src_path = f"{img_dir}/a_clean_flat_friendly_app_icon_design_with_round.png"
-    if not os.path.exists(icon_src_path):
-        print(f"Source icon not found at {icon_src_path}")
-        return
+SRC = "apps/web/assets/brand"
+WEB = "apps/web"
+RES = f"{WEB}/android/app/src/main/res"
 
-    icon_src = Image.open(icon_src_path).convert("RGBA")
-    w, h = icon_src.size
+TILE_SRC = f"{SRC}/launcher-tile.webp"
+MARK_SRC = f"{SRC}/launcher-mark.webp"
+SPLASH_SRC = f"{SRC}/splash-screen.webp"
+LOGO_SRC = f"{SRC}/logo-source.webp"
 
-    # Flood fill outer black pixels from corners
-    visited = set()
-    queue = deque([(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)])
-    for pt in queue:
-        visited.add(pt)
+# box of the dp mark inside launcher-mark.webp (1024x1024), measured from the art
+MARK_BOX = (160, 254, 862, 770)
+# the dp mark inside splash-screen.webp (1530x2720), plate included
+SPLASH_MARK_BOX = (222, 967, 1315, 1500)
+# logo group inside splash-screen.webp: mark + yellow wordmark + underline
+SPLASH_GROUP_BOX = (222, 967, 1322, 1754)
+# logo on white inside logo-source.webp (2048x2048)
+LOGO_BOX = (549, 673, 1515, 1361)
 
-    while queue:
-        x, y = queue.popleft()
-        for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-            nx, ny = x + dx, y + dy
-            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in visited:
-                r, g, b, _ = icon_src.getpixel((nx, ny))
-                if r < 50 and g < 50 and b < 50:
-                    visited.add((nx, ny))
-                    queue.append((nx, ny))
+# The adaptive foreground must fit inside the 61% circular mask. Zia chose 0.56 of
+# the 108 dp canvas: it matches the maskable web icon, the mark reads 30% wider than
+# the inscribed-square width (0.61 / sqrt(2)), and no mark pixel leaves the circle.
+ADAPTIVE_MARK_W = 0.56
+LEGACY_MARK_W = 0.62
+ROUND_MARK_W = 0.52
 
-    # Transparent icon
-    icon_trans = icon_src.copy()
-    for pt in visited:
-        icon_trans.putpixel(pt, (0, 0, 0, 0))
 
-    # Anti-alias transition pixels
-    for x, y in list(visited):
-        for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
-            nx, ny = x + dx, y + dy
-            if 0 <= nx < w and 0 <= ny < h and (nx, ny) not in visited:
-                r, g, b, a = icon_trans.getpixel((nx, ny))
-                if r < 100 and g < 100 and b < 100:
-                    icon_trans.putpixel((nx, ny), KUMON_BLUE)
+def mode_colour(im: Image.Image, box=None) -> tuple[int, int, int]:
+    crop = im.crop(box) if box else im
+    small = crop.resize((160, 160))
+    return Counter(small.getdata()).most_common(1)[0][0]
 
-    # Blue bg icon
-    icon_blue = Image.new("RGBA", (w, h), KUMON_BLUE)
-    icon_blue.paste(icon_trans, (0, 0), icon_trans)
 
-    icon_blue.save(f"{img_dir}/icon_blue.png")
-    icon_trans.save(f"{img_dir}/icon_transparent.png")
-    print("Saved icon_blue.png and icon_transparent.png")
+def lumin(r: int, g: int, b: int) -> float:
+    return 0.299 * r + 0.587 * g + 0.114 * b
 
-    if os.path.exists(res_dir):
-        # 1. Update ic_launcher_background.xml
-        xml_path = f"{res_dir}/values/ic_launcher_background.xml"
-        os.makedirs(os.path.dirname(xml_path), exist_ok=True)
-        with open(xml_path, "w") as f:
-            f.write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n    <color name=\"ic_launcher_background\">#83CDF4</color>\n</resources>\n")
 
-        # 2. Generate mipmaps
-        densities = {
-            "ldpi": {"launcher": 36, "fg": 81},
-            "mdpi": {"launcher": 48, "fg": 108},
-            "hdpi": {"launcher": 72, "fg": 162},
-            "xhdpi": {"launcher": 96, "fg": 216},
-            "xxhdpi": {"launcher": 144, "fg": 324},
-            "xxxhdpi": {"launcher": 192, "fg": 432},
-        }
+def mark_from_white(crop: Image.Image, navy: tuple[int, int, int]) -> Image.Image:
+    """Fixed-colour mark whose alpha comes from darkness.
 
-        for density, sizes in densities.items():
-            d_dir = f"{res_dir}/mipmap-{density}"
-            os.makedirs(d_dir, exist_ok=True)
+    The source sits on white. Every white or near-white pixel — the page and the inside
+    of both bowls — becomes transparent, every dark pixel becomes the mark colour, and
+    the anti-aliased edge keeps a soft alpha. No halo, no fringe, no white plate.
+    """
+    px = crop.load()
+    w, h = crop.size
+    out = Image.new("RGBA", (w, h), navy + (0,))
+    alpha = Image.new("L", (w, h), 0)
+    ap = alpha.load()
+    hi = 245.0  # fully transparent at the page white
+    lo = 90.0  # fully opaque from here down
+    for y in range(h):
+        for x in range(w):
+            l = lumin(*px[x, y])
+            if l <= lo:
+                ap[x, y] = 255
+            elif l >= hi:
+                ap[x, y] = 0
+            else:
+                ap[x, y] = int((hi - l) * 255 / (hi - lo))
+    out.putalpha(alpha)
+    box = alpha.point(lambda p: 255 if p > 40 else 0).getbbox()
+    return out.crop(box)
 
-            l_size = sizes["launcher"]
-            im_l = icon_blue.resize((l_size, l_size), Image.Resampling.LANCZOS)
-            im_l.save(f"{d_dir}/ic_launcher.png")
 
-            mask_r = Image.new("L", (l_size, l_size), 0)
-            draw_r = ImageDraw.Draw(mask_r)
-            draw_r.ellipse((0, 0, l_size, l_size), fill=255)
-            im_round = Image.new("RGBA", (l_size, l_size), (0, 0, 0, 0))
-            im_round.paste(im_l, (0, 0), mask_r)
-            im_round.save(f"{d_dir}/ic_launcher_round.png")
+def place(mark: Image.Image, size: int, frac_w: float, bg=None) -> Image.Image:
+    canvas = Image.new("RGBA", (size, size), (bg + (255,)) if bg else (0, 0, 0, 0))
+    w = int(size * frac_w)
+    h = int(w * mark.size[1] / mark.size[0])
+    canvas.alpha_composite(mark.resize((w, h), Image.LANCZOS), ((size - w) // 2, (size - h) // 2))
+    return canvas
 
-            fg_size = sizes["fg"]
-            im_bg = Image.new("RGBA", (fg_size, fg_size), KUMON_BLUE)
-            im_bg.save(f"{d_dir}/ic_launcher_background.png")
 
-            im_fg = Image.new("RGBA", (fg_size, fg_size), (0, 0, 0, 0))
-            content_size = int(fg_size * 0.72)
-            offset = (fg_size - content_size) // 2
-            im_content = icon_trans.resize((content_size, content_size), Image.Resampling.LANCZOS)
-            im_fg.paste(im_content, (offset, offset), im_content)
-            im_fg.save(f"{d_dir}/ic_launcher_foreground.png")
+def round_icon(mark: Image.Image, size: int, frac_w: float, blue) -> Image.Image:
+    base = Image.new("RGBA", (size, size), blue + (255,))
+    mask = Image.new("L", (size * 4, size * 4), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
+    base.putalpha(mask.resize((size, size), Image.LANCZOS))
+    w = int(size * frac_w)
+    h = int(w * mark.size[1] / mark.size[0])
+    base.alpha_composite(mark.resize((w, h), Image.LANCZOS), ((size - w) // 2, (size - h) // 2))
+    return base
 
-        # 3. Splash screens
-        splash_src_path = f"{img_dir}/kumon-ledger-track-splash.png"
-        if os.path.exists(splash_src_path):
-            splash_src = Image.open(splash_src_path).convert("RGBA")
-            sw, sh = splash_src.size
-            for splash_path in glob.glob(f"{res_dir}/**/splash.png", recursive=True):
-                orig = Image.open(splash_path)
-                tw, th = orig.size
-                scale = min(tw / sw, th / sh)
-                nw, nh = int(sw * scale), int(sh * scale)
-                scaled_splash = splash_src.resize((nw, nh), Image.Resampling.LANCZOS)
 
-                canvas = Image.new("RGBA", (tw, th), KUMON_BLUE)
-                ox = (tw - nw) // 2
-                oy = (th - nh) // 2
-                canvas.paste(scaled_splash, (ox, oy), scaled_splash)
-                canvas.save(splash_path)
+def cut_out_white(im: Image.Image) -> Image.Image:
+    """Make the white page transparent by flooding from the border only.
 
-    # 4. Web icons
-    web_icon_dir = "apps/web/static/icons"
-    os.makedirs(web_icon_dir, exist_ok=True)
-    icon_blue.resize((192, 192), Image.Resampling.LANCZOS).save(f"{web_icon_dir}/icon-192.png")
-    icon_blue.resize((512, 512), Image.Resampling.LANCZOS).save(f"{web_icon_dir}/icon-512.png")
-    icon_blue.resize((64, 64), Image.Resampling.LANCZOS).save("apps/web/static/favicon.png")
+    The eyes inside the two bowls are enclosed, so the flood cannot reach them and they
+    stay white — which is what the login page and the dark theme need.
+    """
+    rgb = im.convert("RGB")
+    w, h = rgb.size
+    out = rgb.convert("RGBA")
+    px = rgb.load()
+    alpha = Image.new("L", (w, h), 255)
+    ap = alpha.load()
+    stack = [(x, 0) for x in range(w)] + [(x, h - 1) for x in range(w)]
+    stack += [(0, y) for y in range(h)] + [(w - 1, y) for y in range(h)]
+    seen = bytearray(w * h)
+    while stack:
+        x, y = stack.pop()
+        if x < 0 or y < 0 or x >= w or y >= h:
+            continue
+        i = y * w + x
+        if seen[i]:
+            continue
+        seen[i] = 1
+        r, g, b = px[x, y]
+        if min(r, g, b) < 238:
+            continue
+        ap[x, y] = 0
+        stack.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
+    out.putalpha(alpha)
+    return out
 
-    # 5. Static logo
-    logo_src_path = f"{img_dir}/Kumon Ledger Track Logo.png"
-    if os.path.exists(logo_src_path):
-        os.makedirs("apps/web/static/images", exist_ok=True)
-        logo_src = Image.open(logo_src_path)
-        logo_src.save("apps/web/static/images/logo.png")
 
-    # 6. APK Download QR Code
-    try:
-        import qrcode
-        import qrcode.image.svg
-        apk_url = "https://payment-ledger-track.vercel.app/downloads/kumon-ledger-track.apk"
-        qr = qrcode.QRCode(
-            version=1,
-            error_correction=qrcode.constants.ERROR_CORRECT_M,
-            box_size=10,
-            border=2,
-        )
-        qr.add_data(apk_url)
-        qr.make(fit=True)
-        qr.make_image(fill_color="#0F172A", back_color="#FFFFFF").save("apps/web/static/images/apk-qr.png")
-        qrcode.make(apk_url, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2).save("apps/web/static/images/apk-qr.svg")
-        print("Generated APK download QR codes (PNG & SVG)")
-    except Exception as e:
-        print("QR generation error:", e)
+def compose(W: int, H: int, group: Image.Image, frac: float, path: str, bg, cap=0.86):
+    canvas = Image.new("RGB", (W, H), bg)
+    gw = int(W * frac)
+    gh = int(gw * group.size[1] / group.size[0])
+    if gh > int(H * cap):
+        gh = int(H * cap)
+        gw = int(gh * group.size[0] / group.size[1])
+    canvas.paste(group.resize((gw, gh), Image.LANCZOS), ((W - gw) // 2, (H - gh) // 2))
+    canvas.quantize(colors=256, method=Image.Quantize.MEDIANCUT).save(path, optimize=True)
+    return canvas
 
-    print("Asset generation complete!")
+
+def main() -> None:
+    tile_art = Image.open(TILE_SRC).convert("RGB")
+    mark_art = Image.open(MARK_SRC).convert("RGB")
+    splash_art = Image.open(SPLASH_SRC).convert("RGB")
+    logo_art = Image.open(LOGO_SRC).convert("RGB")
+
+    # 1. Sampled colours.
+    blue = mode_colour(tile_art)
+    dark = mode_colour(splash_art)
+    mark_crop = mark_art.crop(MARK_BOX)
+    dark_px = [p for p in mark_crop.getdata() if lumin(*p) < 100]
+    navy = Counter(dark_px).most_common(1)[0][0]
+
+    # 2. The mark: navy fill, alpha from darkness, bowls and page transparent.
+    mark = mark_from_white(mark_crop, navy)
+
+    # 3. Adaptive layers at every density, no inset: the foreground is already 108 dp.
+    for name, size in {"mdpi": 108, "hdpi": 162, "xhdpi": 216, "xxhdpi": 324, "xxxhdpi": 432}.items():
+        out = f"{RES}/mipmap-{name}"
+        os.makedirs(out, exist_ok=True)
+        place(mark, size, ADAPTIVE_MARK_W).save(f"{out}/ic_launcher_foreground.png")
+        Image.new("RGBA", (size, size), blue + (255,)).save(f"{out}/ic_launcher_background.png")
+
+    # 4. Legacy square and round icons.
+    for name, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
+        out = f"{RES}/mipmap-{name}"
+        place(mark, size, LEGACY_MARK_W, bg=blue).convert("RGB").save(f"{out}/ic_launcher.png")
+        round_icon(mark, size, ROUND_MARK_W, blue).convert("RGB").save(f"{out}/ic_launcher_round.png")
+
+    # 5. Adaptive icon XML (no insets: the layers are already 108 dp).
+    os.makedirs(f"{RES}/mipmap-anydpi-v26", exist_ok=True)
+    for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+        with open(f"{RES}/mipmap-anydpi-v26/{name}", "w", encoding="utf-8") as fh:
+            fh.write(
+                '<?xml version="1.0" encoding="utf-8"?>\n'
+                '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                '    <background android:drawable="@mipmap/ic_launcher_background" />\n'
+                '    <foreground android:drawable="@mipmap/ic_launcher_foreground" />\n'
+                "</adaptive-icon>\n"
+            )
+
+    # 6. Splash screens: the logo group on the sampled splash blue, at every existing size.
+    group = splash_art.crop(SPLASH_GROUP_BOX)
+    group.save(f"{WEB}/static/images/brand-logo-group.png")
+    for path in glob.glob(f"{RES}/**/splash.png", recursive=True):
+        w, h = Image.open(path).size
+        compose(w, h, group, 0.40 if w >= h else 0.58, path, dark, cap=0.60)
+
+    # 7. Android 12 system splash icon: the mark from the splash art, plate removed.
+    smark = splash_art.crop(SPLASH_MARK_BOX)
+    smark_px = smark.load()
+    for name, size in {"mdpi": 120, "hdpi": 180, "xhdpi": 240, "xxhdpi": 360, "xxxhdpi": 480}.items():
+        out = f"{RES}/drawable-{name}"
+        os.makedirs(out, exist_ok=True)
+        rgba = smark.convert("RGBA")
+        alpha = Image.new("L", smark.size, 0)
+        ap = alpha.load()
+        for y in range(smark.size[1]):
+            for x in range(smark.size[0]):
+                r, g, b = smark_px[x, y]
+                d = abs(r - dark[0]) + abs(g - dark[1]) + abs(b - dark[2])
+                ap[x, y] = 0 if d <= 26 else 255 if d > 90 else int((d - 26) * 255 / 64)
+        rgba.putalpha(alpha)
+        rgba.resize((size, size), Image.LANCZOS).save(f"{out}/ic_splash_logo.png")
+
+    # 8. Web, PWA and apple-touch icons: the tile itself, which already carries the mark.
+    os.makedirs(f"{WEB}/static/icons", exist_ok=True)
+    for size, name in ((512, "icon-512.png"), (192, "icon-192.png"), (180, "apple-touch-icon.png")):
+        path = f"{WEB}/static/icons/{name}" if size != 180 else f"{WEB}/static/icons/apple-touch-icon.png"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tile_art.resize((size, size), Image.LANCZOS).save(path)
+    # Maskable icons get more padding, so a circular crop of the tile never clips the mark.
+    place(mark, 512, 0.56, bg=blue).convert("RGB").save(f"{WEB}/static/icons/icon-512-maskable.png")
+    place(mark, 192, 0.56, bg=blue).convert("RGB").save(f"{WEB}/static/icons/icon-192-maskable.png")
+    tile_art.resize((64, 64), Image.LANCZOS).save(f"{WEB}/static/favicon.png")
+    for size in (48, 72):
+        tile_art.resize((size, size), Image.LANCZOS).save(f"/tmp/icon-{size}.png")
+
+    # 9. Site logo from the white-background artwork: opaque and transparent.
+    logo = logo_art.crop(LOGO_BOX)
+    logo.save(f"{WEB}/static/images/brand-logo.png")
+    cut_out_white(logo).save(f"{WEB}/static/images/brand-logo-transparent.png")
+
+    # 10. Link preview.
+    compose(1200, 630, group, 0.46, f"{WEB}/static/images/og-preview.png", dark)
+
+    # 11. Legacy capacitor-assets sources, kept in step.
+    place(mark, 1024, ADAPTIVE_MARK_W).save(f"{WEB}/assets/icon-foreground.png")
+    Image.new("RGBA", (1024, 1024), blue + (255,)).save(f"{WEB}/assets/icon-background.png")
+    place(mark, 1024, LEGACY_MARK_W, bg=blue).convert("RGB").save(f"{WEB}/assets/icon.png")
+    compose(2732, 2732, group, 0.44, f"{WEB}/assets/splash.png", dark)
+    compose(2732, 2732, group, 0.44, f"{WEB}/assets/splash-dark.png", dark)
+
+    print(
+        "brand assets written"
+        f"\n  blue #{blue[0]:02X}{blue[1]:02X}{blue[2]:02X} (mode of launcher-tile.webp)"
+        f"\n  navy #{navy[0]:02X}{navy[1]:02X}{navy[2]:02X} (mode of the mark's dark pixels)"
+        f"\n  dark #{dark[0]:02X}{dark[1]:02X}{dark[2]:02X} (mode of splash-screen.webp)"
+        f"\n  mark {mark.size}, adaptive width {ADAPTIVE_MARK_W:.3f},"
+        f" splash mark {smark.size}, logo group {group.size}"
+    )
+
 
 if __name__ == "__main__":
     main()

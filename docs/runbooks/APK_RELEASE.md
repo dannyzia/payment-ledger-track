@@ -1,7 +1,7 @@
-# APK Release Runbook — Cosmo Ledger Track
+# APK Release Runbook — dp Ledger Track
 
 How a release-signed Android APK is produced and published. Written for the person who
-has to ship `apps/web/static/downloads/kumon-ledger-track.apk` again in three months and
+has to ship `apps/web/static/downloads/dp-ledger-track.apk` again in three months and
 does not remember what was done last time (CLT-T-102).
 
 ---
@@ -71,8 +71,8 @@ export PATH="$PATH:/home/zia/android-sdk/build-tools/34.0.0:/home/zia/android-sd
 set -a; . ./.env.local; set +a
 unset PUBLIC_DEMO_MODE                      # the app must NOT be the demo build
 
-export ANDROID_VERSION_CODE=2                # integer, increments every release
-export ANDROID_VERSION_NAME=1.0.1            # shown in Settings → Apps
+export ANDROID_VERSION_CODE=3                # integer, increments every release
+export ANDROID_VERSION_NAME=1.0.2            # shown in Settings → Apps
 export PUBLIC_API_BASE=https://payment-ledger-track.vercel.app
 export PUBLIC_DEMO_URL=https://demo.klt.digital-papyrus.com
 
@@ -116,8 +116,8 @@ The script itself refuses to finish if:
 APK=apps/web/android/app/build/outputs/apk/release/app-release-signed.apk
 
 aapt dump badging "$APK" | grep -E "^package|application-label:"
-# package com.cosmo.ledgertrack, versionCode 2, versionName 1.0.1,
-# application-label 'Kumon Ledger Track'
+# package com.cosmo.ledgertrack, versionCode 3, versionName 1.0.2,
+# application-label 'dp Ledger Track'
 
 aapt dump xmltree "$APK" AndroidManifest.xml | grep -ci debuggable   # must print 0
 unzip -Z1 "$APK" | grep -ciE '\.apk$'                                # must print 0
@@ -154,14 +154,14 @@ demo credentials and hides the APK block on the login page.
 ## 5. Publish
 
 1. Copy the verified file over the served one:
-   `cp "$APK" apps/web/static/downloads/kumon-ledger-track.apk`
+   `cp "$APK" apps/web/static/downloads/dp-ledger-track.apk`
 2. If the size changed enough to move the rounded figure, update both places that print
    it: `apps/web/src/routes/download/+page.svelte` (two occurrences) and
    `apps/web/src/lib/i18n/messages.ts` (`login.apkMeta`).
 3. Commit the APK binary plus those text changes on a `task/CLT-T-nnn` branch, open a PR,
    wait for CI, and merge only on the owner's word.
 4. Deploying `main` publishes the new file at
-   `https://payment-ledger-track.vercel.app/downloads/kumon-ledger-track.apk`. No
+   `https://payment-ledger-track.vercel.app/downloads/dp-ledger-track.apk`. No
    deployment without an owner line: `ZIA-APPROVED: <release id> <environment> <date>`.
 
 ### Key change = no update path
@@ -187,7 +187,7 @@ With a handset attached:
 ```bash
 adb devices -l
 adb uninstall com.cosmo.ledgertrack || true      # only for a pre-release debug install
-adb install apps/web/static/downloads/kumon-ledger-track.apk
+adb install apps/web/static/downloads/dp-ledger-track.apk
 adb shell am start -n com.cosmo.ledgertrack/.MainActivity
 ```
 

@@ -1,6 +1,6 @@
 {
-  "name": "Kumon Ledger Track",
-  "short_name": "Kumon Ledger",
+  "name": "dp Ledger Track",
+  "short_name": "dp Ledger",
   "description": "Offline-first payment ledger and settlement tracker",
   "start_url": "/dashboard",
   "scope": "/",
@@ -16,7 +16,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/icon-192-maskable.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
@@ -28,7 +28,7 @@
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/icon-512-maskable.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

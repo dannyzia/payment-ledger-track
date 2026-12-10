@@ -6,8 +6,8 @@
   function startDownload() {
     downloaded = true;
     const a = document.createElement('a');
-    a.href = '/downloads/kumon-ledger-track.apk';
-    a.download = 'kumon-ledger-track.apk';
+    a.href = '/downloads/dp-ledger-track.apk';
+    a.download = 'dp-ledger-track.apk';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -23,9 +23,9 @@
 </script>
 
 <svelte:head>
-  <title>Download Kumon Ledger Track Android App</title>
+  <title>Download dp Ledger Track Android App</title>
   <!-- Non-JS fallback redirect to direct APK -->
-  <meta http-equiv="refresh" content="2; url=/downloads/kumon-ledger-track.apk" />
+  <meta http-equiv="refresh" content="2; url=/downloads/dp-ledger-track.apk" />
 </svelte:head>
 
 <main class="min-h-screen flex items-center justify-center p-4 sm:p-6 lg:p-8 app-bg">
@@ -38,7 +38,7 @@
       <div class="relative">
         <img
           src="/icons/icon-192.png"
-          alt="Kumon Ledger Track App Icon"
+          alt="dp Ledger Track App Icon"
           class="w-20 h-20 rounded-2xl shadow-lg border-2 border-[#83CDF4]/50 object-cover"
         />
         <div
@@ -59,10 +59,10 @@
           <span class="coupon-tab shrink-0">Download</span>
           <div class="min-w-0">
             <h1 class="text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">
-              Kumon Ledger Track
+              dp Ledger Track
             </h1>
             <p class="text-xs text-[var(--muted)] mt-0.5">
-              Official Android APK · Version 1.0.1 · 5.3 MB
+              Official Android APK · Version 1.0.2 · 6.3 MB
             </p>
           </div>
         </div>
@@ -85,8 +85,8 @@
       <!-- Manual Download Button -->
       <div class="w-full">
         <a
-          href="/downloads/kumon-ledger-track.apk"
-          download="kumon-ledger-track.apk"
+          href="/downloads/dp-ledger-track.apk"
+          download="dp-ledger-track.apk"
           onclick={startDownload}
           class="btn-stamp w-full min-h-[48px] px-6 py-3 rounded-[var(--radius)] font-semibold text-sm flex items-center justify-center gap-2"
         >
@@ -104,7 +104,7 @@
               d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
             />
           </svg>
-          <span>Download APK (5.3 MB)</span>
+          <span>Download APK (6.3 MB)</span>
         </a>
         <p class="text-[11px] text-[var(--muted)] mt-1.5">
           If the download didn't trigger, tap the button above.
@@ -143,7 +143,7 @@
               <strong>Open downloaded file</strong>
               <p class="text-[11px] text-[var(--muted)]">
                 Tap the download notification or open <code class="font-mono text-[10px]"
-                  >kumon-ledger-track.apk</code
+                  >dp-ledger-track.apk</code
                 > from your Downloads folder.
               </p>
             </div>
@@ -179,7 +179,7 @@
         </a>
 
         <a
-          href="https://wa.me/8801613249520?text=Hello%2C%20I%20need%20help%20installing%20the%20Kumon%20Ledger%20Track%20APK."
+          href="https://wa.me/8801613249520?text=Hello%2C%20I%20need%20help%20installing%20the%20dp%20Ledger%20Track%20APK."
           target="_blank"
           rel="noopener noreferrer"
           class="text-emerald-600 dark:text-emerald-400 font-semibold hover:underline"

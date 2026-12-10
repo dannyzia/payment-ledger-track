@@ -1,4 +1,4 @@
-# Incident Response Runbook — Cosmo Ledger Track
+# Incident Response Runbook — dp Ledger Track
 
 Plan 021 §6.8. Applies to production and staging. The orchestrator/DevOps role
 leads; Zia (Owner) decides on business, money, and legal questions.

@@ -174,7 +174,7 @@ test.describe('Public surfaces', () => {
   test('01 /login — sign-in form, password toggle, APK link, support', async ({ page }) => {
     const errors = watchConsole(page);
     await visit(page, '/login');
-    await expectHeading(page, 'Kumon Ledger Track');
+    await expectHeading(page, 'dp Ledger Track');
 
     await expect(page.locator('#login-email')).toBeVisible();
     await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
@@ -192,8 +192,8 @@ test.describe('Public surfaces', () => {
     await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
 
     // Android APK entry point and its QR block.
-    const apk = page.locator('a[href="/downloads/kumon-ledger-track.apk"]');
-    await expect(apk).toHaveAttribute('download', 'kumon-ledger-track.apk');
+    const apk = page.locator('a[href="/downloads/dp-ledger-track.apk"]');
+    await expect(apk).toHaveAttribute('download', 'dp-ledger-track.apk');
     await expect(page.locator('img[src="/images/apk-qr.svg"]')).toBeVisible();
 
     // Onboarding hint: the desktop and mobile copies are mutually exclusive by
@@ -230,7 +230,7 @@ test.describe('Public surfaces', () => {
         click.call(this);
       };
     });
-    await page.route('**/downloads/kumon-ledger-track.apk', (route) =>
+    await page.route('**/downloads/dp-ledger-track.apk', (route) =>
       route.fulfill({ status: 204, body: '' }),
     );
 
@@ -239,9 +239,9 @@ test.describe('Public surfaces', () => {
     await page.evaluate(() =>
       document.querySelectorAll('meta[http-equiv="refresh" i]').forEach((meta) => meta.remove()),
     );
-    await expectHeading(page, 'Kumon Ledger Track');
+    await expectHeading(page, 'dp Ledger Track');
 
-    const apk = page.locator('a[href="/downloads/kumon-ledger-track.apk"][download]');
+    const apk = page.locator('a[href="/downloads/dp-ledger-track.apk"][download]');
     await expect(apk.first()).toBeVisible();
     await expect(
       page.getByText(/Starting download automatically|download has started/i),

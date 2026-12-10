@@ -1,4 +1,4 @@
-# Deployment Rollback Runbook — Cosmo Ledger Track
+# Deployment Rollback Runbook — dp Ledger Track
 
 Plan 021 §6.9. Web rollback is a Vercel dashboard action; database rollback is
 a forward fix, never a destructive reversal (AGENTS.md Rule 4, Rule 18).

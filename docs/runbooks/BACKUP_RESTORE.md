@@ -1,4 +1,4 @@
-# Backup, Restore and Retention Runbook — Cosmo Ledger Track
+# Backup, Restore and Retention Runbook — dp Ledger Track
 
 Last audited: 2026-12-04 on `task/CLT-T-094`. **One** recovery path
 exists once the pipeline is green: the off-Supabase encrypted archive, copied by
