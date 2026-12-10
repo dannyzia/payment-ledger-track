@@ -3,7 +3,7 @@
 The five Supabase Auth emails are **not stored in this repository**. They live only in the
 Supabase dashboard, under **Authentication → Emails**, in each project. Changing them needs
 a person with dashboard access, twice: once for the **production** project
-(`tobobydowcglgmpsrmui`...) and once for the **demo** project.
+(`tobobydowcglgmpsrxui`) and once for the **demo** project.
 
 This file is the source of truth for the wording. Paste from here, do not retype.
 

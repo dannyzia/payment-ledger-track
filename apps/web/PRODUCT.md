@@ -43,7 +43,7 @@ An offline-first payment ledger purpose-built for Bangladesh after-school educat
 ## Brand Commitments
 
 - **Name: "dp Ledger Track"** — renamed from "Kumon Ledger Track" by Zia, 2026-12-09 (dp = Digital Papyrus, version 1.0.2). The repo/package/docs names ("Cosmo Ledger Track", `payment-ledger-track`, key `CLT`), the domain `klt.digital-papyrus.com` and the Android package `com.cosmo.ledgertrack` are internal engineering identifiers, not the user-facing brand; the Android app label, i18n catalog, `/download` page, and logo carry the dp name.
-- Kumon branding is a binding identity commitment; brand assets live in `docs/Images/` (logo, splash, icon variants, animation) and `apps/web/static/` (favicon, icons). The Android notification tint uses Kumon blue `#2B4C7E`.
+- dp branding is a binding identity commitment: navy `#0D1B32` mark, launcher blue `#47C6FD`, splash blue `#004E98`. Sources live in `apps/web/assets/brand/` (copies of `docs/Images/dp/New/`); all generated assets come from `scripts/generate-android-assets.py`. The Android notification tint stays `#2B4C7E`.
 - Voice/personality: no confirmed voice guideline exists yet — do not invent one.
 
 ## Evidence on Hand
