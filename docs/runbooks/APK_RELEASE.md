@@ -155,11 +155,11 @@ demo credentials and hides the APK block on the login page.
 
 1. Copy the verified file over the served one:
    `cp "$APK" apps/web/static/downloads/dp-ledger-track.apk`
-2. If the size changed enough to move the rounded figure, update both places that print
-   it: `apps/web/src/routes/download/+page.svelte` (two occurrences) and
-   `apps/web/src/lib/i18n/messages.ts` (`login.apkMeta`).
-3. Commit the APK binary plus those text changes on a `task/CLT-T-nnn` branch, open a PR,
-   wait for CI, and merge only on the owner's word.
+2. Nothing to edit by hand: the size printed on the login page (`login.apkMeta`) and on
+   `/download` (two places) comes from `virtual:apk-size`, which `apps/web/vite.config.ts`
+   fills from this file's byte count at build time (decimal MB, one decimal place).
+3. Commit the APK binary on a `task/CLT-T-nnn` branch, open a PR, wait for CI, and merge
+   only on the owner's word.
 4. Deploying `main` publishes the new file at
    `https://payment-ledger-track.vercel.app/downloads/dp-ledger-track.apk`. No
    deployment without an owner line: `ZIA-APPROVED: <release id> <environment> <date>`.

@@ -269,8 +269,10 @@
               <div
                 class="p-3.5 rounded-2xl bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/25 flex flex-col gap-3"
               >
-                <!-- Top Row: Icon, App Info & Download Button -->
-                <div class="flex items-center justify-between gap-3">
+                <!-- Top Row: Icon, App Info & Download Button.
+                     Below `sm` the button drops under the label: side by side it left the
+                     text 63 px wide at 360-390 px, so the name and the size were clipped. -->
+                <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div class="flex items-center gap-2.5 min-w-0">
                     <div
                       class="w-9 h-9 rounded-xl bg-[#83CDF4] text-white flex items-center justify-center shrink-0 shadow-sm"
@@ -282,10 +284,10 @@
                       </svg>
                     </div>
                     <div class="min-w-0">
-                      <div class="text-xs font-bold text-[var(--ink)] truncate">
+                      <div class="text-xs font-bold text-[var(--ink)] leading-snug break-words">
                         {messages.login.apkTitle}
                       </div>
-                      <div class="text-[11px] text-[var(--muted)] truncate">
+                      <div class="text-[11px] text-[var(--muted)] leading-snug break-words">
                         {messages.login.apkMeta}
                       </div>
                     </div>
@@ -294,7 +296,7 @@
                   <a
                     href="/downloads/dp-ledger-track.apk"
                     download="dp-ledger-track.apk"
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 font-semibold text-xs transition-opacity shadow-sm shrink-0 min-h-[44px]"
+                    class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 font-semibold text-xs transition-opacity shadow-sm shrink-0 min-h-[44px] self-start sm:self-auto"
                   >
                     <svg
                       xmlns="http://www.w3.org/2000/svg"

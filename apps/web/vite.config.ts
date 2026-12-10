@@ -1,8 +1,34 @@
+import { statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { SvelteKitPWA } from '@vite-pwa/sveltekit';
 import { defineConfig } from 'vitest/config';
+import type { Plugin } from 'vite';
 import { devOfflineShell } from './dev-offline-sw';
+
+const APK_PATH = fileURLToPath(new URL('./static/downloads/dp-ledger-track.apk', import.meta.url));
+const APK_MODULE_ID = 'virtual:apk-size';
+
+/**
+ * The download size printed on the login and download pages is read from the APK that
+ * ships in `static/downloads/`, so a new release cannot leave a stale figure behind.
+ * Decimal MB (1 MB = 1,000,000 B), one decimal place, resolved at build time.
+ */
+function apkSize(): Plugin {
+  return {
+    name: 'clt-apk-size',
+    resolveId(id) {
+      return id === APK_MODULE_ID ? `\0${APK_MODULE_ID}` : null;
+    },
+    load(id) {
+      if (id !== `\0${APK_MODULE_ID}`) return null;
+      const bytes = statSync(APK_PATH).size;
+      const label = `${(bytes / 1_000_000).toFixed(1)} MB`;
+      return `export const APK_BYTES = ${bytes};\nexport const APK_SIZE_LABEL = ${JSON.stringify(label)};\n`;
+    },
+  };
+}
 
 export default defineConfig({
   // Server-private env (SUPABASE_SERVICE_ROLE_KEY, bootstrap owner creds)
@@ -20,6 +46,7 @@ export default defineConfig({
     // Dev-only worker (/dev-offline-sw.js) so an offline reload can be exercised
     // locally; production precaching stays with SvelteKitPWA below.
     devOfflineShell(),
+    apkSize(),
     tailwindcss(),
     sveltekit(),
     SvelteKitPWA({
