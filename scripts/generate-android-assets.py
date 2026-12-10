@@ -48,9 +48,10 @@ SPLASH_GROUP_BOX = (222, 967, 1322, 1754)
 # logo on white inside logo-source.webp (2048x2048)
 LOGO_BOX = (549, 673, 1515, 1361)
 
-# The adaptive foreground must fit inside the 61% circular mask: the mark's box is
-# scaled so that its corners stay inside that circle (max side 0.61 / sqrt(2)).
-ADAPTIVE_MARK_W = 0.61 / 2**0.5
+# The adaptive foreground must fit inside the 61% circular mask. Zia chose 0.56 of
+# the 108 dp canvas: it matches the maskable web icon, the mark reads 30% wider than
+# the inscribed-square width (0.61 / sqrt(2)), and no mark pixel leaves the circle.
+ADAPTIVE_MARK_W = 0.56
 LEGACY_MARK_W = 0.62
 ROUND_MARK_W = 0.52
 

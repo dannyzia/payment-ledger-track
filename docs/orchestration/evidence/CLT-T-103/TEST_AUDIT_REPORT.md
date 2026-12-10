@@ -301,3 +301,36 @@ Open decision for you (icon size, measured, nothing changed):
 - My recommendation: `0.56`. It matches the maskable PWA icons, adds 10.886 px of margin to
   the circle, and makes the launcher mark 30% wider than today (`0.56 / 0.431`). It needs a
   generator change, a rebuild, a reinstall and new captures, so I have not touched it.
+
+---
+
+## 9. Amendment, 2026-12-10: mark width `0.56` and the final APK
+
+Zia chose `0.56`. The sections above record the earlier build and stay as written; this
+section records what changed after them.
+
+| Item | Command | Result | Status |
+| --- | --- | --- | --- |
+| Generator mark width | `scripts/generate-android-assets.py` line 53 | `ADAPTIVE_MARK_W = 0.56` | Verified |
+| Assets rebuilt | `python3 scripts/generate-android-assets.py` | exit 0, `adaptive width 0.560` | Verified |
+| Pixel test, 432 px foreground | `mipmap-xxxhdpi/ic_launcher_foreground.png`, alpha > 0 | farthest mark pixel 121.912 px, circle radius 131.760 px, 0 pixels outside, margin 9.848 px (2.280% of canvas) | Verified |
+| Pixel test, 108 px foreground | `mipmap-mdpi/ic_launcher_foreground.png` | farthest mark pixel 30.992 px, circle radius 32.940 px, 0 pixels outside, margin 1.948 px | Verified |
+| APK build | `./scripts/build-android.sh --apk` | exit 0, `SUCCESS: Signed APK ready` | Verified |
+| APK size and hash | `stat -c %s`, `sha256sum` | 6,634,946 B, `7cf8ccd84ebc9fdc336f488d3e3c5b9cb46c96d4455b5a8bcc39887b97199c7c` | Verified |
+| `aapt` badging | `aapt dump badging` | `com.cosmo.ledgertrack`, code 3, `1.0.2`, label `dp Ledger`, no debuggable attribute | Verified |
+| Signature | `apksigner verify --print-certs` | `1d80544b2abaa73c709eab581c0935a229ed8e37ed1e27796aa577a9b75a3a4f` | Verified |
+| Nested APK | `unzip -Z1 … \| grep -iE '\.apk$'` | no match | Verified |
+| Baked Supabase origin | grep over `assets/public` | `tobobydowcglgmpsrxui.supabase.co` in 1 file | Verified |
+| Old project ref | same grep | `iqvkylawsjsbbhaugvjz` in 0 files | Verified |
+| Demo password | same grep | `DemoLedger2026` in 0 files | Verified |
+| Old names | same grep | `Kumon Ledger Track` 0, `Cosmo Ledger Track` 0; `dp Ledger Track` 41, `v1.0.2 Production` 1 | Verified |
+| Install over 1.0.2 | `adb install -r` | `Success`; version 1.0.2 / code 3; `firstInstallTime 2026-12-07 20:50:50` kept, `lastUpdateTime 2026-12-10 16:49:38` | Verified |
+| Maestro flows 01-04 | `tests/maestro/run-live-device.sh` | every step COMPLETED, exit 0, 22 screenshots in `test-results/maestro-device/` | Verified |
+| Screenshots | `adb exec-out screencap` | `artwork/launcher-drawer-device.png`, `artwork/splash-inapp-device.png`, `artwork/login-device.png` | Verified |
+
+Evidence refreshed from the shipped layers: `icon-mask-checks.png` (five masks at `0.56`),
+`artwork/icon-48-zoom.png` and `artwork/icon-72-zoom.png` (the 48 px and 72 px launcher PNGs at
+8x and 6x), `artwork/icon-mark-fit-056-vs-0609.png` (replaces the `0.431` comparison).
+
+Not run in this amendment: Playwright, the vitest suite and the browser favicon check. The
+flows were run as they are; no flow was edited.
