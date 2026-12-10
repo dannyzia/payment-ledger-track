@@ -559,7 +559,7 @@
             class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-[var(--surface)] px-3 text-[var(--ink)]"
             bind:value={cloneRatesFromCenterId}
           >
-            <option value="">Default (42% Kumon baseline)</option>
+            <option value="">Default (42% baseline)</option>
             {#each centers as c (c.id)}
               <option value={c.id}>{c.code} — {c.name}</option>
             {/each}

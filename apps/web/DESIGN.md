@@ -1,5 +1,5 @@
 ---
-name: Kumon Ledger Track
+name: dp Ledger Track
 description: Jet-Age Coupon Wallet — a payment ledger that files every payment as a stamped carbon stub in the month's wallet.
 colors:
   stock-ground: "#F2F3F0"
@@ -124,7 +124,7 @@ components:
      src/routes/(app)/entries/new/+page.svelte; verified captures in
      .impeccable/review/{desktop,mobile,download}.png. -->
 
-# Design System: Kumon Ledger Track
+# Design System: dp Ledger Track
 
 ## Overview
 

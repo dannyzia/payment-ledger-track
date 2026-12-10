@@ -25,7 +25,7 @@ The split preview's arithmetic is the product's core proof (exact integer poisha
 - UI strings live in `src/lib/i18n/messages.ts` — no strings outside the catalog.
 - Controls stay standard mobile/web controls; the world dresses type, palette, density, and its signature move only — never navigation or control anatomy (Operate rule).
 - Existing behavior and tests must keep passing (`pnpm test`, `pnpm typecheck`); entries/new's semantics (outbox save, offline state, validation errors) are untouched.
-- Kumon Ledger Track name and assets stay binding (PRODUCT.md).
+- dp Ledger Track name and assets stay binding (PRODUCT.md).
 
 ## Chosen direction & memorable moment
 
@@ -35,7 +35,7 @@ The split preview's arithmetic is the product's core proof (exact integer poisha
 
 - Rollout order for the remaining surfaces (dashboard next is the natural second).
 - Dark-theme rendition of the navy/red world (committed in tokens; may tune during rollout).
-- Kumon logo placement in the coupon head (asset exists; not required on this screen).
+- Logo-group placement in the coupon head (asset exists; not required on this screen).
 
 ## Direction contract
 
@@ -45,7 +45,7 @@ OWN-WORLD: Carrier navy #0D1B3D owns whole regions (top band, bottom tab bar); j
 
 STORY: A staffer understands in seconds: this screen files a payment as a numbered carbon stub into the month's wallet; a voided entry is stamped VOID, never deleted; a closed month carries the seal; nothing behind a filed stub can silently change.
 
-FIRST VIEWPORT: Phone 390×844 — navy app band ("Kumon Ledger Track" + MHK chip, red date flag NOV 23 riding the right edge); the coupon card with a notched ENTRY tab-cap head carrying serial E-MHK-202611-000042; received-from and programme fields; gross ৳ 8,500.00 as the hero figure in carbon purple mono; segmented method control with bKash selected and a TrxID fare box carrying the customer-paid tag; the hairline fare-box split (VAT ৳1,108.70 · Commission ৳3,570.00 · bKash charge ৳97.75 customer-paid · Net ৳3,723.55); a dashed tear-off perforation; the red STAMP & FILE primary action; the five-tab navy bottom bar with New active.
+FIRST VIEWPORT: Phone 390×844 — navy app band ("dp Ledger Track" + MHK chip, red date flag NOV 23 riding the right edge); the coupon card with a notched ENTRY tab-cap head carrying serial E-MHK-202611-000042; received-from and programme fields; gross ৳ 8,500.00 as the hero figure in carbon purple mono; segmented method control with bKash selected and a TrxID fare box carrying the customer-paid tag; the hairline fare-box split (VAT ৳1,108.70 · Commission ৳3,570.00 · bKash charge ৳97.75 customer-paid · Net ৳3,723.55); a dashed tear-off perforation; the red STAMP & FILE primary action; the five-tab navy bottom bar with New active.
 
 FORM: jet-age ticket-wallet challenger — dealt third of six in the hand, chosen over the assigned Counterfoil Book (same coupon family; the carrier styling is the rendition Zia picked, 2026-11-23). seed: e335f1c6921f8de6
 

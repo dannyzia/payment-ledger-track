@@ -17,7 +17,7 @@ elif [[ "${1:-}" == "--aab" ]]; then
   BUILD_MODE="aab"
 fi
 
-echo "=== Cosmo Ledger Track: Android Packaging Pipeline [Mode: ${BUILD_MODE^^}] ==="
+echo "=== dp Ledger Track: Android Packaging Pipeline [Mode: ${BUILD_MODE^^}] ==="
 
 # 1. Enforce strict configuration of PUBLIC_API_BASE for native builds
 if [[ -z "${PUBLIC_API_BASE:-}" ]]; then
