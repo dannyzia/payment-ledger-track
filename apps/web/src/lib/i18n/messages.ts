@@ -1,3 +1,5 @@
+import { APK_SIZE_LABEL } from 'virtual:apk-size';
+
 export const messages = {
   app: {
     title: 'dp Ledger Track',
@@ -36,7 +38,8 @@ export const messages = {
     tryDemoHint: 'Opens in your browser. Web-only: not part of the Android app. No sign-up.',
     iconAlt: 'dp Ledger Track Icon',
     apkTitle: 'Android App (APK)',
-    apkMeta: 'Direct Install · 6.3 MB',
+    // Read from the shipped APK at build time (vite.config.ts `clt-apk-size`).
+    apkMeta: `Direct Install · ${APK_SIZE_LABEL}`,
     downloadApk: 'Download APK',
     qrAlt: 'Scan QR code to download Android App',
     qrTitle: 'Scan to Download on Phone',
