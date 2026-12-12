@@ -13,6 +13,7 @@
     ?t=12000                open paused at 12 s
     ?paused=1               open paused at 0
     ?loop=1                 restart at the end
+    ?lang=bn                play the Bengali captioned cut (SCENES_BN)
   Space = pause / play. Left / right arrows = -/+ 1 s while paused.
 
   Stills come from ./shots (made by capture-tour.spec.ts). A missing still shows a labelled
@@ -44,7 +45,26 @@
           -apple-system,
           'Segoe UI',
           Roboto,
+          'Noto Sans Bengali',
+          'Hind Siliguri',
           sans-serif;
+      }
+      /* Bengali glyphs carry their own width; the Latin tracking and line height crowd them. */
+      body.bn .kicker {
+        letter-spacing: 0.02em;
+      }
+      body.bn .title {
+        font-size: 84px;
+        line-height: 1.18;
+      }
+      body.bn .big {
+        font-size: 112px;
+        line-height: 1.16;
+      }
+      body.bn .sub,
+      body.bn .lead,
+      body.bn .not {
+        line-height: 1.6;
       }
 
       #stage {
@@ -209,7 +229,7 @@
 
     <script>
       /* ---------- edit here ---------- */
-      const SCENES = [
+      const SCENES_EN = [
         {
           id: 'intro',
           dur: 3000,
@@ -310,6 +330,116 @@
            <div class="cta">Reply to this message</div>`,
         },
       ];
+
+      /*
+        Bengali captioned cut. Same ids, timings and stills as SCENES_EN; the lines follow
+        the Bengali outreach copy (marketing/outreach/*-bn.txt). Open with ?lang=bn.
+      */
+      const SCENES_BN = [
+        {
+          id: 'intro',
+          dur: 3000,
+          type: 'center',
+          html: `<div class="big">dp<br><em>Ledger Track</em></div>
+           <div class="lead">আপনার পেমেন্টের খাতা, এখন ফোনে।</div>`,
+        },
+
+        {
+          id: 'entry',
+          dur: 7000,
+          type: 'phone',
+          kicker: 'নতুন এন্ট্রি',
+          title: 'একটি অঙ্ক লিখুন।<br>সব কাটতি দেখুন।',
+          sub: 'বিকাশ, কার্ড বা ক্যাশ বেছে নিন। সেভ করার আগেই হিসাব দেখুন।',
+          shots: ['03a-entry-empty', '03b-entry-method', '03c-entry-breakdown'],
+        },
+
+        {
+          id: 'offline',
+          dur: 4500,
+          type: 'phone',
+          kicker: 'ইন্টারনেট ছাড়া',
+          title: 'নেট নেই?<br>কাজ চলুক।',
+          sub: 'এন্ট্রি ফোনে সেভ হয়, নেট এলে নিজে থেকেই সিঙ্ক হয়।',
+          shots: ['04-offline-saved'],
+        },
+
+        {
+          id: 'ledger',
+          dur: 5000,
+          type: 'phone',
+          kicker: 'লেজার',
+          title: 'প্রতিটি পেমেন্ট,<br>খুঁজে পাওয়া যায়।',
+          sub: 'নাম, রেফারেন্স, তারিখ বা মেথড দিয়ে যেকোনো এন্ট্রি খুঁজুন।',
+          shots: ['05-ledger', '05b-ledger-filters'],
+        },
+
+        {
+          id: 'dashboard',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'ড্যাশবোর্ড',
+          title: 'এই মাসের<br>হিসাব এক নজরে।',
+          sub: 'মোট আদায় আর যা নজর দিতে হবে, এক স্ক্রিনে।',
+          shots: ['02-dashboard'],
+        },
+
+        {
+          id: 'settlements',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'সেটেলমেন্ট',
+          title: 'কত দিতে হবে,<br>কখন দিতে হবে।',
+          sub: 'মাসিক দায় শুরুর দিন থেকে পরিশোধ পর্যন্ত।',
+          shots: ['06-settlements'],
+        },
+
+        {
+          id: 'reconcile',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'স্টেটমেন্ট মিলানো',
+          title: 'স্টেটমেন্ট<br>মিলিয়ে নিন।',
+          sub: 'বিকাশ ও ব্যাংক স্টেটমেন্ট আপনার লেজারের সঙ্গে মিলিয়ে দেখুন।',
+          shots: ['07-reconcile'],
+        },
+
+        {
+          id: 'control',
+          dur: 4000,
+          type: 'phone',
+          kicker: 'অ্যাডমিন',
+          title: 'নিয়ন্ত্রণ<br>আপনার হাতেই।',
+          sub: 'আপনার স্টাফ, আপনার রেট, আপনার ডিভাইস।',
+          shots: ['10b-admin-rates'],
+        },
+
+        {
+          id: 'not',
+          dur: 5000,
+          type: 'center',
+          html: `<div class="big" style="font-size:84px">এটা<br><em>কী নয়</em></div>
+           <div class="nots">
+             <div class="not"><b>&#x2715;</b>অ্যাকাউন্টিং সফটওয়্যার নয়</div>
+             <div class="not"><b>&#x2715;</b>পেমেন্ট গেটওয়ে নয়</div>
+             <div class="not"><b>&#x2715;</b>Google Play-তে নেই</div>
+             <div class="not"><b>&#x2715;</b>খোলা সাইন-আপ নেই</div>
+           </div>`,
+        },
+
+        {
+          id: 'cta',
+          dur: 4000,
+          type: 'center',
+          html: `<div class="big" style="font-size:88px">আপনার <em>সেন্টারের</em><br>জন্য চান?</div>
+           <div class="lead">আপনার সেন্টারের নাম, ঠিকানা ও মালিকের ইমেইল রিপ্লাই করুন। আমি সেট আপ করে দেব।</div>
+           <div class="cta">এই মেসেজেই রিপ্লাই দিন</div>`,
+        },
+      ];
+
+      const LANG = new URLSearchParams(location.search).get('lang') === 'bn' ? 'bn' : 'en';
+      const SCENES = LANG === 'bn' ? SCENES_BN : SCENES_EN;
+      if (LANG === 'bn') document.body.classList.add('bn');
       /* ------------------------------- */
 
       const FADE_IN = 500,
