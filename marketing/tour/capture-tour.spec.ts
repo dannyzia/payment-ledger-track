@@ -208,6 +208,25 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: path.join(SHOTS, `${name}.png`) });
 }
 
+/**
+ * Removes two app-side gaps from the dashboard still (README "Known gaps"): the
+ * prior-month delta lines compare against an empty month and read "+100.0%", and the
+ * floating NEW ENTRY pill sits on the trend card. Capture-time only — the app is not
+ * changed, and the next page load puts both back.
+ */
+async function tidyDashboard(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    for (const mark of document.querySelectorAll('span')) {
+      if (!/^vs \d{4}-\d{2}$/.test((mark.textContent ?? '').trim())) continue;
+      const line = mark.parentElement;
+      if (line) line.style.display = 'none';
+    }
+    const pill = document.querySelector('#floating-action-menu');
+    const dock = pill?.parentElement as HTMLElement | null;
+    if (dock) dock.style.display = 'none';
+  });
+}
+
 async function visit(page: Page, route: string, heading: string | RegExp): Promise<void> {
   await page.goto(route, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1, name: heading }).last()).toBeVisible({
@@ -323,16 +342,15 @@ test('1. seed the demo ledger', async ({ page }) => {
 });
 
 test('2. capture the tour', async ({ page, context }) => {
-  // 01 sign-in, signed out
-  await page.goto('/login', { waitUntil: 'domcontentloaded' });
-  await dismissUpdateGate(page, '/login');
-  await shot(page, '01-login');
+  // No login still: the demo login panel prints the demo credentials on purpose, and a
+  // screenshot of it would put them in the repository. The tour does not use this screen.
   await signIn(page);
   await assertDemoCenter(page);
 
   // 02 dashboard
   await visit(page, '/dashboard', /Executive Summary/);
   await expect(syncIndicator(page)).toContainText('Synced', { timeout: 60_000 });
+  await tidyDashboard(page);
   await shot(page, '02-dashboard');
 
   // 03 new entry: empty -> method chosen -> live breakdown
@@ -372,9 +390,10 @@ test('2. capture the tour', async ({ page, context }) => {
     await expect(page.locator('#input-customer')).toHaveValue('', { timeout: 15_000 });
     await shot(page, '04-offline-saved');
 
+    // 04b-reconnected is not shot on purpose: the pill reads "Online" while the banner
+    // still says "pending background sync", and the tour does not use it.
     await context.setOffline(false);
     await expect(syncIndicator(page)).toContainText('Synced', { timeout: 90_000 });
-    await shot(page, '04b-reconnected');
   }
 
   // 05 ledger + filters
