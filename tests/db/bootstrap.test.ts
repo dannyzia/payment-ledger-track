@@ -60,8 +60,9 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
       }
     });
 
-    it('verifies all 20 public tables exist in database', async () => {
+    it('verifies all 21 public tables exist in database', async () => {
       const expectedTables = [
+        'app_releases',
         'app_settings',
         'audit_log',
         'center_counters',

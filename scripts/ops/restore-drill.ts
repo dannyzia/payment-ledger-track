@@ -7,6 +7,7 @@ import { createRcloneIo, parseBackupRemotes, writeRcloneConfig } from './backup-
 
 export const EXPECTED_PUBLIC_TABLES = [
   'centers',
+  'app_releases',
   'center_counters',
   'profiles',
   'devices',
