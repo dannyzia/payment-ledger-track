@@ -698,3 +698,104 @@ The file must stay untracked. Share its shape, never its value.
 
 `stitch` uses `STITCH_API_KEY` in `env`, also plaintext. It is not a Supabase credential and no action is
 taken here. Rotate it if the file ever leaves this machine.
+
+---
+
+## 16. Vercel MCP verification round (2026-12-14, read-only)
+
+Every call below was a read. No environment variable, deployment, alias, domain or protection setting was
+created, changed or deleted. No secret value was read into this report.
+
+### 16.1 Tools used
+
+| MCP operation | Purpose | Result |
+|---|---|---|
+| `GET_TEAMS` | team scope and default protection | team `Digital-Papyrus`, `team_3WzuN0v25RqzuLSk5zAJK2TL`, plan hobby, role OWNER |
+| `GET_PROJECT2` | project settings and full env list | project `payment-ledger-track`, `prj_A5hmfgP4GaF3uBKZ1LSn3hiRNmqQ`, `gitForkProtection: true` |
+| `GET_DEPLOYMENTS` (preview) | recent preview builds | five READY previews, newest `9cea44b` |
+| `GET_DEPLOYMENT` | the fixed smoke-test build | `dpl_DYtoyyvyyZZygvedBdRGdrjnEs9F`, sha `b02c362`, environment `preview`, `READY` |
+| `GET_DEPLOYMENT_EVENTS2` (build, 5xx) | build errors | none; `Build Completed in /vercel/output [49s]`, `Deployment completed`. One expected warning: `pg-native` / `pg-cloudflare` not resolvable, which the app never loads |
+
+### 16.2 Deployment protection
+
+| Item | Observed |
+|---|---|
+| Team default | `ssoProtection.deploymentType = all_except_custom_domains` |
+| Fixed preview URL | `GET /login` → `302` → `vercel.com/sso-api` |
+| Branch alias | `GET /login` → `302` → `vercel.com/sso-api` |
+| Change made | none. Protection stays on |
+
+### 16.3 Environment matrix, by target
+
+| Name | Entry id | Targets | Type | Service |
+|---|---|---|---|---|
+| `SUPABASE_URL` | `Lf7StoH1sTT72MtL` | production | encrypted | production project |
+| `PUBLIC_SUPABASE_URL` | `u33XgiE3Mh5Wc7iL` | production | encrypted | production project |
+| `SUPABASE_ANON_KEY` | `DQoA16ErVcxFUwHa` | production | sensitive | production project |
+| `PUBLIC_SUPABASE_ANON_KEY` | `Dy1SNZhDk9Svs3iz` | production | encrypted | production project |
+| `SUPABASE_SERVICE_ROLE_KEY` | `2atBfhXVcQBoPniJ` | production | sensitive | production project |
+| `DATABASE_URL` | `sdDTC4hl75GfBeCF` | production | sensitive | production database |
+| `DIRECT_DATABASE_URL` | `B5viW3nOuTQAVT2u` | production | sensitive | production database |
+| `SUPABASE_URL` | `2CDMnos5N22QPEdT` | preview, development | encrypted | staging project |
+| `PUBLIC_SUPABASE_URL` | `tJRfmEAt6SILHCnX` | preview, development | encrypted | staging project |
+| `SUPABASE_ANON_KEY` | `eLd2FQMoMutPJLnQ` | preview, development | encrypted | staging project |
+| `PUBLIC_SUPABASE_ANON_KEY` | `r7G99BHoQyKpw6oK` | preview, development | encrypted | staging project |
+| `SUPABASE_SERVICE_ROLE_KEY` | `RFTfibclXpiX7Wvi` | preview, development | encrypted | staging project |
+| `DATABASE_URL` | `O8Maqp5RkGEgR6rU` | preview, development | encrypted | staging pooler |
+| `DIRECT_DATABASE_URL` | `1FAATxulLE0MqbAO` | preview, development | encrypted | staging direct |
+| `NODE_ENV` | `dww5rUjycdV1C9Eh` | production, preview, development | sensitive | not a credential |
+| `NODE_TLS_REJECT_UNAUTHORIZED` | `JLtlGCDdA400ToGo` | production | sensitive | not a credential |
+| `PUBLIC_DEMO_URL` | `j0i0StO4Zm6WCdsA` | production, preview | plain | public demo link |
+
+Conclusions:
+
+- **Production uses production credentials only.** All seven Supabase entries that include `production`
+  hold the production project, and none of them lists `preview` or `development`.
+- **Preview and Development use staging credentials only.** The seven staging entries are the only entries
+  whose target list contains `preview` or `development` for those names, and none of them lists
+  `production`.
+- **No production database connection or privileged key reaches Preview or Development.** `DATABASE_URL`,
+  `DIRECT_DATABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are split exactly that way.
+- **Development has no deployment of its own.** Vercel's Development environment is consumed by the CLI
+  (`vercel dev`), and the CLI is not installed on this machine, so it cannot be exercised here. Its values
+  are the same staging entries Preview uses, which is what the matrix above proves.
+- Three staging entries are flagged `readable-secret` (service role, both database URLs). That is the
+  `encrypted`-type tradeoff already recorded in §12.5 risk 1. It is not a new finding.
+
+### 16.4 Production was not touched
+
+| Check | Result |
+|---|---|
+| Production env entries | unchanged. Their `updatedAt` is still the split time `2026-12-14T12:09:59Z` |
+| Production deployment | none made in this round |
+| `GET https://klt.digital-papyrus.com/api/v1/health` | `200` |
+| `GET https://klt.digital-papyrus.com/login` | `200` |
+| Demo project | untouched |
+
+### 16.5 Preview smoke test: still pending, and why
+
+The test needs a browser session that is already signed in to Vercel. This machine has none available to
+an agent:
+
+| Route | Finding |
+|---|---|
+| Browser MCP server | none connected. The connected set is context7, mobile-mcp, fetch, filesystem, memory, sequential-thinking, maestro, codebase-memory-mcp, rhizome-mcp and execbro; none drives a desktop browser session that holds a Vercel login |
+| `agent-browser` CLI | not installed (`command -v agent-browser` empty) |
+| Chrome DevTools port 9222 | belongs to `adb`, not to Chrome. `GET /json/version` returns nothing, so there is no CDP to attach to |
+| `google-chrome` binary | present at `/usr/bin/google-chrome`, but starting it on a fresh profile has no Vercel session, and starting it on the user's profile would disturb the running browser |
+| `vercel` CLI | not installed, so no `vercel dev` and no token-based bypass |
+
+No protection was weakened and no bypass secret was created. The step stays **pending** until you run
+§14 in your own browser.
+
+### 16.6 Configured problem found: none
+
+No Vercel setting needed a fix. The one open configuration risk is the `encrypted` type on the three
+staging secrets (§12.5 risk 1), and it is resolved by the key rotation in §13, which still needs your
+approval.
+
+### 16.7 MCP token status
+
+Unchanged since §15: the account-level token in `.mcp.json` is still valid, still plaintext, and still
+absent from git. Revocation needs the Supabase account page, which has no API call an agent can make
+without the token itself; it stays your action (§15.3).
