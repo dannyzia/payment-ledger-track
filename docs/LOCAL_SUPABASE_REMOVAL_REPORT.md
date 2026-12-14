@@ -209,12 +209,21 @@ second factor — that is expected after deleting the factor.
 
 ## 7. CI
 
-Committed on branch `task/staging-separation`; **not merged to `main`**. The workflow already
-pins Supabase CLI `1.207.0`, starts `supabase start --workdir e2e`, points `DATABASE_URL` at
-54342, and stops the stack in an `always()` step. Results of the run are recorded in
-`docs/orchestration/LEDGER.md` once the run completes.
+Committed on branch `task/staging-separation` and pushed; draft PR #29 (`main` ← `task/staging-separation`)
+was opened only to trigger the workflow, because it runs on `main` pushes and pull requests and
+never on a bare branch push. **Nothing was merged.**
 
-Nothing in the workflow now depends on a developer's `.env.local`.
+Run 49274793187 — **success** (4m26s). From its log:
+
+| Check | Evidence |
+|---|---|
+| Pinned CLI | `supabase/setup-cli@v1` with `version: 1.207.0` |
+| Its own stack | `Run supabase start --workdir e2e` → `Starting database...` |
+| Unit + DB suite | `Test Files 31 passed | 1 skipped (32)`; `Tests 343 passed | 10 skipped (353)` |
+| Stack stop | `Stopped supabase local development setup.` |
+| Lint | warnings only (`console.warn/error/info` style rules) |
+
+Nothing in the workflow depends on a developer's `.env.local`.
 
 ## 8. Outstanding issues
 
