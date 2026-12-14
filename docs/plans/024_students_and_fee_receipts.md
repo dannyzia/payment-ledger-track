@@ -413,9 +413,9 @@ work. It changes no decision in §5.
 
 The list is the remaining part of §7: the Dexie stores and the local save path (step 6),
 the client sync op `create_student` (step 7), the rate screen and the student screens
-(steps 9 and 10), the receipts and the PDF export (step 11), the Bangla keys (step 12),
-the demo seed (step 13) and the gate parity entries (step 15). The API routes exist, but
-no screen calls them yet.
+(steps 9 and 10), the fee-specific receipt rows, the full Bangla message catalog (step 12),
+the demo seed (step 13) and the gate parity entries (step 15). The API routes exist, but no
+screen calls them yet. The free-text receipt and its PDF share **are** built (§14.5).
 
 ### 14.3 The PDF spike (item 1 of the 2026-12-14 instruction)
 
@@ -433,3 +433,25 @@ Photos are **not** in the archive. `docs/runbooks/BACKUP_RESTORE.md` §9 says so
 why: a photo is not a money record, the student row keeps everything a receipt needs,
 and adding a second bucket to the archive needs its own drill. The alternative — extend
 the drill now — was rejected because it would ship an untested change to the backup path.
+
+### 14.5 The receipt PDF and the share (item 4 of the 2026-12-14 instruction, step 11)
+
+Step 11 is built for the free-text entry path: `/receipts/[id]` reads the entry from Dexie,
+shows the A5 sheet, and `Share PDF` writes `receipt-<entry number>.pdf` to the app cache and
+opens the Android share sheet (WhatsApp, Gmail, `Copy to…`, a printer app). `receiptPrints`
+(Dexie v2) records each print, so a reprint stamps `Duplicate`; a voided entry stamps `Void`.
+
+Where the plan asked for one embedded font and one text path, the build has two:
+
+- Latin, digits and amounts are real PDF text with Noto Sans Bengali embedded as a CID
+  TrueType subset (`pdffonts` reports `NotoBengali … emb yes`).
+- Bangla is rasterised from a canvas at about 500 dpi. jsPDF places one glyph per code point
+  and does no OpenType shaping, so an embedded-font run printed `শিক্ষার্থীর` as
+  `শকিষার্থীর`. Only the WebView shapes Bengali correctly. A receipt that is a picture in
+  places prints right everywhere, which matters more than selectable text.
+
+Verified on the Redmi (2026-12-14, APK `1.1.0-receipt`, versionCode 5): entry
+`E-202612-000001`, share sheet opened with the PDF, `Copy to…` saved it to Download, and the
+pulled file renders correct Bangla with the font embedded. The fee-specific rows (head,
+period, guardian, roll) print once the student screens exist (§14.2); until then they are
+absent and the roll reads `#PENDING`.

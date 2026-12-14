@@ -218,6 +218,17 @@ export interface CachedAppSettings {
   updated_at: string;
 }
 
+/**
+ * CLT-T-105 (plan 024 §8.5): one row per receipt print. The record is local, so the
+ * `Duplicate` stamp is per device — an accepted Phase 1 gap (§9.1).
+ */
+export interface LocalReceiptPrint {
+  id: string;
+  entry_id: string;
+  printed_at: string;
+  device_id?: string | undefined;
+}
+
 export class CosmoDatabase extends Dexie {
   entries!: Table<LocalEntry, string>;
   outbox!: Table<LocalOutboxOp, string>;
@@ -233,6 +244,7 @@ export class CosmoDatabase extends Dexie {
   rejectedOps!: Table<CachedRejectedOp, string>;
   meta!: Table<CachedMeta, string>;
   appSettings!: Table<CachedAppSettings, string | boolean>;
+  receiptPrints!: Table<LocalReceiptPrint, string>;
 
   constructor(databaseName: string = 'CosmoLedgerTrackDB') {
     super(databaseName);
@@ -255,6 +267,11 @@ export class CosmoDatabase extends Dexie {
       rejectedOps: 'opId, status, rejected_at',
       meta: 'key',
       appSettings: 'id',
+    });
+
+    // v2 (CLT-T-105): receipt prints. A reprint shows `Duplicate`.
+    this.version(2).stores({
+      receiptPrints: 'id, entry_id, printed_at',
     });
   }
 }

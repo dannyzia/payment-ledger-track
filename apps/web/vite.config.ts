@@ -116,6 +116,7 @@ export default defineConfig({
       'tests/calc/**/*.test.ts',
       'tests/reports/**/*.test.ts',
       'tests/regression/**/*.test.ts',
+      'tests/receipts/**/*.test.ts',
     ],
     exclude: ['tests/e2e/**', 'node_modules/**'],
     environment: 'node',

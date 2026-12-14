@@ -413,6 +413,10 @@
 
     <!-- Actions (Void / Supersede) -->
     <div class="pt-4 border-t border-black/10 dark:border-white/10 flex flex-col gap-2">
+      <!-- CLT-T-105: the receipt reads from this local entry, so it works offline. -->
+      <Button variant="default" class="w-full" onclick={() => goto(`/receipts/${entry.id}`)}>
+        Receipt / Share PDF
+      </Button>
       {#if entry.status === 'active' && !isMonthClosed}
         {#if isPrivileged}
           <!-- Admin or Owner Actions -->

@@ -105,6 +105,15 @@ if ! grep -rqF -- "${PUBLIC_SUPABASE_URL}" "${WEB_DIR}/build"; then
 fi
 echo "Baked backends verified in the bundle: API ${PUBLIC_API_BASE}, Supabase ${PUBLIC_SUPABASE_URL}"
 
+# 4d. The receipt PDF embeds this font (CLT-T-105). jsPDF reads TrueType, so the woff2
+# the screens use is not enough; without the TTF in the bundle the PDF loses its text.
+if [[ ! -f "${WEB_DIR}/build/fonts/NotoSansBengali-Regular.ttf" ]]; then
+  echo "ERROR: apps/web/static/fonts/NotoSansBengali-Regular.ttf is missing from the bundle." >&2
+  echo "The receipt PDF embeds it; without it the receipt cannot print Bangla." >&2
+  exit 1
+fi
+echo "Receipt font verified in the bundle: fonts/NotoSansBengali-Regular.ttf"
+
 # 5. Initialize Android container if not present
 cd "${WEB_DIR}"
 if [[ ! -d "${ANDROID_DIR}" ]]; then
@@ -140,7 +149,20 @@ if [[ -n "$(find "${ANDROID_DIR}/app/src/main/assets" -type f -iname '*.apk' -pr
   exit 1
 fi
 
-# 8b. Stamp the version. `android/` is generated and git-ignored, so the release
+# 8b. The receipt's "Share PDF" button only works if `cap sync` registered both
+# plugins in the native project. They arrive from apps/web/package.json, so a dropped
+# dependency is caught here instead of on the phone.
+PLUGINS_JSON="${ANDROID_DIR}/app/src/main/assets/capacitor.plugins.json"
+for plugin in Share Filesystem; do
+  if ! grep -q "${plugin}Plugin" "${PLUGINS_JSON}"; then
+    echo "ERROR: the ${plugin} plugin is not registered in ${PLUGINS_JSON}" >&2
+    echo "Check that @capacitor/$(echo "${plugin}" | tr '[:upper:]' '[:lower:]') is a dependency, then re-run cap sync." >&2
+    exit 1
+  fi
+done
+echo "Receipt share plugins registered: Share, Filesystem"
+
+# 8c. Stamp the version. `android/` is generated and git-ignored, so the release
 # version cannot live in a committed edit to app/build.gradle: the caller passes
 # ANDROID_VERSION_CODE / ANDROID_VERSION_NAME (see docs/runbooks/APK_RELEASE.md).
 GRADLE_FILE="${ANDROID_DIR}/app/build.gradle"
