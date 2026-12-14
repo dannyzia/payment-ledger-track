@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import pg from 'pg';
-import { ensureTestDatabase, testDatabaseUrl, DEFAULT_CENTER_ID } from './helpers/test-db';
+import { ensureTestDatabase, testDatabaseUrl } from './helpers/test-db';
 
 const { Pool } = pg;
 
@@ -11,13 +11,14 @@ const { Pool } = pg;
 describe('Students, fee heads and per-head rates', () => {
   let pool: pg.Pool;
 
-  const OWNER_ID = '11111111-1111-1111-1111-111111111111';
-  const STAFF_ID = '11111111-1111-1111-1111-111111111112';
+  const OWNER_ID = '11111111-1111-1111-1111-1111111111c1';
+  const STAFF_ID = '11111111-1111-1111-1111-1111111111c2';
   const OTHER_CENTER_ID = '00000000-0000-0000-0000-0000000000f1';
-  const METHOD_BKASH_ID = '10000000-0000-0000-0000-000000000001';
-  const PROFILE_ID = '20000000-0000-0000-0000-000000000001';
-  const DEVICE_ID = 'd0000000-0000-0000-0000-000000000001';
-  const C = DEFAULT_CENTER_ID;
+  const METHOD_BKASH_ID = '10000000-0000-0000-0000-0000000000c1';
+  const PROFILE_ID = '20000000-0000-0000-0000-0000000000c1';
+  const DEVICE_ID = 'd0000000-0000-0000-0000-0000000000c1';
+  /** This suite owns its own centre so it cannot collide with the other DB fixtures. */
+  const C = '00000000-0000-0000-0000-0000000000c1';
 
   let tuitionHeadId: string;
   let admissionHeadId: string;
@@ -56,6 +57,10 @@ describe('Students, fee heads and per-head rates', () => {
     pool = new Pool({ connectionString: testDatabaseUrl() });
 
     await pool.query(`
+      insert into centers (id, code, name, legal_entity_name, address, phone)
+      values ('${C}', 'STD', 'Student Test Center', 'Student Test Center Ltd', 'Dhaka', '01700000009')
+      on conflict (id) do nothing;
+
       alter table entries disable trigger trg_entries_immutability;
       delete from entries where center_id = '${C}';
       alter table entries enable trigger trg_entries_immutability;
@@ -120,7 +125,20 @@ describe('Students, fee heads and per-head rates', () => {
   }, 180_000);
 
   afterAll(async () => {
-    await pool?.end();
+    if (!pool) return;
+    // Leave the shared throwaway database as this suite found it, so the suites that
+    // run after it still see their own fixtures only.
+    await pool.query(`
+      alter table entries disable trigger trg_entries_immutability;
+      delete from entries where center_id = '${C}' and student_id is not null;
+      alter table entries enable trigger trg_entries_immutability;
+      delete from roll_counters where center_id = '${C}';
+      delete from students where center_id = '${C}';
+      delete from fee_head_rates where center_id = '${C}';
+      delete from fee_heads where center_id = '${C}';
+      update profiles set role = 'staff' where id = '${STAFF_ID}';
+    `);
+    await pool.end();
   });
 
   it('creates the five heads with the order the owner gave', async () => {
