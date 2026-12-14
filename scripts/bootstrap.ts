@@ -132,6 +132,49 @@ export function resolveCentreSeeds(): CentreSeed[] {
   ];
 }
 
+/**
+ * A bootstrap run creates the platform seat and can create centers, so a remote target
+ * must be deliberate. Development now points at the hosted project (2026-12-14), which
+ * makes an accidental `pnpm db:bootstrap` a production write. The production runbook
+ * step (PRD §7.4) sets BOOTSTRAP_ALLOW_REMOTE=1 on purpose.
+ */
+/**
+ * Managed poolers (Supabase) present a certificate chain that `pg` refuses when the
+ * URL carries `sslmode=require`, which the newer driver treats as `verify-full`:
+ * a hosted bootstrap failed with "self-signed certificate in certificate chain".
+ * This mirrors `apps/web/src/lib/server/db.ts`: drop `sslmode` and set the SSL mode
+ * explicitly, so the script and the app connect the same way.
+ */
+export function bootstrapPoolConfig(rawConnectionString: string): {
+  connectionString: string;
+  ssl?: { rejectUnauthorized: boolean };
+} {
+  try {
+    const url = new URL(rawConnectionString);
+    const isLocal = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    const sslParam = url.searchParams.get('sslmode');
+    url.searchParams.delete('sslmode');
+    const useSsl = sslParam ? sslParam !== 'disable' : !isLocal;
+    return {
+      connectionString: url.toString(),
+      ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+    };
+  } catch {
+    return { connectionString: rawConnectionString, ssl: undefined };
+  }
+}
+
+function assertBootstrapTarget(databaseUrl: string): void {
+  const host = new URL(databaseUrl).hostname.replace(/^\[|\]$/g, '');
+  const local = host === '127.0.0.1' || host === 'localhost' || host === '::1';
+  if (!local && process.env.BOOTSTRAP_ALLOW_REMOTE !== '1') {
+    throw new Error(
+      `Refusing to bootstrap the remote database "${host}". ` +
+        'Set BOOTSTRAP_ALLOW_REMOTE=1 to confirm a deliberate run.',
+    );
+  }
+}
+
 export async function bootstrap(): Promise<void> {
   // Same resolution the server routes use (apps/web/src/lib/server/supabase.ts):
   // the private name first, then the public one the browser build carries.
@@ -146,7 +189,8 @@ export async function bootstrap(): Promise<void> {
     (process.env.NODE_ENV === 'production' ? '' : 'owner@cosmoledger.local');
   const ownerPassword = process.env.BOOTSTRAP_OWNER_PASSWORD;
   const databaseUrl =
-    process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+    process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54342/postgres';
+  assertBootstrapTarget(databaseUrl);
 
   if (!supabaseServiceKey) {
     throw new Error('SUPABASE_SERVICE_ROLE_KEY is required to execute bootstrap script');
@@ -167,7 +211,7 @@ export async function bootstrap(): Promise<void> {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  const pool = new Pool({ connectionString: databaseUrl });
+  const pool = new Pool(bootstrapPoolConfig(databaseUrl));
   const client = await pool.connect();
 
   try {

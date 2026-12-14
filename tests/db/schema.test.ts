@@ -76,8 +76,12 @@ describe('Database Schema, Security, and Invariant Tests', () => {
       await seedClient.query(
         `INSERT INTO profiles (id, center_id, full_name, role, active) VALUES ('${OWNER_ID}', '${CENTER_ID}', 'Owner User', 'owner', true), ('${STAFF_ID}', '${CENTER_ID}', 'Staff User', 'staff', true) ON CONFLICT (id) DO UPDATE SET center_id = EXCLUDED.center_id, full_name = EXCLUDED.full_name, role = EXCLUDED.role, active = EXCLUDED.active`,
       );
+      // Scoped to this suite's center. Unscoped, this demoted every owner left behind
+      // by another suite, and `fn_prevent_zero_owners` refused with
+      // `422 exactly_one_owner_required` because those centers have exactly one owner.
+      // That is why a single-file run failed while a fresh database passed.
       await seedClient.query(
-        `UPDATE profiles SET role = 'admin' WHERE role = 'owner' AND id != '${OWNER_ID}'`,
+        `UPDATE profiles SET role = 'admin' WHERE role = 'owner' AND center_id = '${CENTER_ID}' AND id != '${OWNER_ID}'`,
       );
       await seedClient.query(
         `INSERT INTO payment_methods (id, center_id, code, name, requires_txn_ref, active, sort_order) VALUES ('${METHOD_BKASH_ID}', '${CENTER_ID}', 'bkash', 'bKash', true, false, 1) ON CONFLICT (id) DO NOTHING`,

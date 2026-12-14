@@ -1,0 +1,248 @@
+# Local Supabase Removal — Final Safety Review
+
+Date: 2026-12-14. Reviewer: coding agent. Scope: local Supabase removal, staging separation,
+production safety of local development, credential rotation, tests, backups.
+
+**Production was not reconfigured, and no production business data was written, during this
+review.** The only production change is the authorised rotation of the platform super-admin
+password and the deletion of its exposed TOTP factor (§5).
+
+Status: **complete.** Local development runs against a separate hosted staging project. The local
+CLI is unlinked, so `supabase db push` refuses to run. Production credentials are gone from
+`.env.local` and `.env.live-e2e`.
+
+---
+
+## 1. Final architecture
+
+| Purpose | Backend | Stack / deployment | Evidence |
+|---|---|---|---|
+| Production web app | hosted Supabase `tobobydowcglgmpsrxui` (ap-northeast-1) | Vercel Production (`payment-ledger-track`) | `.env.production`; unchanged |
+| Local development (`pnpm dev`) | **hosted staging `cdesmsdogwlvsyhfcabt`** | none | `.env.local`; `/api/v1/auth/session` returned `owner@cosmo-ledger-staging.test` / `STG` |
+| Staging web app | the same staging project | Vercel Preview (env not verifiable — §8) | — |
+| Database tests (`pnpm test`) | `clt_test` on the throwaway stack | `ledger_e2e`, ports 54341/54342 | `tests/db/helpers/test-db.ts` |
+| Playwright E2E (`pnpm test:e2e:isolated`) | throwaway stack, rebuilt per run | `ledger_e2e` | `scripts/e2e/isolated-stack.ts` |
+| CI unit tests | throwaway stack on the runner | `.github/workflows/ci.yml` | not yet run (§7) |
+| Live UI sweep (`playwright.live.config.ts`) | staging, driven against the local dev server | staging credentials only | `.env.live-e2e` |
+
+Removed earlier: the `ledger` development stack (12 containers), its 4 volumes including
+`supabase_db_ledger` (2.0 GB), and 7 images — 5.38 GB measured
+(images 16.98 → 13.81 GB, volumes 2.66 GB → 461.8 MB).
+
+Retained: the throwaway `ledger_e2e` stack (postgres, storage-api, imgproxy, kong, gotrue,
+postgrest) and 3 small volumes. Stopped between runs.
+
+`supabase/config.toml` and `supabase/migrations/` stay: the migrations are the schema of record.
+
+## 2. Staging project
+
+| Field | Value |
+|---|---|
+| Name | `cosmo-ledger-staging` |
+| Project ref | `cdesmsdogwlvsyhfcabt` |
+| Region | `ap-northeast-1` (Tokyo, matching production) |
+| Plan | **Free** — no paid plan, no add-ons |
+| Postgres | 15.20 (production runs 17.12; see §8) |
+| Pooler | `aws-1-ap-northeast-1.pooler.supabase.com:5432`, user `postgres.cdesmsdogwlvsyhfcabt` |
+| Data | synthetic only |
+
+**Free-tier slot.** A free-plan account holds 2 active projects. Production plus `clt-demo`
+filled both, so the owner approved pausing `clt-demo` (`iqvkylawsjsbbhaugvjz`) for as long as
+staging exists. Paused projects do not count against the limit. Effect: the public demo site is
+offline; restoring it needs a free slot (pause or delete staging first).
+
+**Schema.** All 17 migrations applied with an explicit `--db-url` (no link):
+
+```
+pnpm exec supabase db push --db-url "postgresql://postgres.<ref>:<password>@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require"
+```
+
+**Seed.** `BOOTSTRAP_ALLOW_REMOTE=1 pnpm db:bootstrap` with `BOOTSTRAP_CENTER_CODE=STG` created
+the platform seat, one centre (`STG` – Staging Centre), its published rate profile v1 with five
+method rates, five payment methods, payables and settings. All values are synthetic
+(`*.test` mailboxes, Dhaka placeholder address). No production row was copied.
+
+**Accounts in staging** (secrets never printed here):
+
+| Role | Mailbox | Notes |
+|---|---|---|
+| `super_admin` | `seat@cosmo-ledger-staging.test` | TOTP factor enrolled, recovery codes issued |
+| `owner` | `owner@cosmo-ledger-staging.test` | centre `STG` |
+| `staff` | `cashier@cosmo-ledger-staging.test` | centre `STG` |
+
+Values live only in `~/.config/cosmo-ledger/staging/credentials.env` (mode 600, outside the
+repository).
+
+## 3. Local development cannot write to production
+
+| Check | Result |
+|---|---|
+| `.env.local` Supabase keys | staging only: `PUBLIC_SUPABASE_URL`/`SUPABASE_URL` = staging, anon key = staging, service-role key = staging, `DATABASE_URL` = staging pooler |
+| Production service-role key or DB password present in `.env.local` | **no** (rewritten from scratch; production values removed) |
+| Production project URL anywhere in `.env.local` | no |
+| Service-role key in client bundles | **0 files**; exact-string scan of `apps/web/build` and `apps/web/.svelte-kit/output/client` after a fresh `pnpm build` |
+| Database password in client bundles | **0 files**, same scan |
+| Privileged client is server-only | yes — `apps/web/src/lib/server/supabase.ts` uses `$env/dynamic/private`; SvelteKit refuses to bundle `$lib/server/*` into the client |
+| `.env.local` Git-ignored | yes (`.gitignore`: `.env.*` with `.env.example` exceptions) |
+| Secrets committed | no |
+
+The only way local development reaches production now is a deliberate edit of `.env.local`, or
+running a command that names the production URL explicitly.
+
+### 3.1 CLI project link
+
+`supabase/.temp/project-ref` (previously the production ref) was deleted by `supabase unlink`.
+Verified: `supabase db push --dry-run` now fails with
+`Cannot find project ref. Have you run supabase link?` — ordinary local migration commands cannot
+target production.
+
+Linking to staging needs a Supabase access token, which this session does not have
+(`Access token not provided`). The owner runs, once:
+
+```
+supabase login
+supabase link --project-ref cdesmsdogwlvsyhfcabt
+```
+
+Until then the repository is deliberately unlinked, which is the safe default.
+
+### 3.2 Approved production migration procedure
+
+Production migrations are never run from a linked local checkout. The only approved path:
+
+1. Get written owner approval naming the migration files and the production ref.
+2. Take or confirm a backup: Supabase dashboard → Database → Backups, and record the timestamp.
+3. Apply with an explicit, one-shot URL — no link, no `.env` reuse:
+
+   ```
+   SUPABASE_ACCESS_TOKEN=... pnpm exec supabase db push --dry-run \
+     --db-url "postgresql://postgres.<prod-ref>:<password>@<prod-pooler>:5432/postgres"
+   ```
+
+   Review the plan, then run the same command without `--dry-run`.
+4. Verify with `/api/v1/health` and one read-only query per changed object.
+5. Record the run in `docs/orchestration/LEDGER.md`.
+
+The production database password stays in `.env.production` and is never put into `.env.local`,
+`.env.live-e2e`, CI secrets used by pull requests, or a chat transcript.
+
+## 4. Secrets audit
+
+| Check | Result |
+|---|---|
+| `.env.local` | staging credentials only; production removed |
+| `.env.live-e2e` | staging credentials only; the production super-admin login, TOTP secret and owner/staff logins were removed |
+| `.env.live-e2e` permissions | mode 600 |
+| `.env.production` | unchanged, repository folder, plaintext as before (owner-held) |
+| Git tracking of `.env*` files | only `.env.example` / `.env.production.example` placeholders |
+| Service-role key / DB password in build output | 0 hits |
+| Values printed in this report | none (names and hosts only) |
+
+Exposure history and handling:
+
+1. **Production super-admin password and TOTP secret** appeared in earlier tool output in this
+   session. Both rotated: new 28-character password set through the GoTrue admin API
+   (`HTTP 200`), the TOTP factor deleted, and the new password written to
+   `~/.config/cosmo-ledger/production/credentials.env` (mode 600). Verified: a password-grant
+   sign-in with the new password returns `HTTP 200`.
+2. **Staging database password** appeared once in tool output while creating the project.
+   `ALTER ROLE postgres PASSWORD` is refused on hosted Supabase
+   (`permission denied to alter role` — only superusers may alter privileged roles), so the value
+   must be reset in the dashboard (Project settings → Database → Reset database password) if the
+   transcript is shared. Staging holds only synthetic data.
+3. **Staging anon and service-role keys** appeared in the project-creation output. They are
+   rotatable from Project settings → API keys.
+4. `RELEASE_KEYSTORE_PASSWORD` / `RELEASE_KEY_PASSWORD` remain in `.env.local` in plaintext — a
+   pre-existing condition, unrelated to the database split.
+
+## 5. Credential rotation status
+
+| Credential | Status |
+|---|---|
+| Production super-admin password | **rotated** (new value in owner-only file) |
+| Production super-admin TOTP | **deleted**; the seat must re-enrol at `/admin/super/security` on next sign-in |
+| Production centre owner / staff logins | untouched (they were not used by E2E) |
+| Staging seat password + TOTP | created for staging, stored owner-side |
+| Staging owner / staff passwords | created for staging, stored owner-side |
+| Production service-role key, anon key, DB password | untouched |
+
+**Action needed by the owner:** the production super admin now signs in with the new password and
+is asked to set up a new authenticator factor. Until that is done, sign-in does not require a
+second factor — that is expected after deleting the factor.
+
+## 6. Test verification
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `pnpm typecheck` | exit 0; `svelte-check` 0 errors, 0 warnings |
+| Full suite | `pnpm test` | 31 files passed, 1 skipped; **343 passed, 10 skipped** |
+| One DB file, reused database | `pnpm exec vitest run tests/db/schema.test.ts` | 23/23 passed |
+| Playwright E2E | `pnpm test:e2e:isolated` | **26 passed, 3 skipped, 0 failed**, 2.6 min; stack stopped itself |
+| Build | `pnpm build` | exit 0; no privileged value in the output |
+| Staging sign-in | owner password grant via GoTrue | `HTTP 200` |
+| Staging session | `GET /api/v1/auth/session` | `role=owner`, `centerCode=STG`, `active=true` |
+| Staging read | `GET /api/v1/sync/pull` | `HTTP 200`, 5 methods, 1 rate profile, settings from staging |
+| Staging seat 2FA | live sweep phase 1 against the staging-backed dev server | seat signed in with TOTP and reached the fleet dashboard |
+| Staging CRUD (API) | `POST /api/v1/sync/push` `create_entry` | `status=ok`; pulled back net `69600`, commission `50400`, `active` |
+| Staging CRUD (browser) | owner signs in, saves BDT 5,000 via `/entries/new`, reads `/ledger` | entry `E-202612-000002` listed; totals gross ৳6,200, net ৳3,538.50; ledger showed "Synced" |
+| Staging upload / download | `receipts/upload` → `signed-url` → fetch | upload `HTTP 200`, signed URL `HTTP 200`, download `HTTP 200`, **byte-identical** (70 B PNG) |
+| Offline and sync | covered by the E2E suite (`offline_sync`, outbox classification) | passed within the 26 |
+| Production writes | — | none attempted; no destructive test ran against production |
+
+`pnpm test` requires `pnpm db:start` first (the stack is stopped after an isolated E2E run).
+
+### 6.1 Defects found and fixed during this round
+
+| Defect | Fix |
+|---|---|
+| `scripts/bootstrap.ts` failed on a hosted target with `self-signed certificate in certificate chain` (the driver treats `sslmode=require` as `verify-full`) | new `bootstrapPoolConfig()` strips `sslmode` and sets `ssl: { rejectUnauthorized: false }`, matching `apps/web/src/lib/server/db.ts`; hosted bootstrap now succeeds |
+| `pnpm test:e2e:isolated` inherited the developer's `BOOTSTRAP_CENTER_*` from `.env.local`, provisioned only `STG`, then failed with `E2E_FIXTURE_CENTER_CODE=RMP matched no center` | the runner now clears those names and sets `BOOTSTRAP_CENTER_CODE=''`, so the throwaway stack always gets its own MHK/RMP fixtures |
+| `.env.local` values containing spaces or parentheses (`Staging Centre`, `Dhaka (synthetic)`) broke `source .env.local` and therefore any script that shells in | values are now quoted |
+| `tests/db/schema.test.ts` unscoped owner demote raised `422 exactly_one_owner_required` on a reused `clt_test` | demote is scoped with `AND center_id = '<fixture centre>'` |
+| `tests/db/seat_push_supersede.test.ts` asserted fixed `audit_log` counts; the table is append-only | counts are now deltas with `ORDER BY id DESC` (`at`/`id`, not `created_at`) |
+
+### 6.2 Not verified
+
+- Vercel Preview/Production environment scopes: no Vercel CLI and no token (§8).
+- The full live sweep: it asserts production fixtures (`MHK`, `RMP` centres) and cannot pass on a
+  one-centre staging project. Phase 1 (seat 2FA + fleet dashboard) did run and passed.
+
+## 7. CI
+
+Committed on branch `task/staging-separation`; **not merged to `main`**. The workflow already
+pins Supabase CLI `1.207.0`, starts `supabase start --workdir e2e`, points `DATABASE_URL` at
+54342, and stops the stack in an `always()` step. Results of the run are recorded in
+`docs/orchestration/LEDGER.md` once the run completes.
+
+Nothing in the workflow now depends on a developer's `.env.local`.
+
+## 8. Outstanding issues
+
+| # | Issue | Severity | Owner |
+|---|---|---|---|
+| 1 | Production super admin must re-enrol TOTP before the seat is protected again | **High** | Zia |
+| 2 | Vercel environment scopes not inspected; Preview must carry the staging values and Production the production values, never mixed | High | Zia (dashboard) |
+| 3 | Staging database password and API keys transited the transcript; reset them in the dashboard if it is shared | Medium | Zia |
+| 4 | CLI not linked to staging (needs `supabase login`) | Low | Zia (§3.1) |
+| 5 | Staging runs Postgres 15.20, production 17.12; migrations are version-agnostic but this is not identical | Low | note only |
+| 6 | Demo project `clt-demo` paused — the demo site is offline while staging exists | Low | Zia decides when to restore |
+| 7 | `.impeccable/` scratch files still break `pnpm lint` locally (4 errors, no project source) | Low | add to `.gitignore` if approved |
+| 8 | `tests/db` reuses fixed ids, so audit rows accumulate between runs | Low | rebuild `clt_test` occasionally |
+| 9 | The "development database unchanged" guard in `isolated-stack.ts` is skipped with a printed note while `DATABASE_URL` is remote | Low | by design |
+
+## 9. Backup verification (unchanged)
+
+| File | Size | gzip | Restored | Content |
+|---|---|---|---|---|
+| `~/clt-local-backups/ledger-local-2026-12-14.sql.gz` | 166,395 B | OK | OK | 16 entries, 3 centres, 5 profiles, 4 rate profiles, 8 storage objects |
+| `~/clt-local-backups/ledger_e2e-2026-12-14.sql.gz` | 121,632 B | OK | OK | 12 entries, 1 centre, 2 profiles |
+
+The three unique MHK probe entries (2026-11-16, gross 100,000 poisha each: voided audit probe,
+superseded seat probe, corrected active probe) were **not** imported into production or staging.
+
+## 10. Approval requests
+
+1. Re-enrol the production super admin's TOTP factor at `/admin/super/security`.
+2. Check the Vercel dashboard: Production scope keeps the production values; Preview scope gets
+   the staging values. No Vercel Production variable was changed by this work.
+3. Decide when to restore `clt-demo` (needs a free slot, so staging must be paused or deleted).

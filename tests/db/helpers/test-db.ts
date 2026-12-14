@@ -7,12 +7,17 @@ import pg from 'pg';
 const { Client } = pg;
 
 /**
- * DB suites must never touch the shared development database (CLT-R-025).
- * They run against a throwaway database that this module creates, migrates and
- * keeps separate per run. The development database is only ever used as the
- * *server* the throwaway database is created on, and its name is only read.
+ * DB suites must never touch a real database (CLT-R-025). They run against a
+ * throwaway database that this module creates, migrates and keeps separate per run.
+ * The server is only ever used as the host the throwaway database is created on,
+ * and its name is only read.
+ *
+ * Since 2026-12-14 the local development stack is gone and development runs against
+ * the hosted project, so the only local Supabase stack is the throwaway E2E one on
+ * 127.0.0.1:54342 (start it with `pnpm db:start`). The guard below keeps the
+ * create/drop path on loopback.
  */
-const DEV_DEFAULT_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+const DEV_DEFAULT_URL = 'postgresql://postgres:postgres@127.0.0.1:54342/postgres';
 const TEST_DB_NAME = process.env.CLT_TEST_DB_NAME ?? 'clt_test';
 const MIGRATIONS_DIR = path.resolve(
   fileURLToPath(new URL('../../../supabase/migrations', import.meta.url)),
@@ -84,10 +89,23 @@ export function testDatabaseUrl(): string {
   return url.toString();
 }
 
+/** The admin connection creates and drops databases, so it is loopback-only. */
+function assertLocalServer(connectionString: string): void {
+  const host = new URL(connectionString).hostname.replace(/^\[|\]$/g, '');
+  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
+    throw new Error(
+      `Refusing to create or drop a database on "${host}": the auto-provisioned test database is local-only. ` +
+        'Point DATABASE_URL at 127.0.0.1, or set CLT_TEST_DATABASE_URL to an already provisioned throwaway database.',
+    );
+  }
+}
+
 function adminUrl(): string {
   const url = devUrl();
   url.pathname = '/postgres';
-  return url.toString();
+  const connectionString = url.toString();
+  assertLocalServer(connectionString);
+  return connectionString;
 }
 
 /** A database is only droppable/writable here if its name marks it as throwaway. */

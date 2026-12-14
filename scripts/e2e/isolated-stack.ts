@@ -161,9 +161,21 @@ async function main(): Promise<void> {
     );
   }
 
-  const devUrl =
-    process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
-  const devBefore = await entryCount(devUrl);
+  // The development stack was removed on 2026-12-14, so `.env.local` names the hosted
+  // project. Counting entries there would be a production read, and the "did the dev
+  // database change" guard has nothing local to compare. Skip it explicitly instead of
+  // attempting a remote connection and reporting "?".
+  const rawDevUrl =
+    process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54342/postgres';
+  const devHost = new URL(rawDevUrl).hostname.replace(/^\[|\]$/g, '');
+  const devIsLocal = devHost === '127.0.0.1' || devHost === 'localhost' || devHost === '::1';
+  if (!devIsLocal) {
+    console.info(
+      `→ development database check skipped: DATABASE_URL host "${devHost}" is not local`,
+    );
+  }
+  const devUrl = rawDevUrl;
+  const devBefore = devIsLocal ? await entryCount(devUrl) : null;
 
   let status = readStatus();
   if (!status) {
@@ -187,8 +199,19 @@ async function main(): Promise<void> {
   assertIsolated(status);
 
   console.info('→ bootstrapping the owner account in the isolated stack');
+  // The role specs sign in as staff pinned to RMP, so the throwaway stack must hold
+  // the built-in MHK/RMP fixtures. A developer's `BOOTSTRAP_CENTER_*` (the hosted
+  // staging seed) would otherwise provision that single centre instead, and the RMP
+  // fixture account fails with "matched no center". Tests never inherit dev seeds.
+  const fixtureEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of Object.keys(fixtureEnv)) {
+    if (key.startsWith('BOOTSTRAP_CENTER_')) delete fixtureEnv[key];
+  }
+  // `bootstrap.ts` re-reads the root env files and fills only *undefined* names, so an
+  // empty string (not a missing key) is what keeps `.env.local`'s dev seed out.
+  fixtureEnv.BOOTSTRAP_CENTER_CODE = '';
   const stackEnv: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...fixtureEnv,
     DATABASE_URL: status.DB_URL,
     SUPABASE_URL: status.API_URL,
     SUPABASE_ANON_KEY: status.ANON_KEY,
@@ -270,7 +293,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const devAfter = await entryCount(devUrl);
+  const devAfter = devIsLocal ? await entryCount(devUrl) : null;
   const e2eCount = await entryCount(status.DB_URL);
   console.info(
     `→ entries: isolated stack ${e2eCount ?? 'unknown'}, development database ${devBefore ?? '?'} → ${devAfter ?? '?'}`,

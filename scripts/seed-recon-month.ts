@@ -47,7 +47,7 @@ function dhakaMonth(offsetMonths: number): string {
 
 async function main(): Promise<void> {
   const databaseUrl =
-    process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+    process.env.DATABASE_URL ?? 'postgresql://postgres:postgres@127.0.0.1:54342/postgres';
   const host = new URL(databaseUrl).hostname;
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
     throw new Error(`Refusing to seed non-local database host "${host}"`);

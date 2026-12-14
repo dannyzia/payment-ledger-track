@@ -496,3 +496,22 @@ Outcome: The center bears method charges (charges_borne_by = 'business'). The ch
 - **Rejected alternative**: a second snapshot shape or a new engine version. Either locks out every installed build for a change that is data, not arithmetic.
 - **Consequence**: a head rate is versioned and immutable with its profile, like every other rate. A profile cannot publish until every active head has a row. Proven by `tests/db/students_fee_heads.test.ts`.
 
+### CLT-D-043: Development runs on the hosted project; the throwaway e2e stack is the only local database
+- **Date**: 2026-12-14
+- **Scope**: Local environment / Docker / `tests/db` / CI (owner decision)
+- **Context**: Two local Supabase stacks (`ledger`, `ledger_e2e`) held about 8 GB of images and a 2.0 GB volume. Production already ran on the hosted project. The owner decided local development should use the hosted backend and the local development stack should go. Database tests and Playwright E2E cannot point at hosted: `tests/db` creates and drops a database, and E2E writes entries that the app cannot delete (`CLT-R-029`).
+- **Decision**: (1) Remove the `ledger` stack, its volume and the images only it used. (2) Keep the throwaway `e2e/supabase` stack, and use it for database tests as well as E2E. (3) `.env.local` names the hosted project, so `pnpm dev` runs against hosted. (4) `pnpm db:reset` and `db:start`/`db:stop` target the e2e stack (`--workdir e2e`). (5) CI starts the e2e stack instead of the development one.
+- **Guards added**, because the development `.env.local` now holds production credentials:
+  `tests/db/helpers/test-db.ts` refuses a non-loopback server for its create/drop path;
+  `tests/db/bootstrap.test.ts` refuses a non-loopback database;
+  `scripts/bootstrap.ts` refuses a remote target unless `BOOTSTRAP_ALLOW_REMOTE=1` is set
+  (the production runbook step sets it deliberately). `seed-recon-month.ts` already refused non-local hosts.
+- **Consequences**: `pnpm test` needs `pnpm db:start` first. A developer's local writes go to the hosted ledger, so test data must never be entered there. The 2.0 GB development volume was deleted after a verified dump (`~/clt-local-backups/ledger-local-2026-12-14.sql.gz`, restored 16 entries / 3 centers / 5 profiles).
+
+### CLT-D-044: Development runs on a hosted staging project, not production
+- **Date**: 2026-12-14
+- **Scope**: Environments / `.env.local` / `.env.live-e2e` / Supabase CLI / E2E credentials (owner decision)
+- **Context**: `CLT-D-043` moved development onto hosted Supabase, which at the time was the production project. Every local write, and every script that reads `.env.local`, could reach the real ledger. The live sweep also carried a production super-admin password and TOTP secret in plaintext.
+- **Decision**: (1) Create `cosmo-ledger-staging` (`cdesmsdogwlvsyhfcabt`, `ap-northeast-1`, free plan) and point `.env.local` at it. (2) `clt-demo` is paused while staging exists, because a free-plan account holds two active projects and paused projects do not count. (3) Run the schema with an explicit `supabase db push --db-url` and seed one synthetic centre (`STG`). (4) Keep the CLI unlinked; linking needs an interactive `supabase login`. (5) `.env.live-e2e` holds staging accounts only. (6) Rotate the production super-admin password and delete its exposed TOTP factor.
+- **Rejected alternatives**: a paid plan (owner refused extra cost), and copying production data into staging (staging is synthetic only).
+- **Consequences**: production credentials exist only in `.env.production`; local development cannot reach production without a deliberate edit. The demo site is offline while staging exists. The production seat must re-enrol TOTP. The throwaway e2e stack clears `BOOTSTRAP_CENTER_*` before bootstrapping, so a developer's staging seed cannot displace the MHK/RMP fixtures. Evidence: `docs/LOCAL_SUPABASE_REMOVAL_REPORT.md`.

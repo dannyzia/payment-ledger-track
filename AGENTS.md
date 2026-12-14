@@ -36,16 +36,19 @@ The app does **not** collect money. Staff record payments already received.
   - Frontend: SvelteKit 2, Svelte 5 (runes), SPA mode (`ssr = false`), Tailwind CSS 4 + CSS variables for design tokens.
   - Database: PostgreSQL 15+ (Supabase).
 - **Run / test / build commands (monorepo root scripts):**
-  - `pnpm dev`: runs local Vite development server for `apps/web`
+  - `pnpm dev`: runs local Vite development server for `apps/web` against the **hosted** Supabase project (local development stack removed 2026-12-14; `.env.local` names the hosted project).
   - `pnpm build`: builds all workspace packages and apps
   - `pnpm test`: executes Vitest unit, property (`fast-check`), and fixture tests. The database suites in
     `tests/db` run against a throwaway `clt_test` database that `tests/db/helpers/test-db.ts` provisions
-    from `supabase/migrations`; they never write to the dev database (`DECISIONS.md` CLT-D-026).
+    from `supabase/migrations` on the **e2e stack** at `127.0.0.1:54342` (start it with `pnpm db:start`);
+    they never write to a real database (`DECISIONS.md` CLT-D-026, CLT-D-038). The helper refuses any
+    non-loopback server for the create/drop path.
     `CLT_BOOTSTRAP_DB_TEST=1 pnpm test` opts into the bootstrap suite, which needs the real Auth API and
     wipes the financial tables of whatever `DATABASE_URL` points at. The web workspace's database test
     (`apps/web/tests/reports/view_parity.test.ts`) runs its seeds in a transaction that is rolled back.
-  - `pnpm test:e2e:isolated`: the supported way to run Playwright. Starts the second
-    Supabase stack in `e2e/supabase/` (API 54341, DB 54342), rebuilds it from
+  - `pnpm test:e2e:isolated`: the supported way to run Playwright. Starts the
+    Supabase stack in `e2e/supabase/` (API 54341, DB 54342) — the only local stack since
+    2026-12-14 — rebuilds it from
     `supabase/migrations`, bootstraps the owner there, runs the suite on port 5198 and stops
     the stack afterwards (`--keep` leaves it up). It refuses to run if that stack resolves to
     the development ports, and it fails if the dev database's entry count changes during the
@@ -59,8 +62,10 @@ The app does **not** collect money. Staff record payments already received.
   - `pnpm typecheck`: runs `tsc --noEmit` across all workspaces
   - `pnpm format`: runs Prettier formatting check/fix
   - `pnpm skills:link`: recreates `.claude/skills` as symlinks into `.agents/skills` (`scripts/skills-link.ts`). The seven design skills are shared by both agent trees and `.claude/` is gitignored, so a fresh clone needs this once. Idempotent; a real directory in the way is reported and left alone. Covered by `tests/scripts/skills-link.test.ts`
-  - `pnpm db:bootstrap`: runs `scripts/bootstrap.ts` initialization script via `tsx`. It provisions the platform `super_admin` and one centre built from the `BOOTSTRAP_CENTER_*` variables, or the two `MHK`/`RMP` development fixtures when `BOOTSTRAP_CENTER_CODE` is unset (PRD §7.4)
-  - `pnpm db:reset`: resets local Supabase database via Supabase CLI (`supabase db reset`)
+  - `pnpm db:bootstrap`: runs `scripts/bootstrap.ts` initialization script via `tsx`. A remote target now
+    needs `BOOTSTRAP_ALLOW_REMOTE=1` (development points at the hosted **staging** project since 2026-12-14, never production). It provisions the platform `super_admin` and one centre built from the `BOOTSTRAP_CENTER_*` variables, or the two `MHK`/`RMP` development fixtures when `BOOTSTRAP_CENTER_CODE` is unset (PRD §7.4)
+  - `pnpm db:start` / `pnpm db:stop`: start or stop the throwaway e2e stack (`supabase start|stop --workdir e2e`).
+  - `pnpm db:reset`: rebuilds the throwaway e2e stack's schema from `supabase/migrations` (`supabase db reset --workdir e2e`). There is no development database to reset.
   - `pnpm db:prune-devices [--apply] [--keep-per-user N] [--older-than-days N]`: prunes the device
     registry (`scripts/maintenance/prune-devices.ts`). Dry run by default. Never deletes a device referenced
     by an entry or a revoked one (revocation is killswitch state), and keeps the newest N per user; every

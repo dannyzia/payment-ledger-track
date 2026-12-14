@@ -19,7 +19,9 @@ import * as dotenv from 'dotenv';
  */
 
 const OPT_IN_VAR = 'CLT_E2E_ALLOW_SHARED_DB';
-const DEV_DEFAULT_URL = 'postgresql://postgres:postgres@127.0.0.1:54322/postgres';
+// The development stack was removed on 2026-12-14; the throwaway e2e stack is the
+// only local database, so an unset DATABASE_URL points at it.
+const DEV_DEFAULT_URL = 'postgresql://postgres:postgres@127.0.0.1:54342/postgres';
 const DISPOSABLE_NAME = /(^|[_-])(test|e2e)($|[_-])/i;
 
 function repoRoot(): string {
