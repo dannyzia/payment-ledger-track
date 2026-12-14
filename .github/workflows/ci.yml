@@ -58,18 +58,20 @@ jobs:
         with:
           version: 1.207.0
 
-      - name: Start Supabase stack and verify database migrations
+      # The development stack was removed on 2026-12-14; the throwaway e2e stack
+      # is the only local database this repository runs (see AGENTS.md §2).
+      - name: Start the throwaway Supabase stack and verify database migrations
         run: |
-          supabase start
+          supabase start --workdir e2e
           pnpm db:reset
 
       - name: Execute unit, property, and integration tests
         env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54342/postgres
         run: |
           pnpm test
           pnpm build
 
       - name: Tear down Supabase stack
         if: always()
-        run: supabase stop
+        run: supabase stop --workdir e2e

@@ -1,4 +1,5 @@
 import { APK_SIZE_LABEL } from 'virtual:apk-size';
+import { APP_VERSION_LABEL } from '$lib/app-version';
 
 export const messages = {
   app: {
@@ -46,7 +47,7 @@ export const messages = {
     qrBody: 'Point your phone camera to download and install the offline ledger app directly.',
     onboardingHintDesktop: 'New center onboarding details on the right',
     onboardingHintMobile: 'New center onboarding details below',
-    version: 'v1.0.2 Production',
+    version: APP_VERSION_LABEL,
     aboutTitle: 'About dp Ledger Track',
     aboutKicker: 'Modern Offline-First Payment Ledger for Centers',
     description:
@@ -134,6 +135,16 @@ export const messages = {
     desktopSidebar: 'Desktop navigation sidebar',
     mainNav: 'Main navigation links',
     footerBrand: 'dp Ledger Track',
+  },
+  update: {
+    availableTitle: 'Update available',
+    availableBody:
+      'A newer dp Ledger Track is ready. Your ledger keeps working until you install it.',
+    requiredTitle: 'Update required',
+    requiredBody: 'This version is no longer supported. Install the new app to keep sync working.',
+    download: 'Download APK',
+    dismiss: 'Later',
+    dismissAria: 'Dismiss the update notice until the next release',
   },
   pwa: {
     staleRateBadge: 'Stale Rate',

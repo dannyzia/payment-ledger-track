@@ -12,6 +12,7 @@
   import Chip from '$lib/ui/Chip.svelte';
   import { hasCapability } from '$lib/capabilities';
   import { DEMO_BANNER_TEXT, isDemoMode } from '$lib/demo';
+  import UpdateNotice from '$lib/ui/UpdateNotice.svelte';
 
   // CLT-T-096: build-time flag. Unset in production, so the band never renders there.
   const demoMode = isDemoMode();
@@ -161,6 +162,8 @@
   <!-- Primary Content Landmark. On mobile this column ends above the action dock below, so
        page content is never scrolled underneath the fixed floating pill. -->
   <main id="main-content" class="flex-1 overflow-y-auto">
+    <!-- Phase 0: a hand-installed APK learns about a newer build here. -->
+    <UpdateNotice />
     {#if demoMode}
       <div
         role="status"

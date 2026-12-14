@@ -19,6 +19,13 @@ const updateCenterSchema = z
     ownerEmail: z.string().email().optional(),
     ownerName: z.string().min(1).optional(),
     ownerPassword: z.string().min(8, 'Password must be at least 8 characters').optional(),
+    // Plan 024: the center ID (four letters and one digit). Set once; never changed.
+    franchiseCode: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{4}[0-9]$/, 'A center ID is four capital letters and one digit, e.g. BANS2')
+      .optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field is required' });
 
@@ -78,7 +85,8 @@ export const PATCH: RequestHandler = async (event) => {
     parsed.data.address !== undefined ||
     parsed.data.phone !== undefined ||
     parsed.data.binNumber !== undefined ||
-    parsed.data.tradeLicense !== undefined;
+    parsed.data.tradeLicense !== undefined ||
+    parsed.data.franchiseCode !== undefined;
   const touchesOwner =
     parsed.data.ownerEmail !== undefined ||
     parsed.data.ownerName !== undefined ||
@@ -107,6 +115,22 @@ export const PATCH: RequestHandler = async (event) => {
   if (parsed.data.phone !== undefined) patch.phone = parsed.data.phone;
   if (parsed.data.binNumber !== undefined) patch.bin_number = parsed.data.binNumber;
   if (parsed.data.tradeLicense !== undefined) patch.trade_license_number = parsed.data.tradeLicense;
+
+  // The center ID is written once. A later change would break every student ID
+  // already printed, so it is refused here and by trg_centers_immutable_code.
+  if (parsed.data.franchiseCode !== undefined) {
+    const current = (before as unknown as { franchise_code: string | null }).franchise_code;
+    if (current && current !== parsed.data.franchiseCode) {
+      return new Response(
+        JSON.stringify({
+          error: 'franchise_code_immutable',
+          message: 'The center ID is already set and cannot be changed.',
+        }),
+        { status: 409 },
+      );
+    }
+    (patch as unknown as Record<string, unknown>).franchise_code = parsed.data.franchiseCode;
+  }
 
   let updatedCenter = before;
   if (Object.keys(patch).length > 0) {

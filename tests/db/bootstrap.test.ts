@@ -10,9 +10,10 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env'), override: false });
 const { Pool } = pg;
 
 // This suite drives the real Supabase Auth Admin API against a clean, empty
-// Supabase database matching SUPABASE_URL (e.g. an isolated e2e stack via
-// supabase db reset). It stays opt-in so a plain `pnpm test` never touches
-// local data (CLT-R-025). Run deliberately with CLT_BOOTSTRAP_DB_TEST=1.
+// Supabase database matching SUPABASE_URL (the throwaway e2e stack, after
+// `pnpm exec supabase db reset --workdir e2e`). It stays opt-in so a plain
+// `pnpm test` never touches local data (CLT-R-025). Run deliberately with
+// CLT_BOOTSTRAP_DB_TEST=1. The development stack was removed on 2026-12-14.
 const BOOTSTRAP_DB_TEST = process.env.CLT_BOOTSTRAP_DB_TEST === '1';
 
 describe.skipIf(!BOOTSTRAP_DB_TEST)(
@@ -28,10 +29,17 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
     }
 
     beforeAll(async () => {
-      const candidatePool = new Pool({
-        connectionString:
-          process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
-      });
+      const connectionString =
+        process.env.DATABASE_URL || 'postgresql://postgres:postgres@127.0.0.1:54342/postgres';
+      // `.env.local` names the hosted project for development since 2026-12-14. This
+      // suite seeds and wipes rows, so it stays on loopback no matter what the env says.
+      const host = new URL(connectionString).hostname.replace(/^\[|\]$/g, '');
+      if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
+        throw new Error(
+          `bootstrap.test.ts refuses a remote database ("${host}"); it only runs against the throwaway e2e stack on 127.0.0.1:54342.`,
+        );
+      }
+      const candidatePool = new Pool({ connectionString });
       try {
         const { rows } = await candidatePool.query<{ n: number }>(
           'SELECT count(*)::int AS n FROM centers',
@@ -60,8 +68,9 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
       }
     });
 
-    it('verifies all 20 public tables exist in database', async () => {
+    it('verifies all 25 public tables exist in database', async () => {
       const expectedTables = [
+        'app_releases',
         'app_settings',
         'audit_log',
         'center_counters',
@@ -77,6 +86,10 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
         'profiles',
         'rate_profiles',
         'settlement_payments',
+        'fee_head_rates',
+        'fee_heads',
+        'roll_counters',
+        'students',
         'settlements',
         'statement_lines',
         'statement_payables',

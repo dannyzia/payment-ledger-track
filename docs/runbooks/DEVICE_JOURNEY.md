@@ -54,7 +54,8 @@ set -a; . ./.env.local; set +a
 pnpm --filter @clt/web dev --port 5180 --strictPort   # in another terminal
 
 adb reverse tcp:5173 tcp:5180   # the app's baked API origin → this project
-adb reverse tcp:54321 tcp:54321 # local Supabase for auth
+# No Supabase tunnel is needed since 2026-12-14: development uses the hosted
+# project, so the handset reaches the same backend it always does.
 ```
 
 Confirm the mapping before blaming the app:

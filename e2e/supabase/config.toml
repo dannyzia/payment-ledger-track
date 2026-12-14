@@ -42,6 +42,9 @@ enabled = false
 [inbucket]
 enabled = false
 
+[edge_runtime]
+enabled = false
+
 [analytics]
 enabled = false
 

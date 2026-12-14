@@ -76,8 +76,12 @@ describe('Database Schema, Security, and Invariant Tests', () => {
       await seedClient.query(
         `INSERT INTO profiles (id, center_id, full_name, role, active) VALUES ('${OWNER_ID}', '${CENTER_ID}', 'Owner User', 'owner', true), ('${STAFF_ID}', '${CENTER_ID}', 'Staff User', 'staff', true) ON CONFLICT (id) DO UPDATE SET center_id = EXCLUDED.center_id, full_name = EXCLUDED.full_name, role = EXCLUDED.role, active = EXCLUDED.active`,
       );
+      // Scoped to this suite's center. Unscoped, this demoted every owner left behind
+      // by another suite, and `fn_prevent_zero_owners` refused with
+      // `422 exactly_one_owner_required` because those centers have exactly one owner.
+      // That is why a single-file run failed while a fresh database passed.
       await seedClient.query(
-        `UPDATE profiles SET role = 'admin' WHERE role = 'owner' AND id != '${OWNER_ID}'`,
+        `UPDATE profiles SET role = 'admin' WHERE role = 'owner' AND center_id = '${CENTER_ID}' AND id != '${OWNER_ID}'`,
       );
       await seedClient.query(
         `INSERT INTO payment_methods (id, center_id, code, name, requires_txn_ref, active, sort_order) VALUES ('${METHOD_BKASH_ID}', '${CENTER_ID}', 'bkash', 'bKash', true, false, 1) ON CONFLICT (id) DO NOTHING`,
@@ -167,10 +171,15 @@ describe('Database Schema, Security, and Invariant Tests', () => {
 
   // --- SECTION 1: Gate 1, RLS & Privileges Proofs ---
 
-  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 20 public tables', async () => {
+  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 25 public tables', async () => {
     const expectedTables = [
+      'app_releases',
       'centers',
       'center_counters',
+      'fee_head_rates',
+      'fee_heads',
+      'roll_counters',
+      'students',
       'profiles',
       'devices',
       'payment_methods',
@@ -244,14 +253,14 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 Proof: All 20 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
+  it('Gate 1 Proof: All 25 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
     const res = await pool.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname != 'clt_test_schema'
     `);
-    expect(res.rows.length).toBe(20);
+    expect(res.rows.length).toBe(25);
     for (const row of res.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
       expect(row.relforcerowsecurity, `${row.relname} must have FORCE RLS`).toBe(true);

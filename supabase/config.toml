@@ -1,3 +1,8 @@
+# RETIRED 2026-12-14 (CLT-D-043): the `ledger` development stack was removed.
+# Development runs against the hosted project; the only local stack is the
+# throwaway one in `e2e/supabase/`. Start it with `pnpm db:start`.
+# This file and `migrations/` stay because the migrations are the schema of record
+# (`supabase db push` and `migration new` still read this project).
 project_id = "ledger"
 
 [api]

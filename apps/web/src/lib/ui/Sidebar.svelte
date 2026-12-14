@@ -98,6 +98,14 @@
         Audit Trail
       </a>
     {/if}
+    {#if hasCapability(role, 'security.manage')}
+      <a
+        href="/admin/super/release"
+        class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+      >
+        App Release
+      </a>
+    {/if}
   </nav>
 
   <div class="pt-4 border-t border-black/10 dark:border-white/10 text-xs text-[var(--muted)]">

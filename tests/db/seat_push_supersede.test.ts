@@ -220,6 +220,14 @@ describe('the platform seat writes through the shipped migrations', () => {
     );
     expect(create.rows[0].result.results[0].status).toBe('ok');
 
+    // `audit_log` is append-only and this suite reuses fixed ids, so a second run on an
+    // existing `clt_test` sees the rows an earlier run wrote. Measure the delta from now
+    // instead of the absolute count, which keeps "exactly one row per action" true.
+    const before = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM audit_log WHERE action = 'entry.supersede' AND target_id = $1`,
+      [originalId],
+    );
+
     const result = await pool.query(
       'SELECT rpc_push_sync_op($1::uuid, $2::text, $3::uuid, $4::user_role, $5::jsonb) AS result',
       [
@@ -258,10 +266,11 @@ describe('the platform seat writes through the shipped migrations', () => {
 
     const audit = await pool.query(
       `SELECT actor, after->>'actor_role' AS actor_role FROM audit_log
-       WHERE action = 'entry.supersede' AND target_id = $1`,
+       WHERE action = 'entry.supersede' AND target_id = $1
+       ORDER BY id DESC`,
       [originalId],
     );
-    expect(audit.rowCount).toBe(1);
+    expect(audit.rowCount! - before.rows[0].n).toBe(1);
     expect(audit.rows[0].actor).toBe(SEAT);
     expect(audit.rows[0].actor_role).toBe('super_admin');
   });
@@ -279,6 +288,11 @@ describe('the platform seat writes through the shipped migrations', () => {
       },
     ];
 
+    const before = await pool.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM audit_log WHERE action = 'entry.void_request' AND target_id = $1`,
+      [REPLACEMENT],
+    );
+
     const result = await pool.query(
       'SELECT rpc_push_sync_op($1::uuid, $2::text, $3::uuid, $4::user_role, $5::jsonb) AS result',
       [CENTER, DEVICE, OWNER, 'owner', JSON.stringify(ops)],
@@ -287,10 +301,11 @@ describe('the platform seat writes through the shipped migrations', () => {
 
     const audit = await pool.query(
       `SELECT actor, after->>'actor_role' AS actor_role FROM audit_log
-       WHERE action = 'entry.void_request' AND target_id = $1`,
+       WHERE action = 'entry.void_request' AND target_id = $1
+       ORDER BY id DESC`,
       [REPLACEMENT],
     );
-    expect(audit.rowCount).toBe(1);
+    expect(audit.rowCount! - before.rows[0].n).toBe(1);
     expect(audit.rows[0].actor).toBe(OWNER);
     expect(audit.rows[0].actor_role).toBe('owner');
   });
