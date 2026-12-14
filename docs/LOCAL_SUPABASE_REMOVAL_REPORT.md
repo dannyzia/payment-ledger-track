@@ -799,3 +799,116 @@ approval.
 Unchanged since §15: the account-level token in `.mcp.json` is still valid, still plaintext, and still
 absent from git. Revocation needs the Supabase account page, which has no API call an agent can make
 without the token itself; it stays your action (§15.3).
+
+## 17. Credential rotation executed — phases 1–3 (2026-12-14)
+
+Zia authorized phases 1–3 of §13.3 in writing on 2026-12-14, with these conditions: production stays
+untouched, no production-scoped Vercel variable changes, credentials are never printed, each phase is
+verified before the next starts, and the documented rollback applies. Nothing below touched the
+production project `tobobydowcglgmpsrxui` or any production Vercel entry.
+
+### 17.1 Phase 1 — the new key pair, everywhere on staging
+
+| Consumer | Change | Evidence |
+|---|---|---|
+| `.env.local` | `PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` set to the `default` publishable / `default` secret values; mode `600` | read-back match |
+| `~/.config/cosmo-ledger/staging/credentials.env` | `STAGING_ANON_KEY`, `STAGING_SERVICE_ROLE_KEY`; mode `600` | read-back match |
+| Vercel `SUPABASE_SERVICE_ROLE_KEY` (`RFTfibclXpiX7Wvi`) | secret key | `PATCH` 200; decrypt read-back match (41 chars, `sb_secret_`) |
+| Vercel `PUBLIC_SUPABASE_ANON_KEY` (`r7G99BHoQyKpw6oK`) | publishable key | `PATCH` 200; decrypt read-back match (46 chars, `sb_publishable_`) |
+| Vercel `SUPABASE_ANON_KEY` (`eLd2FQMoMutPJLnQ`) | publishable key | `PATCH` 200; decrypt read-back match (46 chars) |
+
+All three entries keep the target list `preview, development`.
+
+**Method note.** `GET /v9/projects/{id}/env?decrypt=true` (the list endpoint) returns the stored
+ciphertext, not the value. Only the per-entry call
+`GET /v1/projects/{id}/env/{envId}?decrypt=true` decrypts. That per-entry call is the check used above;
+the 1096 / 1116-character ciphertexts were never treated as values.
+
+Verification on staging, same day:
+
+| Check | Result |
+|---|---|
+| publishable key → `GET /auth/v1/settings` | 200 |
+| owner password grant | 200, access token returned |
+| secret key → `GET /rest/v1/centers` | 200, `[{"code":"STG"}]` |
+| secret key → `GET /rest/v1/entries` | 200, two rows (`entry_number` 1 and 2) |
+| secret key → `GET /storage/v1/bucket` | 200, bucket `receipts`, not public |
+| receipt upload → signed URL → download → delete | 200, downloaded bytes equal to the upload |
+| local `GET /api/v1/health` | 200 |
+| local `GET /api/v1/auth/session` | 200, `role=owner`, `centerCode=STG`, `active=true` |
+
+### 17.2 Preview rebuilds
+
+| Deployment | Commit | State | URL |
+|---|---|---|---|
+| `dpl_6rite6wDfd2gFU3cm8n3JRkePoU2` | `694405fc` | READY | `payment-ledger-track-bnqldp10h-digital-papyrus.vercel.app` |
+| `dpl_AMs2HztojLATzF17JRmRUuGzP5JG` | `694405fc` | READY | `payment-ledger-track-nv6ksnhx0-digital-papyrus.vercel.app` |
+
+Two builds were needed because `PUBLIC_SUPABASE_ANON_KEY` is inlined at build time (§13.2): the first
+after the key swap, the second after the phase 3 variable changes.
+
+### 17.3 Phase 2 — legacy keys disabled
+
+Checked before the switch, without printing values: no local env file and no non-production Vercel entry
+still held a legacy JWT key. `.env.production` does hold legacy JWT keys, but their `ref` claim is
+`tobobydowcglgmpsrxui` (production), so they are out of scope and were not changed.
+
+| Step | Result |
+|---|---|
+| `PUT /v1/projects/cdesmsdogwlvsyhfcabt/api-keys/legacy?enabled=false` | 200, `{"enabled":false}` |
+| legacy `anon` → `GET /auth/v1/settings` | 401 |
+| legacy `service_role` → `GET /rest/v1/centers` | 401 |
+| publishable key → `GET /auth/v1/settings` | 200 |
+| secret key → `GET /rest/v1/centers` | 200 |
+| owner password grant | 200 |
+
+### 17.4 Phase 3 — database password reset
+
+| Step | Result |
+|---|---|
+| `PATCH /v1/projects/cdesmsdogwlvsyhfcabt/database/password` | 200 |
+| `DATABASE_URL` in `.env.local` rewritten | read-back match |
+| `STAGING_DB_PASSWORD` in the owner-side file | read-back match |
+| Vercel `DATABASE_URL` (`O8Maqp5RkGEgR6rU`) and `DIRECT_DATABASE_URL` (`1FAATxulLE0MqbAO`) | `PATCH` 200 each, decrypt read-back match, targets `preview, development` |
+| `psql` with the new password (pooler, `sslmode=require`) | exit 0, `1 centers, 2 entries, 3 profiles` |
+| `psql` with the previous password | exit 2, `FATAL` authentication failure |
+| publishable / secret / owner login after the reset | 200 / 200 / 200 |
+| Preview rebuild | `dpl_AMs2HztojLATzF17JRmRUuGzP5JG` READY |
+
+The new password is 32 alphanumeric characters, generated in the same process that called the API and
+wrote the two files. It was never printed, never passed as a tool argument, and never written to a
+commit.
+
+### 17.5 What is still not verified
+
+| Item | State |
+|---|---|
+| §14 browser smoke test on Preview | **still pending.** The deployment sits behind Vercel SSO (`all_except_custom_domains`), and an anonymous request gets Vercel's sign-in page. The only permitted account, `admin@klt.digital-papyrus.com`, rejected every emailed sign-in code on both machines (five attempts). No protection was weakened, no bypass secret was created, and no other account was added to the team. |
+| `vercel dev` / Development runtime | not exercised: the Vercel CLI is not installed. Development reads the same staging entries, and those are verified in §17.1. |
+| Direct (non-pooler) PostgreSQL host | both Vercel URLs are `aws-1-ap-northeast-1.pooler.supabase.com:5432`, so `db.<ref>.supabase.co` was not used in this round. |
+| `POST /api/v1/sync/push` after the reset | not run. It would add an immutable entry to staging (`CLT-R-029`), which needs your word. |
+
+### 17.6 Rollback
+
+| Phase | Reverse action | Note |
+|---|---|---|
+| 1 | no separate action | the previous keys are the disabled legacy pair, so phase 2's rollback restores the earlier state |
+| 2 | `PUT /v1/projects/cdesmsdogwlvsyhfcabt/api-keys/legacy?enabled=true` | immediate; not exercised |
+| 3 | copy the previous password from the backup files in §17.7, set it back with `PATCH .../database/password`, then re-run both Vercel `PATCH` calls and rebuild Preview | the previous password exists only in those backups; it is not in this report |
+
+### 17.7 Backups created in this round
+
+| File | Holds | Mode |
+|---|---|---|
+| `/tmp/env.local.bak` | `.env.local` before phase 1 | `600` |
+| `/tmp/stg-creds.bak` | credentials file before phase 1 | `600` |
+| `/tmp/env.local.phase3.bak` | `.env.local` after phase 1, before phase 3 | `600` |
+| `/tmp/stg-creds.phase3.bak` | credentials file after phase 1, before phase 3 | `600` |
+| `/tmp/.sbtok` | copy of the Supabase account token used for the API calls | deleted at the end of this round |
+
+The `/tmp` backups are temporary and vanish on reboot. Copy the password you want for rollback out of
+them before then.
+
+§12.5 risk 1 (the three staging secrets are `encrypted`, so the dashboard can read them) is unchanged by
+this round; choosing `sensitive` would make them unreadable by the dashboard but also by the API check
+used above.
