@@ -24,9 +24,9 @@ function tablesCreatedByMigrations(): string[] {
 }
 
 describe('restore drill expected public tables', () => {
-  it('lists exactly the 21 public tables the migrations create', () => {
+  it('lists exactly the 25 public tables the migrations create', () => {
     const migrated = tablesCreatedByMigrations();
-    expect(migrated).toHaveLength(21);
+    expect(migrated).toHaveLength(25);
     expect([...EXPECTED_PUBLIC_TABLES].sort()).toEqual(migrated);
   });
 
