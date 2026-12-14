@@ -19,7 +19,7 @@ CLI is unlinked, so `supabase db push` refuses to run. Production credentials ar
 |---|---|---|---|
 | Production web app | hosted Supabase `tobobydowcglgmpsrxui` (ap-northeast-1) | Vercel Production `payment-ledger-track` (`prj_A5hmfgP4GaF3uBKZ1LSn3hiRNmqQ`), aliases `klt.digital-papyrus.com` and `payment-ledger-track.vercel.app` | Vercel env `SUPABASE_URL`/`PUBLIC_SUPABASE_URL` decrypt to the production ref; `.env.production`; unchanged |
 | Local development (`pnpm dev`) | **hosted staging `cdesmsdogwlvsyhfcabt`** | none | `.env.local`; `/api/v1/auth/session` returned `owner@cosmo-ledger-staging.test` / `STG` |
-| Staging web app | **not configured** — Preview inherits the production values (§11.3) | Vercel Preview of `payment-ledger-track` | Vercel env target lists, 2026-12-14 |
+| Staging web app | **hosted staging `cdesmsdogwlvsyhfcabt`** | Vercel Preview and Development of `payment-ledger-track` | scopes split 2026-12-14 (§12); `SUPABASE_URL`/`PUBLIC_SUPABASE_URL` in the Preview scope decrypt to the staging ref |
 | Database tests (`pnpm test`) | `clt_test` on the throwaway stack | `ledger_e2e`, ports 54341/54342 | `tests/db/helpers/test-db.ts` |
 | Playwright E2E (`pnpm test:e2e:isolated`) | throwaway stack, rebuilt per run | `ledger_e2e` | `scripts/e2e/isolated-stack.ts` |
 | CI unit tests | throwaway stack on the runner | `.github/workflows/ci.yml` | not yet run (§7) |
@@ -203,7 +203,7 @@ second factor — that is expected after deleting the factor.
 
 ### 6.2 Not verified
 
-- Vercel Preview/Production environment scopes: no Vercel CLI and no token (§8).
+- Vercel Preview/Production environment scopes: done on 2026-12-14 through the Vercel API, after the owner authorised it (§12).
 - The full live sweep: it asserts production fixtures (`MHK`, `RMP` centres) and cannot pass on a
   one-centre staging project. Phase 1 (seat 2FA + fleet dashboard) did run and passed.
 
@@ -230,7 +230,7 @@ Nothing in the workflow depends on a developer's `.env.local`.
 | # | Issue | Severity | Owner |
 |---|---|---|---|
 | 1 | Production super admin must re-enrol TOTP before the seat is protected again | **High** | Zia |
-| 2 | **Vercel Preview and Development receive the production Supabase URL, anon key, service-role key and database URLs**, because each variable is one entry targeting `production`, `preview` and `development` together (§11.3). Any preview build can act on the production database | **High** | Zia: split the entries per environment |
+| 2 | ~~Vercel Preview and Development receive the production Supabase URL, anon key, service-role key and database URLs~~ — **fixed 2026-12-14** (§12). Preview and Development now hold staging values only | ~~High~~ closed | — |
 | 3 | Staging database password and API keys transited the transcript; reset them in the dashboard if it is shared | Medium | Zia |
 | 4 | CLI not linked to staging (needs `supabase login`) | Low | Zia (§3.1) |
 | 5 | Staging runs Postgres 15.20, production 17.12; migrations are version-agnostic but this is not identical | Low | note only |
@@ -252,8 +252,9 @@ superseded seat probe, corrected active probe) were **not** imported into produc
 ## 10. Approval requests
 
 1. Re-enrol the production super admin's TOTP factor at `/admin/super/security`.
-2. Check the Vercel dashboard: Production scope keeps the production values; Preview scope gets
-   the staging values. No Vercel Production variable was changed by this work.
+2. ~~Check the Vercel dashboard: Production scope keeps the production values; Preview scope gets
+   the staging values.~~ Done 2026-12-14 under the owner's explicit instruction (§12). No Vercel
+   production value was changed.
 3. Decide when to restore `clt-demo` (needs a free slot, so staging must be paused or deleted).
 
 ## 11. Pre-merge verification (2026-12-14, after CI went green)
@@ -267,8 +268,8 @@ PR #29 is a draft, base `main`, head `task/staging-separation`, state `OPEN`, `M
 |---|---|---|---|
 | 1 | Vercel project config and env scopes | **done** | Two projects: `payment-ledger-track` (`prj_A5hmfgP4GaF3uBKZ1LSn3hiRNmqQ`) and `payment-ledger-track-demo` (`prj_Yab0BJOTkppcl5sgU5xgXlQNEuvt`). Env inventory read from the Vercel API |
 | 2 | Production uses the production Supabase project | **pass** | `SUPABASE_URL` and `PUBLIC_SUPABASE_URL` decrypt to `https://tobobydowcglgmpsrxui.supabase.co`; targets include `production` |
-| 3 | Preview uses `cosmo-ledger-staging` | **FAIL** | Preview is in the target list of the same entries, so Preview also gets `tobobydowcglgmpsrxui`. No staging value exists in the project |
-| 4 | No production service-role key or database password available to Preview | **FAIL** | `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` and `DIRECT_DATABASE_URL` each target `production`, `preview` and `development`. One entry serves all three, so Preview receives the production value |
+| 3 | Preview uses `cosmo-ledger-staging` | **FAIL, fixed later the same day** | At the time of this check, Preview was in the target list of the production entries and no staging value existed. Both were changed on the owner's instruction; see §12 |
+| 4 | No production service-role key or database password available to Preview | **FAIL, fixed later the same day** | At the time of this check, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL` and `DIRECT_DATABASE_URL` each targeted `production`, `preview` and `development`. Each now targets `production` only, and separate staging entries serve `preview` and `development` (§12) |
 | 5 | Local development uses staging only | **pass** | `.env.local`: production ref 0 occurrences, staging ref 3; local service-role key and anon key are byte-equal to the staging keys and not equal to the production ones; `DATABASE_URL` host is the staging pooler `aws-1-ap-northeast-1.pooler.supabase.com` |
 | 6 | No production credentials in local files, tracked files, build output or logs | **pass** | production ref in `.env.live-e2e` 0, in `.env.local` 0; tracked files carry no values (only `.env.example` and `.env.production.example`; the refs in docs are public identifiers, not secrets); `test-results`, `apps/web/test-results`, `playwright-report-live`: 0 files with the production ref or service key; build output: 0 files with the production service key or database password. The production **URL** appears in the built bundle, which is public by design |
 | 7 | Production administrator can enrol a new TOTP factor | **partly verified** | The seat exists (`super_admins=1`) with `totp_factors=0`; the enrol surface `apps/web/src/routes/(app)/admin/super/security/+page.svelte` exists and the production site is READY. Actual enrolment was **not** attempted, as instructed, so "enrolment succeeds" stays unproven until you do it |
@@ -283,37 +284,19 @@ runs with the production Supabase URL and production service-role key. Two mitig
 today: the project keeps Vercel SSO protection on for all non-custom domains, and no preview URL
 is public. Neither is a substitute for separation.
 
-Not fixed here: splitting the entries means editing variables that also serve production, and the
-instruction was not to change Vercel Production settings.
+This was fixed after the check, on the owner's explicit instruction. See §12.
 
-### 11.3 Exact Vercel fix (no production value is changed)
+### 11.3 Vercel fix applied
 
-In `payment-ledger-track` → Settings → Environment Variables:
-
-1. For each name below, add a **Preview-only** variable with the staging value, then edit the
-   existing entry to remove `preview` (and `development` if you do not want local Vercel builds on
-   production either). The production value itself stays as it is.
-
-   | Name | Preview value source |
-   |---|---|
-   | `SUPABASE_URL`, `PUBLIC_SUPABASE_URL` | `https://cdesmsdogwlvsyhfcabt.supabase.co` |
-   | `PUBLIC_SUPABASE_ANON_KEY` | staging anon key (`~/…/staging/credentials.env`) |
-   | `SUPABASE_ANON_KEY` | same staging anon key (if it is still needed) |
-   | `SUPABASE_SERVICE_ROLE_KEY` | staging service-role key |
-   | `DATABASE_URL`, `DIRECT_DATABASE_URL` | staging pooler URL |
-
-2. Leave `NODE_TLS_REJECT_UNAUTHORIZED` and `PUBLIC_DEMO_URL` alone.
-3. Redeploy one preview and confirm the app signs in against staging (the login page shows the
-   staging project, and `/api/v1/auth/session` answers).
-
-The demo project `payment-ledger-track-demo` is separate and keeps pointing at `clt-demo`.
+The split described here was carried out on 2026-12-14. The method, the identifiers and the
+verification are in §12.
 
 ### 11.4 Outstanding user actions
 
 | # | Action | Why |
 |---|---|---|
 | 1 | Re-enrol the production super-admin TOTP at `/admin/super/security` | the seat has no second factor since rotation (§5) |
-| 2 | Split the Vercel variables as in §11.3 | previews currently hold production credentials |
+| 2 | ~~Split the Vercel variables as in §11.3~~ Done (§12) | previews now hold staging credentials only |
 | 3 | Decide the fate of the student-fee commits in PR #29 | the branch inherits them from its parent |
 | 4 | Rotate the staging database password and API keys (§11.5) | they transited this transcript |
 | 5 | Restore `clt-demo` only when a free slot exists | the demo site is offline while staging runs |
@@ -323,7 +306,8 @@ The demo project `payment-ledger-track-demo` is separate and keeps pointing at `
 **Database password** — Dashboard → your project → **Database → Settings**
 (`https://supabase.com/dashboard/project/cdesmsdogwlvsyhfcabt/database/settings`) → *Reset database
 password*. Then update `DATABASE_URL` (and `DIRECT_DATABASE_URL` if you use it) in `.env.local` and
-in `~/.config/cosmo-ledger/staging/credentials.env`, and in Vercel Preview once §11.3 is done. The
+in `~/.config/cosmo-ledger/staging/credentials.env`, and in the Vercel Preview/Development entries
+(`DATABASE_URL`, `DIRECT_DATABASE_URL`, ids `O8Maqp5RkGEgR6rU` and `1FAATxulLE0MqbAO`). The
 shared pooler can answer `28P01` for a short time after the reset; retrying with the new password
 is the documented behaviour (Supabase KB, read 2026-12-14).
 
@@ -334,10 +318,96 @@ is the documented behaviour (Supabase KB, read 2026-12-14).
   rotated**; the supported path is the publishable/secret key pair. Staging already has a
   `default` publishable key and a `default` secret key from creation.
 - Create a **new secret key** under *Publishable and secret API keys*, put it in
-  `SUPABASE_SERVICE_ROLE_KEY` (`.env.local`, the owner-side credentials file, Vercel Preview), then
+  `SUPABASE_SERVICE_ROLE_KEY` (`.env.local`, the owner-side credentials file, the Vercel
+  Preview/Development entry `RFTfibclXpiX7Wvi`), then
   delete/disable the old one.
 - The legacy pair is retired together: disabling legacy keys deactivates `anon` and `service_role`
   at once, so switch the publishable key into `PUBLIC_SUPABASE_ANON_KEY` in the same change.
 - Confirm afterwards: `GET /api/v1/auth/session` on local dev, and one receipt upload.
 
 Both steps are staging-only and cost nothing.
+
+## 12. Vercel environment isolation (applied 2026-12-14)
+
+Done through the Vercel API on project `payment-ledger-track`
+(`prj_A5hmfgP4GaF3uBKZ1LSn3hiRNmqQ`), on the owner's explicit instruction.
+**No production value was changed, no production deployment was made, the paused demo project was
+not touched, and deployment protection was not weakened.** No secret value is repeated in this
+report.
+
+### 12.1 Previous configuration
+
+One entry per name served all three targets, so Preview and Development received the production
+Supabase project:
+
+| Name | Type | Targets before | Value |
+|---|---|---|---|
+| `SUPABASE_SERVICE_ROLE_KEY` | sensitive | production, preview, development | production service-role key |
+| `DATABASE_URL` | sensitive | production, preview, development | production pooler URL |
+| `DIRECT_DATABASE_URL` | sensitive | production, preview, development | production direct URL |
+| `SUPABASE_ANON_KEY` | sensitive | production, preview, development | production anon key |
+| `PUBLIC_SUPABASE_ANON_KEY` | encrypted | production, preview, development | production anon key |
+| `SUPABASE_URL` | encrypted | production, preview, development | production project URL |
+| `PUBLIC_SUPABASE_URL` | encrypted | production, preview, development | production project URL |
+| `NODE_ENV` | sensitive | production, preview, development | unchanged, not Supabase-related |
+| `NODE_TLS_REJECT_UNAUTHORIZED` | sensitive | production | unchanged |
+| `PUBLIC_DEMO_URL` | plain | production, preview | unchanged (public demo link, not a credential) |
+
+No other privileged variable exists in the project: the inventory held exactly these ten names
+before the change.
+
+### 12.2 Changes made
+
+1. **Seven existing entries narrowed to `production` only** (`SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+   `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+   `DATABASE_URL`, `DIRECT_DATABASE_URL`). Only the `target` list and a comment were sent; no
+   value was sent.
+2. **Seven new entries created for `preview` and `development`** with the staging values:
+
+   | Name | New id | Targets | Type |
+   |---|---|---|---|
+   | `PUBLIC_SUPABASE_URL` | `tJRfmEAt6SILHCnX` | preview, development | encrypted |
+   | `SUPABASE_URL` | `2CDMnos5N22QPEdT` | preview, development | encrypted |
+   | `PUBLIC_SUPABASE_ANON_KEY` | `r7G99BHoQyKpw6oK` | preview, development | encrypted |
+   | `SUPABASE_ANON_KEY` | `eLd2FQMoMutPJLnQ` | preview, development | encrypted |
+   | `SUPABASE_SERVICE_ROLE_KEY` | `RFTfibclXpiX7Wvi` | preview, development | encrypted |
+   | `DATABASE_URL` | `O8Maqp5RkGEgR6rU` | preview, development | encrypted |
+   | `DIRECT_DATABASE_URL` | `1FAATxulLE0MqbAO` | preview, development | encrypted |
+
+   Vercel refuses `sensitive` type for the `development` target, so these use `encrypted`.
+   `SUPABASE_ANON_KEY` is kept because the current build reads it; it can be dropped once nothing
+   reads it.
+
+### 12.3 Final environment-to-project mapping
+
+| Vercel target | Supabase project | Database |
+|---|---|---|
+| Production | `tobobydowcglgmpsrxui` (production) | production pooler / direct URL |
+| Preview | `cdesmsdogwlvsyhfcabt` (`cosmo-ledger-staging`) | staging pooler |
+| Development | `cdesmsdogwlvsyhfcabt` (`cosmo-ledger-staging`) | staging pooler |
+
+### 12.4 Verification evidence
+
+| Check | Result | Evidence |
+|---|---|---|
+| Production URL variables point to production | **pass** | `SUPABASE_URL` (`Lf7StoH1sTT72MtL`) and `PUBLIC_SUPABASE_URL` (`u33XgiE3Mh5Wc7iL`) decrypt to `https://tobobydowcglgmpsrxui.supabase.co`; targets = `["production"]` |
+| Preview URL variables point to staging | **pass** | New `PUBLIC_SUPABASE_URL` (`tJRfmEAt6SILHCnX`) and `SUPABASE_URL` (`2CDMnos5N22QPEdT`) decrypt to `https://cdesmsdogwlvsyhfcabt.supabase.co`; targets = `["preview","development"]` |
+| Development URL variables point to staging | **pass** | same two entries, which cover `development` |
+| Preview/Development have no production service-role key or database URL | **pass** | after the change, every `preview`/`development` entry for those names is a newly created staging entry; the production-scoped entries carry `target: ["production"]` |
+| Production has no staging credential | **pass** | the staging entries are `preview`/`development` only; all seven production entries list `production` alone |
+| Production values were not altered | **pass (strong for readable types, indirect for sensitive types)** | for the encrypted entries the stored ciphertext is byte-identical before and after the edit, and `createdAt` is unchanged; for the sensitive entries the API never returns a value, so they were checked indirectly: production `GET /api/v1/health` → `200 {"status":"ok"}`, which uses the production service-role client against the production database |
+| Production still serves, and shows no staging reference | **pass** | `GET https://klt.digital-papyrus.com/login` → `200`; 0 occurrences of the staging ref in the HTML |
+| A Preview build resolves the new scope | **pass** | Preview deployment `dpl_DYtoyyvyyZZygvedBdRGdrjnEs9F` (commit `b02c362`, branch `task/staging-separation`) → `READY`; its resolved env list contains the seven names, and the build completed |
+| Preview black-box smoke test (sign-in against staging) | **not run** | every preview URL answers `302` → `vercel.com/sso-api` ("Protected by Vercel Authentication"). The only ways past it are an automation bypass secret or turning protection off; both are forbidden by this task, so the test is left to the owner |
+| No production data changed | **pass** | the only production requests were `GET /login` and `GET /api/v1/health`; no write, no migration, no auth call |
+
+### 12.5 Unresolved risks and follow-ups
+
+| # | Risk | Action |
+|---|---|---|
+| 1 | The staging service-role key and both staging database URLs sit in `preview` **and** `development` as `encrypted`, so any project member who can edit variables can read them (Vercel flags `readable-secret`) | acceptable for synthetic staging data; when the staging keys are rotated (§11.5), consider a `sensitive`, preview-only entry for the service-role key |
+| 2 | The Preview smoke test is unproven end to end | open the preview in a browser while signed in to Vercel, sign in as `owner@cosmo-ledger-staging.test`, and confirm the ledger header shows the `STG` centre |
+| 3 | Staging keys still need rotation (§11.5) | after rotation, update `.env.local`, the owner-side file and the three staging Vercel entries (`RFTfibclXpiX7Wvi`, `O8Maqp5RkGEgR6rU`, `1FAATxulLE0MqbAO`) |
+| 4 | `NODE_ENV` continues to target all three environments | harmless; left alone because it is not a Supabase credential |
+| 5 | Production performance/caching is unaffected only because no new production deployment was made | the production alias still serves the last pre-change build; nothing needed redeploying |
+
