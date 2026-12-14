@@ -584,3 +584,117 @@ What this proves and what it does not: it proves the Preview deployment resolves
 that a staging owner can sign in through it. It does not prove the disabled-legacy-key state (§13, phase
 2), because that has not been done.
 
+
+### 14.1 Independent check of the deployment (done 2026-12-14, no browser)
+
+| Question | Answer | Source |
+|---|---|---|
+| Does the fixed URL serve the intended commit? | Yes. `payment-ledger-track-4iforsn1f-digital-papyrus.vercel.app` is the primary URL of `dpl_DYtoyyvyyZZygvedBdRGdrjnEs9F`, whose `gitSource` is sha `b02c3620fc5ebe1e0ea6671250b75a68337cc3db`, branch `task/staging-separation`, PR 29, `readyState` `READY` | `GET /v13/deployments/<id>` |
+| Which environment is it? | `preview` — `oidcTokenClaims.environment` and `scope` both say `environment:preview` | same |
+| Which names did the build receive? | `PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, `PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `DIRECT_DATABASE_URL` (names only; the API returns no value) | same, `build.env` and `env` |
+| Did the build run after the staging values were in place? | Yes. Staging entries created 12:10:57 UTC, deployment created 12:11:53 UTC, `READY` 12:12:51 UTC | same |
+| Does Preview receive any production credential? | **No.** For all seven names, every entry whose `target` contains `preview` or `development` is a new staging entry; the production entries (`SUPABASE_SERVICE_ROLE_KEY` `2atBfhXVcQBoPniJ`, `DATABASE_URL` `sdDTC4hl75GfBeCF`, `DIRECT_DATABASE_URL` `B5viW3nOuTQAVT2u`, `SUPABASE_URL` `Lf7StoH1sTT72MtL`, `SUPABASE_ANON_KEY` `DQoA16ErVcxFUwHa`, `PUBLIC_SUPABASE_URL` `u33XgiE3Mh5Wc7iL`, `PUBLIC_SUPABASE_ANON_KEY` `Dy1SNZhDk9Svs3iz`) list `["production"]` alone, and `hiddenProductionEnvCount` is 0 | `GET /v9/projects/<id>/env` |
+| Does Preview receive a production public value? | Only `PUBLIC_DEMO_URL`, the public demo link (`https://demo.klt.digital-papyrus.com`), not a credential | same |
+
+What this cannot prove: that the running app talks to staging at request time. Names and targets are
+metadata. The §14 sign-in is the step that turns this into evidence, so the test stays **pending**.
+
+---
+
+## 15. Supabase account-level token in `.mcp.json` (procedure, not yet done)
+
+**State: not revoked, not replaced.** Nothing in this section was executed against the token.
+
+### 15.1 What uses it
+
+`.mcp.json` (project root, untracked, gitignored at line 63 of `.gitignore`, mode `600`) defines two MCP
+servers:
+
+| Server | Kind | Credential |
+|---|---|---|
+| `supabase` | remote `https://mcp.supabase.com/mcp`, `project_ref=tobobydowcglgmpsrxui` (production) | `Authorization: Bearer sbp_…`, a Supabase **personal access token**, 44 characters |
+| `stitch` | local `npx @_davideast/stitch-mcp` | `STITCH_API_KEY`, a third-party key, unrelated to Supabase |
+
+Exposure check, run with the value read from the file and never printed:
+
+| Check | Result |
+|---|---|
+| Exact token in any commit of any branch (`git log --all -S<token>`) | **none** |
+| Exact token in any tracked file (`git grep -F`) | **none** |
+| Exact token in working-tree files | `.mcp.json` only |
+| Earlier report text that matched a prefix search | a literal `sbp_…` placeholder in §13.7, not the value |
+
+The token is still exposed: it appeared in this session's tool output when `.mcp.json` was read. The
+reported issue stands, and because it answered for the staging project it acts at account level, not only
+on the project named in its URL.
+
+### 15.2 Is the integration still needed?
+
+The `supabase` MCP server is not connected in the current session. The connected set is context7,
+mobile-mcp, fetch, filesystem, memory, sequential-thinking, maestro, codebase-memory-mcp, rhizome-mcp and
+execbro. All verification in this report used the Supabase Management API with this token, the staging
+database connection, or the Vercel tools. Nothing in the repository reads `.mcp.json`.
+
+Recommendation: **revoke now**, and create a token only when a Supabase MCP session is needed again. A new
+token is equally account-level, so treat it as a password, not a project key.
+
+### 15.3 Revoke the current token
+
+1. Open `https://supabase.com/dashboard/account/tokens`.
+2. Find the token named in `.mcp.json` and check its "last used" time.
+3. Choose **Revoke**. Revocation is immediate and applies to every project at once.
+4. Do not create a replacement unless the MCP server is needed today.
+
+### 15.4 Create and install a replacement, if needed
+
+1. Same page → **Generate new token**. Name it `mcp-local-<date>` so its age is visible. Copy it once.
+2. Write it into `.mcp.json` **without putting it in a command line or in this chat**. This prompt reads it
+   with echo off and edits only the Authorization header:
+
+   ```bash
+   cd "/home/zia/Documents/My Projects/Cosmo_Ledger_Track"
+   printf 'Paste the new token, then press Enter: '
+   read -rs NEWTOKEN; echo
+   python3 - "$NEWTOKEN" <<'PY'
+   import json, sys, os, tempfile
+   cfg = json.load(open('.mcp.json'))
+   cfg['mcpServers']['supabase']['headers']['Authorization'] = 'Bearer ' + sys.argv[1]
+   fd, tmp = tempfile.mkstemp(dir='.', prefix='.mcp-', suffix='.json')
+   with os.fdopen(fd, 'w') as f:
+       json.dump(cfg, f, indent=2); f.write('\n')
+   os.chmod(tmp, 0o600)
+   os.replace(tmp, '.mcp.json')
+   print('written; mode', oct(os.stat('.mcp.json').st_mode & 0o777))
+   PY
+   unset NEWTOKEN
+   ```
+
+   The token never reaches the shell history, the process list or a stored script.
+3. Verify the MCP server: reload the MCP servers in the editor, then ask `supabase` for one read-only call
+   (`list_projects`). A 401 means the header is wrong; a 200 means the new token works.
+4. Verify without printing the value:
+
+   ```bash
+   cd "/home/zia/Documents/My Projects/Cosmo_Ledger_Track"
+   TOKEN=$(python3 -c "import json;print(json.load(open('.mcp.json'))['mcpServers']['supabase']['headers']['Authorization'].split()[-1])")
+   curl -s -o /dev/null -w 'management API: HTTP %{http_code}\n' \
+     -H "Authorization: Bearer $TOKEN" https://api.supabase.com/v1/projects
+   unset TOKEN
+   ```
+
+### 15.5 Keep it out of history and logs
+
+| Place | Check | State |
+|---|---|---|
+| Git history | exact token in `git log --all -S` | none |
+| Tracked files | exact token in `git grep` | none |
+| Project working tree | exact token in files | `.mcp.json` only, mode 600 |
+| `.gitignore` | `.mcp.json` listed | line 63 |
+| Shell history | `grep -c 'sbp_' ~/.bash_history` prints a count only | not checked by the agent |
+
+The file must stay untracked. Share its shape, never its value.
+
+### 15.6 Related: the same file holds a third-party key
+
+`stitch` uses `STITCH_API_KEY` in `env`, also plaintext. It is not a Supabase credential and no action is
+taken here. Rotate it if the file ever leaves this machine.
