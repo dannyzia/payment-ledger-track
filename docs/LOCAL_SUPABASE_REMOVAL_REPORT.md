@@ -165,6 +165,8 @@ Exposure history and handling:
 | Staging seat password + TOTP | created for staging, stored owner-side |
 | Staging owner / staff passwords | created for staging, stored owner-side |
 | Production service-role key, anon key, DB password | untouched |
+| Staging database password | **not rotated.** Still authenticates; plan in §13 |
+| Staging anon / service_role keys | **not rotated.** Staging still runs on the legacy pair; the unexposed `default` publishable/secret pair already exists (§13.1) |
 
 **Action needed by the owner:** the production super admin now signs in with the new password and
 is asked to set up a new authenticator factor. Until that is done, sign-in does not require a
@@ -231,7 +233,7 @@ Nothing in the workflow depends on a developer's `.env.local`.
 |---|---|---|---|
 | 1 | Production super admin must re-enrol TOTP before the seat is protected again | **High** | Zia |
 | 2 | ~~Vercel Preview and Development receive the production Supabase URL, anon key, service-role key and database URLs~~ — **fixed 2026-12-14** (§12). Preview and Development now hold staging values only | ~~High~~ closed | — |
-| 3 | Staging database password and API keys transited the transcript; reset them in the dashboard if it is shared | Medium | Zia |
+| 3 | Staging database password and API keys transited the transcript. Inspected and planned in §13; **nothing rotated yet** | Medium | Zia approves §13.3 phases 1–3 |
 | 4 | CLI not linked to staging (needs `supabase login`) | Low | Zia (§3.1) |
 | 5 | Staging runs Postgres 15.20, production 17.12; migrations are version-agnostic but this is not identical | Low | note only |
 | 6 | Demo project `clt-demo` paused — the demo site is offline while staging exists | Low | Zia decides when to restore |
@@ -298,8 +300,10 @@ verification are in §12.
 | 1 | Re-enrol the production super-admin TOTP at `/admin/super/security` | the seat has no second factor since rotation (§5) |
 | 2 | ~~Split the Vercel variables as in §11.3~~ Done (§12) | previews now hold staging credentials only |
 | 3 | Decide the fate of the student-fee commits in PR #29 | the branch inherits them from its parent |
-| 4 | Rotate the staging database password and API keys (§11.5) | they transited this transcript |
+| 4 | Rotate the staging database password and API keys (§11.5, plan and consumer list in §13) | they transited this transcript |
 | 5 | Restore `clt-demo` only when a free slot exists | the demo site is offline while staging runs |
+| 6 | Open the Preview URL in a signed-in browser and confirm centre `STG` (§14) | Preview functionality is unverified without it |
+| 7 | Revoke and re-issue the account-level Supabase token in `.mcp.json` (§13.7) | it acts on every project in the account |
 
 ### 11.5 Rotating the staging database password and API keys (dashboard)
 
@@ -410,4 +414,173 @@ before the change.
 | 3 | Staging keys still need rotation (§11.5) | after rotation, update `.env.local`, the owner-side file and the three staging Vercel entries (`RFTfibclXpiX7Wvi`, `O8Maqp5RkGEgR6rU`, `1FAATxulLE0MqbAO`) |
 | 4 | `NODE_ENV` continues to target all three environments | harmless; left alone because it is not a Supabase credential |
 | 5 | Production performance/caching is unaffected only because no new production deployment was made | the production alias still serves the last pre-change build; nothing needed redeploying |
+
+---
+
+## 13. Staging credential inspection and rotation plan (2026-12-14)
+
+Read-only inspection. **No credential value was read, printed or changed, and no staging or
+production setting was modified in this section.** Rotation phases 2 and 3 need your approval
+(§13.6).
+
+### 13.1 What staging holds today
+
+| Item | Observed |
+|---|---|
+| Project | `cosmo-ledger-staging` (`cdesmsdogwlvsyhfcabt`), `ap-northeast-1`, status `ACTIVE_HEALTHY`, created 2026-12-14T10:29:08Z |
+| Database | Postgres 15.20 through the pooler `aws-1-ap-northeast-1.pooler.supabase.com:5432`, role `postgres.cdesmsdogwlvsyhfcabt` |
+| Database password | **not reset yet.** The current password still authenticates (`db login: OK`) |
+| Data | 1 centre `STG` (`Staging Centre`, active), 2 entries, 3 profiles: `seat@…` (super_admin), `owner@…` (owner), `cashier@…` (staff), all active |
+| Auth config | email sign-in on, sign-ups on, email confirmations on, no external providers, site URL `http://localhost:3000` |
+
+API keys, from `GET /v1/projects/{ref}/api-keys` (metadata only, no value read):
+
+| id | type | name | Effect on the app |
+|---|---|---|---|
+| `anon` | legacy | `anon` | **in use** — bundled into the browser |
+| `service_role` | legacy | `service_role` | **in use** — server routes |
+| `064be309-6298-42ec-89f1-ad89314442ba` | publishable | `default` | exists, currently unused |
+| `b8c5bc5a-4c45-4a3e-a2c7-80ab4eaa12f8` | secret | `default` (template role `service_role`) | exists, currently unused |
+
+Consequences:
+
+1. Staging runs on the **legacy JWT keys** — the two values that appeared in this transcript (§4).
+2. The project already has a publishable and a secret key pair that were **never exposed**. Moving the
+   app onto them retires the leaked values without creating anything new.
+3. Supabase states that the legacy `anon`, `service_role` and legacy JWT secret **can no longer be
+   rotated**; the supported path is "create new key, switch clients, then disable the legacy keys".
+   Source: `supabase.com/docs/guides/getting-started/migrating-to-new-api-keys` and
+   `supabase.com/kb/troubleshooting/rotating-anon-service-and-jwt-secrets-1Jq6yd` (read 2026-12-14).
+   Legacy keys are deprecated by Supabase in early 2027.
+4. `@supabase/supabase-js` **2.118.0** is installed. That version sends `sb_publishable_…` and
+   `sb_secret_…` on the `apikey` header only, so no application code change is needed.
+
+### 13.2 Every consumer that must change
+
+| Consumer | Name | Held value | Change needed |
+|---|---|---|---|
+| `.env.local` | `SUPABASE_SERVICE_ROLE_KEY` | legacy `service_role` | switch to the secret key |
+| `.env.local` | `PUBLIC_SUPABASE_ANON_KEY` | legacy `anon` | switch to the publishable key |
+| `.env.local` | `DATABASE_URL` | DB password | update after the password reset |
+| `.env.live-e2e` | — | logins and a base URL only | **no change** (no key, no database URL) |
+| Vercel `preview` + `development` | `SUPABASE_SERVICE_ROLE_KEY` `RFTfibclXpiX7Wvi` | staging `service_role` | switch, then rebuild Preview |
+| Vercel `preview` + `development` | `PUBLIC_SUPABASE_ANON_KEY` `r7G99BHoQyKpw6oK` | staging `anon` | switch, **then a new Preview build** (the value is inlined at build time) |
+| Vercel `preview` + `development` | `SUPABASE_ANON_KEY` `eLd2FQMoMutPJLnQ` | staging `anon` | switch, or delete: nothing reads it (`apps/web/src/lib/supabase/client.ts` reads `PUBLIC_SUPABASE_ANON_KEY` only) |
+| Vercel `preview` + `development` | `DATABASE_URL` `O8Maqp5RkGEgR6rU`, `DIRECT_DATABASE_URL` `1FAATxulLE0MqbAO` | DB password | update after the reset |
+| Owner-side file | `~/.config/cosmo-ledger/staging/credentials.env` | keys + password | update |
+| GitHub Actions | — | none | **no change.** `ci.yml` runs its own throwaway stack; `daily-backup.yml` holds `PROD_DIRECT_DATABASE_URL` only, which is production and stays untouched |
+| Vercel `production` entries (7) | — | production | **no change** |
+
+Two facts decide the order:
+
+- `PUBLIC_*` values are **baked into the bundle at build time** (`import.meta.env` in
+  `apps/web/src/lib/supabase/client.ts`). A Preview deployment keeps serving the old public key until
+  it is rebuilt. So switching the Vercel value alone is not enough.
+- Legacy keys keep working while the new pair exists, so every switch is reversible until the legacy
+  keys are disabled.
+
+### 13.3 Rotation plan
+
+**Phase 0 — record the baseline (read-only, safe).** Staging: 1 centre `STG`, 2 entries, 3 active
+profiles, `GET /api/v1/health` 200. Production: `GET /login` 200 and `GET /api/v1/health` 200, entry
+count unchanged. Compare both again at the end.
+
+**Phase 1 — move to the unexposed key pair (no interruption, reversible).**
+
+1. Copy the `default` publishable and `default` secret value from Dashboard → **Settings → API Keys →
+   Publishable and secret API keys**. Do not paste them into chat, a commit, or an issue.
+2. Set them in `.env.local` (`PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`) and in the
+   owner-side credentials file. Keep the old values in a scratch note until phase 2 passes.
+3. Set them in the five Vercel `preview`/`development` entries listed in §13.2, then trigger one new
+   Preview build. No production entry is touched.
+4. Verify on staging: sign in through the local dev server, `GET /api/v1/auth/session` returns
+   `role=owner centerCode=STG`, one receipt upload and signed download succeed, `POST /api/v1/sync/push`
+   returns `status=ok`.
+5. Verify on Preview: the smoke test in §14 now runs on the rebuilt deployment.
+
+**Phase 2 — disable the legacy keys (interrupting; needs approval).** Dashboard → Settings → API Keys →
+Legacy keys → **Disable** (equivalent API call: `PUT /v1/projects/cdesmsdogwlvsyhfcabt/api-keys/legacy?enabled=false`).
+From that moment every client still holding `anon` or `service_role` fails with 401 — that is the point of
+the rotation. Rollback is immediate: the same switch re-enables them. Preconditions: phase 1 verified, and
+no other app, script, phone build or third-party tool still holds the legacy values (checked list: §13.2).
+
+**Phase 3 — reset the database password (interrupting; needs approval).** Dashboard → Database → Settings
+→ **Reset database password**. This briefly drops every connection: the local dev server, the Vercel
+functions and the pooler. The pooler can answer `28P01` for a short time; retrying with the new password
+is the documented behaviour. Then update `DATABASE_URL` in `.env.local`, the owner-side file, and the
+Vercel `O8Maqp5RkGEgR6rU` / `1FAATxulLE0MqbAO` entries, and redeploy Preview.
+
+**Phase 4 — verify and close.** Repeat the phase 0 checks, add a local sign-in, one sync push and one
+receipt round trip. Record the result here and mark risks 3 and 4 in §12.5 closed.
+
+### 13.4 Order rule and rollback
+
+- Do phase 1 completely before phase 2. Disabling the legacy keys first would break local development
+  and every open Preview at once, with no new keys in place.
+- Do phase 3 after phase 2. A password reset while clients still authenticate with old keys gives two
+  failures at the same time and makes the cause hard to read.
+- Each phase is separately reversible: re-enable the legacy keys, or set the previous password back.
+- Production is never part of any phase. It stays on its own keys and its own password.
+
+### 13.5 What stays out of scope
+
+- The **legacy JWT secret** (it signs user access tokens). Supabase no longer rotates it; the path is the
+  separate *JWT signing keys* migration, which changes how access tokens are signed. That is a larger
+  change with real sign-in impact and needs its own brief.
+- The **production project's** legacy keys have the same 2027 deprecation. Rotating them is a separate
+  production change under Rule 19 and needs your written approval.
+
+### 13.6 Decision needed
+
+1. Approve phase 1 (non-interrupting, reversible): switch staging to the unexposed publishable/secret
+   pair and rebuild Preview.
+2. Approve phase 2 (disables the leaked `anon` / `service_role` values on staging).
+3. Approve phase 3 (resets the staging database password).
+
+Until these are approved, this report claims no rotation.
+
+### 13.7 Additional finding: account-level token in `.mcp.json`
+
+`.mcp.json` in the project root holds a plaintext Supabase **personal access token** (`sbp_…`) whose URL
+is scoped to the **production** project, plus a third-party API key. The file is untracked and gitignored
+(line 63 of `.gitignore`), so the value is not in the repository or its history; its mode was `644` and is
+now `600`. The value was not copied into this report.
+
+The token answered for the staging project as well, so it acts at account level, not project level. Treat
+it as an account credential: revoke and re-issue it when convenient. It was used read-only, twice
+(`GET /api-keys`, `GET /config/auth` on staging, plus one `GET /projects/{ref}`), and it changed nothing.
+
+---
+
+## 14. Preview smoke test — owner procedure (not run)
+
+**Status: not run.** Every preview URL answers `302` to `vercel.com/sso-api` ("Protected by Vercel
+Authentication"). Bypass secrets and protection changes are forbidden by this task, so the test needs a
+browser that is already signed in to Vercel. **Preview application functionality stays unverified until
+the steps below are done.**
+
+**Target deployment:** `dpl_DYtoyyvyyZZygvedBdRGdrjnEs9F` (commit `b02c362`, branch
+`task/staging-separation`), which resolved the new staging scope.
+
+| Use | URL |
+|---|---|
+| Fixed deployment URL (recommended) | `https://payment-ledger-track-4iforsn1f-digital-papyrus.vercel.app/login` |
+| Branch alias (moves with the branch) | `https://payment-ledger-track-git-task-staging-se-ef28d1-digital-papyrus.vercel.app/login` |
+
+Steps:
+
+1. Open the fixed URL in a browser where you are signed in to Vercel with the team account. If Vercel
+   asks for sign-in, complete it in that window. Leave deployment protection as it is.
+2. The app's own sign-in page appears. Sign in as **`owner@cosmo-ledger-staging.test`**. The password is
+   in `~/.config/cosmo-ledger/staging/credentials.env`, key `E2E_LIVE_OWNER_PASSWORD` (or the owner entry
+   of the staging credential file). Do not paste it into chat.
+3. Open the dashboard. Confirm the header shows centre **`STG`** / "Staging Centre".
+4. Optional proof that this is staging and not production: open **Ledger**. Staging holds **2 entries**
+   (`E-202612-000002` among them); production holds many more.
+5. Reply with one line: "STG confirmed" or the exact error text you saw. A 401/500 is also useful — it
+   tells us the build and the staging keys disagree.
+
+What this proves and what it does not: it proves the Preview deployment resolves the staging project and
+that a staging owner can sign in through it. It does not prove the disabled-legacy-key state (§13, phase
+2), because that has not been done.
 
