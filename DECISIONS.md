@@ -487,3 +487,12 @@ Outcome: The center bears method charges (charges_borne_by = 'business'). The ch
 - **The notice informs; it does not block.** Below the newest version it is dismissible for that version; below the floor it stays and has no dismiss control. The app is not locked out, because a hand-installed build cannot be replaced without a network and the ledger must stay usable offline (Hard Rule 6); the true lock-out case — a snapshot or engine the server refuses — already has the non-dismissible 426 screen.
 - **The build version lives in one constant** (`apps/web/src/lib/app-version.ts`), which also feeds the login label, so the two cannot disagree. A new APK means a bumped constant, the file copied into `static/downloads/`, and the same number published from `/admin/super/release`.
 - **Consequence**: the seeded row ships with the build that carries this change, so no install is told to update until the next version is published. Proven by `tests/db/app_release.test.ts` (writer, ordering, audit) and `apps/web/tests/api/app-release.test.ts` (public read, seat write, payload guard).
+
+### CLT-D-042: Fee heads carry the money rules; the snapshot shape does not change
+- **Date**: 2026-12-14
+- **Scope**: Student fees / `fee_heads`, `fee_head_rates`, `entries.student_id` (plan 024, CLT-T-105)
+- **Context**: A school fee has its own amount, its own VAT and its own commission per head (owner answer `CLT-D-041` Q5), while the calculation engine in `packages/calc` is unchanged and every installed build carries `ENGINE_VERSION = 1`.
+- **Decision**: The head's amount, VAT and commission live in `fee_head_rates` inside the rate profile version. On an entry the server resolves them into the existing `RateSnapshot` fields (`vat`, `commission`) and keeps the method charge from `method_rates`, so `calculateEntry` is called unchanged and no build is locked out. The head identity is stored in `entries.fee_head_id`, not in the snapshot. `gross_poisha` equals the head amount unless a reason is given.
+- **Rejected alternative**: a second snapshot shape or a new engine version. Either locks out every installed build for a change that is data, not arithmetic.
+- **Consequence**: a head rate is versioned and immutable with its profile, like every other rate. A profile cannot publish until every active head has a row. Proven by `tests/db/students_fee_heads.test.ts`.
+

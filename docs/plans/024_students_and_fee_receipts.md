@@ -8,7 +8,7 @@
 - PRD sections touched: §3 (roles), §6 (calculation engine, unchanged formulas), §7.1 (table writes), §7.2 (lock hierarchy), §7.3 (RPCs), §9.1 (sync), §15.1 (audit)
 - Depends on: 002, 003, 004, 008, 009, 010, 011, 012, 013, 014; Phase 0 of the student-fees plan (the release notice, already committed on `task/app-update-notice`)
 - Current Status: Not Implemented. This document is for review; no code is written until Zia approves it.
-- Revision: 1.0 — 2026-12-13
+- Revision: 1.1 — 2026-12-14
 
 ## 1. Purpose
 
@@ -107,6 +107,15 @@ These are implementer choices inside Zia's answers and the PRD. They go into roo
 | `tests/db/fee_entries_sync.test.ts` | create | 3, 14 |
 | `apps/web/tests/api/students.test.ts` | create | 8, 14 |
 | `apps/web/tests/receipts/receipt.test.ts` | create | 11, 14 |
+| `apps/web/src/lib/server/fees-rpc.ts` | create | 8 |
+| `apps/web/src/routes/api/v1/students/+server.ts` | create | 8 |
+| `apps/web/src/routes/api/v1/students/[id]/+server.ts` | create | 8 |
+| `apps/web/src/routes/api/v1/admin/fee-heads/+server.ts` | create | 8 |
+| `apps/web/src/routes/api/v1/admin/super/centers/[id]/+server.ts` | modify (`franchise_code` once) | 2 |
+| `apps/web/src/routes/(app)/admin/super/centers/+page.svelte` | modify (center ID field) | 2 |
+| `packages/shared/src/students.ts`, `packages/shared/test/students.test.ts` | create | 4 |
+| `tests/db/students_fee_heads.test.ts` | create | 2, 3, 14 |
+| `docs/runbooks/BACKUP_RESTORE.md` | modify (§9: photos are not backed up) | 14 |
 | `tests/db/schema.test.ts`, `tests/db/bootstrap.test.ts`, `apps/web/tests/regression/suite.test.ts`, `scripts/ops/restore-drill.ts`, `tests/ops/restore-drill-tables.test.ts`, `AGENTS.md` | modify (table count 21 → 25) | 14 |
 
 ## 7. Steps
@@ -377,4 +386,50 @@ Nothing here changes the 65 mandatory regression tests; the fee entry path runs 
 
 | Rev | Date | Change |
 |---|---|---|
+| 1.1 | 2026-12-14 | Adds the 2026-12-14 build instruction, the PDF spike result (no print dialog in the Android WebView), the center-ID route and screen work, the duplicate warning, the photo backup decision, the new files and §14 status. |
 | 1.0 | 2026-12-13 | First issue. Records Zia's answers to questions 1, 2, 3, 5 and 12, fixes the Phase 1 scope, and writes the implementation steps for review before any code. |
+
+## 14. Implementation status — CLT-T-105 (rev 1.1, 2026-12-14)
+
+This revision records the owner's build instruction of 2026-12-14 and the state of the
+work. It changes no decision in §5.
+
+### 14.1 Done and checked in this revision
+
+| Item | Evidence |
+|---|---|
+| The three migrations (`20261214000015`, `..16`, `..17`) apply to a database rebuilt from the migrations | `tests/db/schema.test.ts` 23/23, `tests/db/students_fee_heads.test.ts` 11/11 |
+| Five heads per center, seeded for existing centers and by `rpc_create_center` | `students_fee_heads.test.ts` "creates the five heads …" |
+| Roll numbers: format, daily reset, 999 refusal, one roll per student, never reused | same file, three tests |
+| Per-head amount, VAT and commission in the rate profile; publish refuses an incomplete draft (`422 fee_head_rates_incomplete`) | same file, "publishes a draft …" and the DB call `publish_rate_profile` |
+| A fee entry takes the head snapshot and the method charge; an amount that differs needs a reason; a head with no rate in the profile answers `fee_head_rate_missing` | same file, three tests |
+| A free-text entry is unchanged and a mixed fee shape is refused (`chk_entries_fee_shape`) | same file |
+| Center ID in `rpc_create_center`, in `PATCH /api/v1/admin/super/centers/[id]` and in the super-admin screen | code; `franchise_code_immutable` on a later change |
+| Registration warns when the same name and guardian phone exist | `admin_manage_student` action `duplicate_check`, returned as `duplicateWarning` by `POST /api/v1/students` |
+| Student and fee-head routes | `GET`/`POST /api/v1/students`, `PATCH /api/v1/students/[id]`, `GET`/`PUT /api/v1/admin/fee-heads` |
+| Table count 21 → 25 in the six places §7 step 14 names | `pnpm typecheck`, `tests/ops/restore-drill-tables.test.ts` 3/3 |
+
+### 14.2 Not built yet
+
+The list is the remaining part of §7: the Dexie stores and the local save path (step 6),
+the client sync op `create_student` (step 7), the rate screen and the student screens
+(steps 9 and 10), the receipts and the PDF export (step 11), the Bangla keys (step 12),
+the demo seed (step 13) and the gate parity entries (step 15). The API routes exist, but
+no screen calls them yet.
+
+### 14.3 The PDF spike (item 1 of the 2026-12-14 instruction)
+
+On the Redmi (M2004J19C, Android, Chromium WebView inside the Capacitor app),
+`window.print()` exists and returns, and Android raises nothing: no print dialog, no
+`com.android.printspooler` activity, no log line. The same test prints correctly in a
+desktop browser. **A receipt must therefore be produced as a real PDF file and shared
+from the app**, not printed with `window.print()`. Step 11 is rewritten by this finding:
+the receipt page keeps a browser print for desktop, and the native path builds a PDF
+with the Bengali font embedded and hands it to the Android share sheet.
+
+### 14.4 Photos and the backup (item 4)
+
+Photos are **not** in the archive. `docs/runbooks/BACKUP_RESTORE.md` §9 says so, and says
+why: a photo is not a money record, the student row keeps everything a receipt needs,
+and adding a second bucket to the archive needs its own drill. The alternative — extend
+the drill now — was rejected because it would ship an untested change to the backup path.

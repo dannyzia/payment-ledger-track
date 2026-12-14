@@ -662,3 +662,29 @@ name tells you when the backup actually ran.
 
 If you ever cannot tell whether the backup is good, stop adding real entries and
 ask for a restore drill (§7) rather than guessing.
+
+## 9. Files that are not in the archive: student photos (2026-12-14)
+
+The archive holds three parts, all of them database or storage objects that existed
+before plan 024: `ledger_snapshot`, `auth_snapshot` and `storage_bundle`. The last one
+covers the settlement-receipt bucket only.
+
+Plan 024 adds an optional student photo in the private `student-photos` bucket. **These
+photos are not backed up.** They are not in any part of the nightly set and the restore
+drill does not check them.
+
+Why not extend the drill now: a photo is a convenience for the counter, not a record of
+money. A lost photo does not break a receipt, a report or a settlement, and the student
+row keeps every field that matters (name, guardian, roll number). Extending the archive
+and the drill to a second bucket is a real change to the backup script, the manifest and
+the restore check, and it would ship without a drill against the real archive. That
+belongs in its own task with its own drill.
+
+Until then:
+
+- Write down that a restored system returns every student row with `photo_path` set but
+  no file behind it. The student screens show a placeholder, and nothing else changes.
+- Do not describe the archive as a full backup of the centre's files.
+- If Zia decides photos must survive a restore, open a task to add the bucket to
+  `scripts/ops/backup-export.ts`, the manifest and `scripts/ops/restore-drill.ts`, and
+  run a drill before anyone relies on it.
