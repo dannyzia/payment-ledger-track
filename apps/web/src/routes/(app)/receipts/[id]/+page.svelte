@@ -2,10 +2,17 @@
   import { onMount } from 'svelte';
   import { page } from '$app/state';
   import { liveQuery } from 'dexie';
-  import { db, type CachedAppSettings, type CachedProfile, type LocalEntry } from '$lib/db';
+  import {
+    db,
+    type CachedAppSettings,
+    type CachedFeeHead,
+    type CachedProfile,
+    type LocalEntry,
+    type LocalStudent,
+  } from '$lib/db';
   import { session } from '$lib/auth/session.svelte';
   import { messages } from '$lib/i18n/messages';
-  import { buildReceipt, type ReceiptModel } from '$lib/receipts/receipt';
+  import { buildReceipt, periodLabelFor, type ReceiptModel } from '$lib/receipts/receipt';
   import { shareReceiptPdf } from '$lib/receipts/share';
   import Button from '$lib/ui/Button.svelte';
 
@@ -21,6 +28,9 @@
   let entry = $state<LocalEntry | null>(null);
   let settings = $state<CachedAppSettings | null>(null);
   let profile = $state<CachedProfile | null>(null);
+  // CLT-T-105: a fee entry's student, head and month print on the receipt.
+  let student = $state<LocalStudent | null>(null);
+  let head = $state<CachedFeeHead | null>(null);
   let priorPrints = $state(0);
   let busy = $state(false);
   let status = $state<string | null>(null);
@@ -40,11 +50,12 @@
           localId: entry.local_id,
           entryDate: entry.entry_date,
           customerName: entry.customer_name,
-          studentName: entry.customer_name,
-          guardianName: null,
-          rollNo: null,
-          headName: entry.sub_description ?? null,
-          periodMonth: null,
+          studentName: student?.name ?? entry.customer_name,
+          guardianName: student?.guardian_name ?? null,
+          rollNo: student?.roll_no ?? null,
+          headName: head?.name ?? entry.sub_description ?? null,
+          periodMonth: entry.period_month ?? null,
+          periodLabel: periodLabelFor(entry.period_month, head?.kind),
           amountPoisha: entry.gross_poisha,
           vatPoisha: entry.vat_poisha,
           methodName: methodLabel(entry.method_id),
@@ -94,6 +105,29 @@
     });
   });
 
+  // A fee entry points at a student and a head; both are local, so this works offline.
+  $effect(() => {
+    const studentId = entry?.student_id;
+    if (!studentId) {
+      student = null;
+      return;
+    }
+    void db.localStudents.get(studentId).then((row) => {
+      student = row ?? null;
+    });
+  });
+
+  $effect(() => {
+    const headId = entry?.fee_head_id;
+    if (!headId) {
+      head = null;
+      return;
+    }
+    void db.feeHeads.get(headId).then((row) => {
+      head = row ?? null;
+    });
+  });
+
   async function recordPrint(): Promise<void> {
     await db.receiptPrints.put({
       id: `${entryId}-${Date.now()}`,
@@ -109,8 +143,10 @@
     status = null;
     try {
       const pdf = await import('$lib/receipts/pdf');
-      const fontBase64 = await pdf.fetchBengaliFontBase64();
-      const doc = pdf.buildReceiptPdf(model, labels, { fontBase64 });
+      // The Bangla font must be loaded before the run is rasterised, or the receipt
+      // prints with a system font that may not shape Bengali (plan 024 §14.3).
+      const assets = await pdf.prepareReceiptAssets();
+      const doc = pdf.buildReceiptPdf(model, labels, assets);
       const fileName = pdf.receiptFileName(entry?.entry_number, entry?.local_id ?? 'receipt');
       const result = await shareReceiptPdf(doc, fileName);
       if (result === 'cancelled') {
@@ -120,7 +156,13 @@
         status = result === 'saved' ? labels.page.saved : null;
       }
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : labels.page.failed;
+      const { ReceiptFontUnavailableError } = await import('$lib/receipts/pdf');
+      error =
+        cause instanceof ReceiptFontUnavailableError
+          ? labels.page.fontUnavailable
+          : cause instanceof Error
+            ? cause.message
+            : labels.page.failed;
     } finally {
       busy = false;
     }

@@ -57,6 +57,15 @@ export const CENTER_NAV: NavItem[] = [
     canUse: (callerRole) => hasCenterCapability(callerRole, 'entry.read_own'),
   },
   {
+    id: 'students',
+    route: '/students',
+    label: messages.menu.students,
+    title: 'Students',
+    shortcut: 'U',
+    inPalette: true,
+    canUse: (callerRole) => hasCenterCapability(callerRole, 'entry.create'),
+  },
+  {
     id: 'reports',
     route: '/reports',
     label: messages.menu.reports,

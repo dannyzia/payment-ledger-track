@@ -411,6 +411,15 @@ const DECLARED: Declared[] = [
     },
   },
   {
+    file: 'lib/ui/FloatingMenu.svelte',
+    capability: 'entry.create',
+    coverage: {
+      kind: 'shell',
+      expected: ['staff', 'admin', 'owner'],
+      reason: '/students, the register a fee counter opens before taking a payment',
+    },
+  },
+  {
     file: 'lib/ui/nav.ts',
     capability: 'entry.read_own',
     coverage: {

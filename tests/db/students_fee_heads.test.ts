@@ -324,6 +324,27 @@ describe('Students, fee heads and per-head rates', () => {
     expect(renamed.rows[0].r.name).toBe('Monthly Tuition 1 Sub');
   });
 
+  it('lets staff read the head list but not rename a head', async () => {
+    // Plan 024 §8.4 / CLT-D-043: a staff member records the fee, so the list is open to
+    // them; naming a head stays with admin and owner.
+    const list = await pool.query(
+      'select admin_manage_fee_head($1, $2, $3, null, $4::jsonb) as r',
+      [STAFF_ID, C, 'list', '{}'],
+    );
+    expect(Array.isArray(list.rows[0].r)).toBe(true);
+    expect(list.rows[0].r).toHaveLength(5);
+
+    await expect(
+      pool.query('select admin_manage_fee_head($1, $2, $3, $4, $5::jsonb)', [
+        STAFF_ID,
+        C,
+        'update',
+        tuitionHeadId,
+        JSON.stringify({ name: 'Nope' }),
+      ]),
+    ).rejects.toThrow(/403 unauthorized/);
+  });
+
   it('takes the head amount, VAT and commission into the entry snapshot', async () => {
     const res = await pool.query(
       `select gross_poisha, commission_poisha, charge_poisha, net_poisha, customer_name,

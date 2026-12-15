@@ -149,6 +149,16 @@
       >
         {messages.menu.ledger}
       </a>
+      <!-- Plan 024: the student register is a center destination for every role that
+           may record a fee (the mobile menu keeps its own copy of the links). -->
+      {#if hasCenterCapability(role, 'entry.create')}
+        <a
+          href="/students"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.students}
+        </a>
+      {/if}
       {#if hasCenterCapability(role, 'report.read')}
         <!-- Reports is a center capability held by Admin and Owner; staff must not see
              the link (CLT-R-031). -->

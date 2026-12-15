@@ -64,6 +64,8 @@ export interface ReceiptInput {
   rollNo?: string | null | undefined;
   headName?: string | null | undefined;
   periodMonth?: string | null | undefined;
+  /** A half-month label ("1–15 December 2026"); overrides the plain month. */
+  periodLabel?: string | null | undefined;
   amountPoisha: string;
   vatPoisha?: string | undefined;
   methodName: string;
@@ -100,6 +102,29 @@ export function monthLabel(periodMonth: string | null | undefined): string | nul
 }
 
 /**
+ * The period as it prints. A half-monthly fee names its half, so the receipt cannot be
+ * mistaken for the whole month (CLT-D-044): `period_month` holds the 1st or the 16th.
+ */
+export function periodLabelFor(
+  periodMonth: string | null | undefined,
+  kind: 'admission' | 'tuition' | 'half' | null | undefined,
+): string | null {
+  if (!periodMonth) return null;
+  const month = monthLabel(periodMonth);
+  if (!month) return null;
+  if (kind !== 'half') return month;
+
+  const [year, monthNumber] = periodMonth.split('-').map(Number);
+  if (!year || !monthNumber) return month;
+
+  if (Number(periodMonth.slice(8, 10)) === 16) {
+    const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+    return `16–${lastDay} ${month}`;
+  }
+  return `1–15 ${month}`;
+}
+
+/**
  * A voided entry always prints `Void`. A second print on the same device prints
  * `Duplicate` (plan 024 §5 decision 6 and §9 gap 1: the record is local).
  */
@@ -128,7 +153,7 @@ export function buildReceipt(input: ReceiptInput): ReceiptModel {
   if (!isBlank(input.guardianName)) rows.push({ key: 'guardian', value: input.guardianName! });
   if (!isBlank(input.headName)) rows.push({ key: 'head', value: input.headName! });
 
-  const month = monthLabel(input.periodMonth);
+  const month = isBlank(input.periodLabel) ? monthLabel(input.periodMonth) : input.periodLabel!;
   if (month) rows.push({ key: 'month', value: month });
 
   const method = isBlank(input.txnRef)

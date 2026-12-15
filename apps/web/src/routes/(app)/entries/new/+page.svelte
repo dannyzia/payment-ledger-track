@@ -6,12 +6,37 @@
   import SyncIndicator from '$lib/ui/SyncIndicator.svelte';
   import ReceiptBreakdown from '$lib/ui/ReceiptBreakdown.svelte';
   import DuplicateWarning from '$lib/ui/DuplicateWarning.svelte';
+  import StudentPicker from '$lib/ui/StudentPicker.svelte';
+  import { messages } from '$lib/i18n/messages';
   import { resolveEffectiveRateProfile, getMaxKnownRateVersion } from '$lib/db/rates';
   import { saveLocalEntry, checkDuplicate } from '$lib/db/entries';
-  import { db, type CachedPaymentMethod, type CachedRateProfile } from '$lib/db';
+  import { getLocalStudent } from '$lib/db/students';
+  import {
+    cachedFeeHeads,
+    cachedHeadRates,
+    headRateFor,
+    refreshFeeCatalog,
+  } from '$lib/fees/catalog';
+  import { headRequiresPeriodMonth, resolveFeeSnapshot } from '$lib/fees/fee-snapshot';
+  import { findDuplicateFeeEntry, periodStartFor } from '$lib/fees/duplicates';
+  import {
+    db,
+    type CachedFeeHead,
+    type CachedFeeHeadRate,
+    type CachedPaymentMethod,
+    type CachedRateProfile,
+    type LocalStudent,
+  } from '$lib/db';
   import { session } from '$lib/auth/session.svelte';
   import { calculateEntry, DeductionsExceedGrossError, mulBp, type RateSnapshot } from '@clt/calc';
   import { parseBdtToPoisha, formatPoishaToBdt } from '@clt/shared';
+
+  /**
+   * CLT-T-105 (plan 024 §3.4, §7 step 10): `Fee payment` mode turns the ordinary entry
+   * into a student fee. The student and head give the amount, VAT and commission; the
+   * method still gives the charge. The save, sync, void and supersede paths are unchanged.
+   */
+  const studentLabels = messages.students;
 
   // Form State initialized to Asia/Dhaka current date (PRD §8.1)
   let entryDate = $state(
@@ -60,13 +85,101 @@
   let saveErrorMessage = $state('');
   let txnRefError = $state('');
 
+  // Fee mode state (CLT-T-105)
+  let feeMode = $state(false);
+  let selectedStudent = $state<LocalStudent | null>(null);
+  let feeHeads = $state<CachedFeeHead[]>([]);
+  let feeHeadRates = $state<CachedFeeHeadRate[]>([]);
+  let selectedHeadId = $state('');
+  let periodMonth = $state(
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()).slice(0, 7) +
+      '-01',
+  );
+  let overrideReason = $state('');
+  let feeAmountTouched = $state(false);
+  let feeDuplicateVisible = $state(false);
+  /** Which half of the month a half-monthly head pays for (CLT-D-044). */
+  let periodHalf = $state<'first' | 'second'>('first');
+
   // Supersede Mode State (S07)
   let supersedingOriginalId = $state<string | null>(null);
   let supersedingOriginalBadge = $state<string | null>(null);
+  /** The fee identity of the entry being corrected; a supersede keeps it unchanged. */
+  let supersedingOriginalFee = $state<{
+    student_id?: string | undefined;
+    fee_head_id?: string | undefined;
+    period_month?: string | undefined;
+  } | null>(null);
   let requireExplicitMethodSelection = $state(false);
   let unavailableSupersedeMethodWarning = $state('');
 
   // Computed selected method record
+  let selectedHead = $derived(feeHeads.find((head) => head.id === selectedHeadId) ?? null);
+  let selectedHeadRate = $derived(
+    selectedHeadId ? headRateFor(feeHeadRates, selectedHeadId) : null,
+  );
+  let requiresPeriodMonth = $derived(
+    selectedHead ? headRequiresPeriodMonth(selectedHead.kind) : false,
+  );
+  let scheduledPoisha = $derived(selectedHeadRate ? BigInt(selectedHeadRate.amount_poisha) : 0n);
+
+  function bdtFromPoisha(poisha: bigint): string {
+    const taka = poisha / 100n;
+    const rem = poisha % 100n;
+    return `${taka.toString()}.${rem.toString().padStart(2, '0')}`;
+  }
+
+  function applyHeadAmount(): void {
+    if (!selectedHeadRate) return;
+    if (!feeAmountTouched) grossInput = bdtFromPoisha(BigInt(selectedHeadRate.amount_poisha));
+  }
+
+  function handleStudentSelect(student: LocalStudent): void {
+    selectedStudent = student;
+    customerName = student.name;
+    feeMode = true;
+    feeAmountTouched = false;
+    const plan = student.tuition_fee_head_id;
+    if (plan && feeHeads.some((head) => head.id === plan)) {
+      selectedHeadId = plan;
+    } else if (!selectedHeadId) {
+      const tuition = feeHeads.find((head) => head.kind === 'tuition');
+      if (tuition) selectedHeadId = tuition.id;
+    }
+    applyHeadAmount();
+    void checkFeeDuplicate();
+  }
+
+  async function checkFeeDuplicate(): Promise<void> {
+    if (!feeMode || !selectedStudent || !selectedHead) {
+      feeDuplicateVisible = false;
+      return;
+    }
+    const rows = await db.entries.toArray();
+    feeDuplicateVisible =
+      findDuplicateFeeEntry(rows, {
+        studentId: selectedStudent.id,
+        headId: selectedHead.id,
+        headKind: selectedHead.kind,
+        periodMonth: requiresPeriodMonth ? periodMonth : null,
+      }) !== null;
+  }
+
+  /** A head decides the period shape: none, a month, or a half of the month. */
+  function handleHeadChange(): void {
+    const head = feeHeads.find((row) => row.id === selectedHeadId);
+    periodMonth =
+      periodStartFor(head?.kind ?? 'tuition', periodMonth.slice(0, 7), periodHalf) ?? periodMonth;
+    feeAmountTouched = false;
+    applyHeadAmount();
+    void checkFeeDuplicate();
+  }
+
+  function handleHalfChange(): void {
+    periodMonth = periodStartFor('half', periodMonth.slice(0, 7), periodHalf) ?? periodMonth;
+    void checkFeeDuplicate();
+  }
+
   let currentMethod = $derived(methods.find((m) => m.id === selectedMethodId));
   let requiresTxnRef = $derived(currentMethod?.requires_txn_ref ?? false);
 
@@ -117,12 +230,34 @@
     // 3. Resolve profile for selected date
     await updateProfileForDate();
 
+    // CLT-T-105: the fee catalog, so a fee entry can be priced offline.
+    await refreshFeeCatalog();
+    feeHeads = await cachedFeeHeads();
+    if (activeProfile) feeHeadRates = await cachedHeadRates(activeProfile.id);
+
+    // `?student=<id>` opens the form ready for that student's fee (from /students).
+    const studentParam =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('student')
+        : null;
+    if (studentParam) {
+      const student = await getLocalStudent(studentParam);
+      if (student) handleStudentSelect(student);
+    }
+
     // 4. Check for ?supersede=<id> query parameter
     if (supersedeId) {
       const orig = await db.entries.get(supersedeId);
       if (orig && orig.status === 'active') {
         supersedingOriginalId = orig.id;
         supersedingOriginalBadge = orig.local_id || orig.id.substring(0, 8);
+        supersedingOriginalFee = orig.student_id
+          ? {
+              student_id: orig.student_id,
+              fee_head_id: orig.fee_head_id,
+              period_month: orig.period_month,
+            }
+          : null;
         entryDate = orig.entry_date;
         customerName = orig.customer_name;
         subQty = Math.max(1, orig.sub_qty);
@@ -158,6 +293,18 @@
           : `[Supersedes ${supersedingOriginalBadge}]`;
         await updateProfileForDate();
 
+        // A fee entry keeps its student, head and period through a correction. The
+        // server copies them too, so a replacement can never lose the fee link.
+        if (orig.student_id && orig.fee_head_id) {
+          feeMode = true;
+          selectedStudent = (await getLocalStudent(orig.student_id)) ?? null;
+          selectedHeadId = orig.fee_head_id;
+          periodMonth = orig.period_month ?? periodMonth;
+          periodHalf = orig.period_month?.endsWith('-16') ? 'second' : 'first';
+          overrideReason = orig.fee_amount_override_reason ?? '';
+          feeAmountTouched = true;
+        }
+
         const origMethod = allMethods.find((m) => m.id === orig.method_id);
         const isMethodActive = Boolean(origMethod && origMethod.active);
         const isMethodConfigured =
@@ -185,6 +332,10 @@
     if (!entryDate || !/^\d{4}-\d{2}-\d{2}$/.test(entryDate)) return;
 
     activeProfile = await resolveEffectiveRateProfile(entryDate);
+    if (activeProfile) {
+      feeHeadRates = await cachedHeadRates(activeProfile.id);
+      applyHeadAmount();
+    }
 
     // Verify month closed status
     const monthPrefix = entryDate.slice(0, 7) + '-01';
@@ -270,6 +421,29 @@
     }
   });
 
+  let feeAmountDiffers = $derived(feeMode && grossPoisha !== scheduledPoisha);
+
+  // The snapshot a fee entry stores: the head's VAT and commission, the method's charge.
+  let feeResolved = $derived.by(() => {
+    if (!feeMode || !activeProfile || !selectedHeadRate) return null;
+    const methodRate = activeProfile.method_rates[selectedMethodId];
+    if (!methodRate) return null;
+    try {
+      return resolveFeeSnapshot({
+        profile: {
+          id: activeProfile.id,
+          version: activeProfile.version,
+          commission_base: activeProfile.commission_base,
+        },
+        headRate: selectedHeadRate,
+        methodRate,
+        ...(feeAmountTouched && grossPoisha > 0n ? { grossPoisha } : {}),
+      });
+    } catch {
+      return null;
+    }
+  });
+
   // Pure derived Authoritative Calculation via packages/calc (Rule 3)
   let calculationState = $derived.by(() => {
     if (!activeProfile || !selectedMethodId || grossPoisha <= 0n) {
@@ -297,6 +471,48 @@
         netAfterDeductionsPoisha: 0n,
         error: 'Selected payment method is not configured in the active rate profile.',
       };
+    }
+
+    // CLT-T-105: a fee entry is priced from the head, not from the profile defaults.
+    if (feeMode) {
+      const resolved = feeResolved;
+      if (!resolved) {
+        return {
+          grossPoisha,
+          vatPoisha: 0n,
+          commissionPoisha: 0n,
+          chargePoisha: 0n,
+          businessChargePoisha: 0n,
+          customerChargePoisha: 0n,
+          netAfterDeductionsPoisha: 0n,
+          error: studentLabels.missingHeadRate,
+        };
+      }
+      try {
+        const res = calculateEntry({
+          grossPoisha: resolved.grossPoisha,
+          snapshot: resolved.snapshot,
+          vatInputPoisha: resolved.vatInputPoisha,
+        });
+        return { ...res, error: '' };
+      } catch (e) {
+        const msg =
+          e instanceof DeductionsExceedGrossError
+            ? 'Total deductions (VAT + Commission + Provider Fee) exceed gross collected. Net cannot be negative.'
+            : e instanceof Error
+              ? e.message
+              : 'Calculation error';
+        return {
+          grossPoisha,
+          vatPoisha: 0n,
+          commissionPoisha: 0n,
+          chargePoisha: 0n,
+          businessChargePoisha: 0n,
+          customerChargePoisha: 0n,
+          netAfterDeductionsPoisha: 0n,
+          error: msg,
+        };
+      }
     }
 
     const snapshot: RateSnapshot = {
@@ -412,26 +628,61 @@
       return;
     }
 
+    // CLT-T-105 (plan 024 §8.3): a fee entry needs its student, head and, for a tuition
+    // head, the month paid for. An amount off the schedule needs a reason.
+    if (feeMode) {
+      if (!selectedStudent) {
+        saveErrorMessage = studentLabels.selectStudent;
+        return;
+      }
+      if (!selectedHeadId || !feeResolved) {
+        saveErrorMessage = studentLabels.missingHeadRate;
+        return;
+      }
+      if (requiresPeriodMonth && !periodMonth) {
+        saveErrorMessage = 'Choose the month this fee pays for.';
+        return;
+      }
+      if (feeAmountDiffers && !overrideReason.trim()) {
+        saveErrorMessage = studentLabels.overrideReasonRequired;
+        return;
+      }
+      if (selectedStudent.sync_status === 'rejected') {
+        saveErrorMessage = studentLabels.studentRejected;
+        return;
+      }
+      // The database refuses this too (CLT-D-044); the counter gets the answer now.
+      if (feeDuplicateVisible) {
+        saveErrorMessage = studentLabels.duplicateBlocked;
+        return;
+      }
+    }
+
     isSaving = true;
     saveSuccessMessage = '';
     const normalizedTxnRef = txnRef.trim() ? txnRef.trim().toUpperCase() : undefined;
 
-    const completeSnapshot: RateSnapshot = {
-      rateProfileId: activeProfile.id,
-      version: activeProfile.version,
-      engineVersion: 1,
-      vat: {
-        mode: activeProfile.vat_mode,
-        bp: activeProfile.vat_bp ?? 0,
-      },
-      commission: {
-        bp: activeProfile.commission_bp,
-        base: activeProfile.commission_base,
-      },
-      chargeBp: methodRate.fee_bp,
-      chargesBorneBy: methodRate.charges_borne_by,
-      rounding: 'half_up',
-    };
+    const completeSnapshot: RateSnapshot =
+      feeMode && feeResolved
+        ? feeResolved.snapshot
+        : {
+            rateProfileId: activeProfile.id,
+            version: activeProfile.version,
+            engineVersion: 1,
+            vat: {
+              mode: activeProfile.vat_mode,
+              bp: activeProfile.vat_bp ?? 0,
+            },
+            commission: {
+              bp: activeProfile.commission_bp,
+              base: activeProfile.commission_base,
+            },
+            chargeBp: methodRate.fee_bp,
+            chargesBorneBy: methodRate.charges_borne_by,
+            rounding: 'half_up',
+          };
+
+    const grossToSave = feeMode && feeResolved ? feeResolved.grossPoisha : grossPoisha;
 
     try {
       const saved = await saveLocalEntry({
@@ -439,20 +690,27 @@
         customerName: customerName.trim(),
         centerId: session.user?.centerId ?? undefined,
         subQty: Math.max(1, subQty),
-        subDescription: subDescription.trim() || undefined,
+        subDescription:
+          feeMode && selectedHead ? selectedHead.name : subDescription.trim() || undefined,
         methodId: selectedMethodId,
-        grossPoisha,
+        grossPoisha: grossToSave,
         vatPoisha: calculated.vatPoisha,
         commissionPoisha: calculated.commissionPoisha,
         businessChargePoisha: calculated.businessChargePoisha,
         customerChargePoisha: calculated.customerChargePoisha,
         netPoisha: calculated.netAfterDeductionsPoisha,
         snapshot: completeSnapshot,
-        vatInputPoisha: activeProfile.vat_mode === 'manual' ? manualVatPoisha : undefined,
+        vatInputPoisha: feeMode
+          ? feeResolved?.vatInputPoisha
+          : activeProfile.vat_mode === 'manual'
+            ? manualVatPoisha
+            : undefined,
         vatOverridePoisha:
-          activeProfile.vat_mode !== 'manual' && isVatOverridden ? vatOverridePoisha : undefined,
+          !feeMode && activeProfile.vat_mode !== 'manual' && isVatOverridden
+            ? vatOverridePoisha
+            : undefined,
         vatOverrideReason:
-          activeProfile.vat_mode !== 'manual' && isVatOverridden
+          !feeMode && activeProfile.vat_mode !== 'manual' && isVatOverridden
             ? vatOverrideReason.trim() || 'Counter override'
             : undefined,
         txnRef: normalizedTxnRef,
@@ -460,6 +718,19 @@
         rateProfileId: activeProfile.id,
         userId: session.user.id,
         supersedesOriginalId: supersedingOriginalId ?? undefined,
+        // A supersede keeps the original fee identity; the server copies it too.
+        studentId: feeMode
+          ? (supersedingOriginalFee?.student_id ?? selectedStudent?.id ?? undefined)
+          : undefined,
+        feeHeadId: feeMode
+          ? (supersedingOriginalFee?.fee_head_id ?? (selectedHeadId || undefined))
+          : undefined,
+        periodMonth: feeMode
+          ? (supersedingOriginalFee?.period_month ??
+            (requiresPeriodMonth ? periodMonth : undefined))
+          : undefined,
+        feeAmountOverrideReason:
+          feeMode && feeAmountDiffers ? overrideReason.trim() || undefined : undefined,
       });
 
       saveSuccessMessage = `Saved offline as ${saved.local_id} — pending background sync.`;
@@ -483,6 +754,16 @@
       requireExplicitMethodSelection = false;
       unavailableSupersedeMethodWarning = '';
       duplicateVisible = false;
+      feeMode = false;
+      selectedStudent = null;
+      selectedHeadId = '';
+      overrideReason = '';
+      feeAmountTouched = false;
+      feeDuplicateVisible = false;
+      periodMonth =
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' })
+          .format(new Date())
+          .slice(0, 7) + '-01';
 
       const customerInput = document.getElementById('input-customer');
       customerInput?.focus();
@@ -621,6 +902,132 @@
             <div class="flex flex-col gap-4 lg:col-span-3">
               <DuplicateWarning visible={duplicateVisible} />
 
+              <!-- CLT-T-105 (plan 024 §3.4): a fee payment names a student and a head. -->
+              <div class="rounded-xl border border-black/10 dark:border-white/10 p-3">
+                <label class="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                  <input
+                    type="checkbox"
+                    bind:checked={feeMode}
+                    onchange={() => {
+                      if (!feeMode) {
+                        selectedStudent = null;
+                        selectedHeadId = '';
+                        feeAmountTouched = false;
+                        feeDuplicateVisible = false;
+                      }
+                    }}
+                  />
+                  {studentLabels.feeMode}
+                </label>
+
+                {#if feeMode}
+                  <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div class="sm:col-span-2">
+                      <label
+                        for="student-picker"
+                        class="block text-xs font-semibold text-[var(--muted)] mb-1"
+                        >{studentLabels.name}</label
+                      >
+                      {#if supersedingOriginalId}
+                        <!-- A correction keeps the original student, head and period. -->
+                        <p class="text-sm font-semibold text-[var(--ink)]">
+                          {selectedStudent?.name ?? '—'}
+                        </p>
+                      {:else}
+                        <StudentPicker selected={selectedStudent} onSelect={handleStudentSelect} />
+                      {/if}
+                    </div>
+
+                    <div>
+                      <label
+                        for="fee-head"
+                        class="block text-xs font-semibold text-[var(--muted)] mb-1"
+                        >{studentLabels.feeHead}</label
+                      >
+                      <select
+                        id="fee-head"
+                        bind:value={selectedHeadId}
+                        disabled={Boolean(supersedingOriginalId)}
+                        onchange={handleHeadChange}
+                        class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+                      >
+                        <option value="">—</option>
+                        {#each feeHeads as head (head.id)}
+                          <option value={head.id}>{head.name}</option>
+                        {/each}
+                      </select>
+                    </div>
+
+                    {#if requiresPeriodMonth}
+                      <div>
+                        <label
+                          for="period-month"
+                          class="block text-xs font-semibold text-[var(--muted)] mb-1"
+                          >{studentLabels.periodMonth}</label
+                        >
+                        <input
+                          id="period-month"
+                          type="month"
+                          value={periodMonth.slice(0, 7)}
+                          disabled={Boolean(supersedingOriginalId)}
+                          onchange={(event) => {
+                            periodMonth =
+                              periodStartFor(
+                                selectedHead?.kind ?? 'tuition',
+                                event.currentTarget.value,
+                                periodHalf,
+                              ) ?? periodMonth;
+                            void checkFeeDuplicate();
+                          }}
+                          class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
+                        />
+                      </div>
+                      {#if selectedHead?.kind === 'half'}
+                        <div>
+                          <label
+                            for="period-half"
+                            class="block text-xs font-semibold text-[var(--muted)] mb-1"
+                            >{studentLabels.periodHalf}</label
+                          >
+                          <select
+                            id="period-half"
+                            bind:value={periodHalf}
+                            disabled={Boolean(supersedingOriginalId)}
+                            onchange={handleHalfChange}
+                            class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+                          >
+                            <option value="first">{studentLabels.halfFirst}</option>
+                            <option value="second">{studentLabels.halfSecond}</option>
+                          </select>
+                        </div>
+                      {/if}
+                    {/if}
+
+                    {#if feeAmountDiffers}
+                      <div class="sm:col-span-2">
+                        <label
+                          for="fee-override-reason"
+                          class="block text-xs font-semibold text-[var(--muted)] mb-1"
+                          >{studentLabels.overrideReason} *</label
+                        >
+                        <input
+                          id="fee-override-reason"
+                          type="text"
+                          bind:value={overrideReason}
+                          class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+                        />
+                      </div>
+                    {/if}
+                  </div>
+
+                  {#if feeDuplicateVisible}
+                    <p class="mt-2 text-xs font-semibold text-amber-700">
+                      {studentLabels.duplicateFeeWarning}
+                    </p>
+                  {/if}
+                {/if}
+              </div>
+
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label
@@ -650,6 +1057,7 @@
                     required
                     placeholder="e.g. Rahim Ahmed"
                     bind:value={customerName}
+                    readonly={feeMode}
                     oninput={triggerDuplicateCheck}
                     class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
                   />
@@ -698,7 +1106,10 @@
                   required
                   placeholder="0.00"
                   bind:value={grossInput}
-                  oninput={triggerDuplicateCheck}
+                  oninput={() => {
+                    if (feeMode) feeAmountTouched = true;
+                    void triggerDuplicateCheck();
+                  }}
                   class="w-full px-3 py-2.5 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-2xl font-bold carbon-nums text-[var(--carbon)] tracking-tight"
                 />
                 {#if grossInputError}

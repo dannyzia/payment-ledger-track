@@ -496,3 +496,19 @@ Outcome: The center bears method charges (charges_borne_by = 'business'). The ch
 - **Rejected alternative**: a second snapshot shape or a new engine version. Either locks out every installed build for a change that is data, not arithmetic.
 - **Consequence**: a head rate is versioned and immutable with its profile, like every other rate. A profile cannot publish until every active head has a row. Proven by `tests/db/students_fee_heads.test.ts`.
 
+### CLT-D-044: One admission fee per student; one active charge per student, head and period
+- **Date**: 2026-12-14
+- **Scope**: Student fees / `entries.period_month` / `fn_entries_fee_guard` (plan 024 §8.3, CLT-T-105)
+- **Context**: Zia confirmed the admission rule: one admission fee per student, never a second, and a void must not silently allow another. Tuition is recurring: one charge per student, head and month, and one per half month. The client warning was advisory only and the server had no guard, so two offline devices could both save the same fee.
+- **Decision**: The database refuses a duplicate in `fn_entries_fee_guard` (migration `20261214000019`), under the centre's sequence lock (1002), with a partial unique index as a backstop. A half month is represented by the first day of its period in `period_month`: the 1st for days 1–15 and the 16th for day 16 to the end of the month. `chk_entries_period_month` accepts those two days.
+- **Rejected alternative**: a separate `period_half` column. It reads more clearly, but the sync RPC inserts the fee columns explicitly, so it would need a re-issue of the 600-line push body — the exact class of change that dropped the seat's void before. The period start needs no RPC change.
+- **Consequence**: A voided monthly charge may be taken again; a voided admission may not. A supersede replacement keeps the original student, head and period, and is not a duplicate. A wrong period needs a void and a new entry. Proven by `tests/db/fee_duplicates.test.ts`.
+
+### CLT-D-043: Staff read the fee catalog; only an admin names or stops a head
+- **Date**: 2026-12-14
+- **Scope**: Student fees / `admin_manage_fee_head` / `GET /api/v1/fees/catalog` (plan 024 §8.4, CLT-T-105)
+- **Context**: A staff member records the fee, so the fee form needs the head list and the published head rates. `admin_manage_fee_head` refused every action to staff, and the admin rate route is (rightly) admin and owner only, so a staff device had no way to price a fee or print a receipt offline.
+- **Decision**: `admin_manage_fee_head` returns the list to an active staff member of the center, and keeps every write on admin and owner (`20261214000018_fee_head_list_staff.sql`). A new read-only route, `GET /api/v1/fees/catalog`, gives staff and admins the heads plus the published head rates in one call; the client caches both in Dexie (`feeHeads`, `feeHeadRates`, schema v3). The draft profile stays on `/api/v1/admin/rates/draft`, which still refuses staff.
+- **Rejected alternative**: opening the rate draft route to staff. It exposes unpublished amounts and the editor's scope to a role that can neither publish nor change them.
+- **Consequence**: a device that has synced once can price a fee and print its receipt with no network (Hard Rule 6). Renaming or deactivating a head still answers `403` to staff. Declared in `apps/web/tests/admin/gate-parity.test.ts`.
+

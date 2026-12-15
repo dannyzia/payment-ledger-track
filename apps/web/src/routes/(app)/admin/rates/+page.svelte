@@ -7,6 +7,45 @@
   import Chip from '$lib/ui/Chip.svelte';
   import { authFetch } from '$lib/api/client';
   import { adminFetchError } from '$lib/api/offline';
+  import { formatPoishaToBdt, parseBdtToPoisha } from '@clt/shared';
+
+  /**
+   * CLT-T-105 (plan 024 §7 step 9): the per-head fee table inside the draft. Amounts are
+   * entered in BDT and stored as integer poisha; a draft cannot publish until every active
+   * head has a row, which the database enforces with `422 fee_head_rates_incomplete`.
+   */
+  interface FeeHeadRateItem {
+    fee_head_id: string;
+    fee_head_code?: string;
+    fee_head_name?: string;
+    kind?: string;
+    amount_poisha: string;
+    vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
+    vat_bp: number;
+    vat_poisha: string;
+    commission_bp: number;
+  }
+
+  interface FeeHeadRateRow {
+    fee_head_id: string;
+    code: string;
+    name: string;
+    kind: string;
+    amountInput: string;
+    vatMode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
+    vatBp: number;
+    vatAmountInput: string;
+    commissionBp: number;
+  }
+
+  interface FeeHeadItem {
+    id: string;
+    code: string;
+    name: string;
+    kind: string;
+    active: boolean;
+    sort_order: number;
+  }
 
   interface MethodRateItem {
     payment_method_id: string;
@@ -26,6 +65,7 @@
     commission_bp: number;
     note?: string;
     method_rates: MethodRateItem[];
+    fee_head_rates?: FeeHeadRateItem[];
   }
 
   let publishedProfile = $state<RateProfileView | null>(null);
@@ -49,6 +89,8 @@
   let commissionBp = $state(4200);
   let draftNote = $state('');
   let methodRatesList = $state<MethodRateItem[]>([]);
+  let feeHeadRows = $state<FeeHeadRateRow[]>([]);
+  let activeHeads = $state<FeeHeadItem[]>([]);
 
   // Computed total deductions
   let maxMethodCharge = $derived(
@@ -62,19 +104,76 @@
   let commissionBpInvalid = $derived(!isValidBp(commissionBp));
   let methodRatesInvalid = $derived(methodRatesList.some((m) => !isValidBp(m.fee_bp)));
   let ratesInvalid = $derived(vatBpInvalid || commissionBpInvalid || methodRatesInvalid);
+
+  function validMoneyInput(value: string): boolean {
+    if (!value.trim()) return false;
+    try {
+      return parseBdtToPoisha(value) >= 0n;
+    } catch {
+      return false;
+    }
+  }
+
+  let feeHeadsInvalid = $derived(
+    feeHeadRows.some(
+      (row) =>
+        !validMoneyInput(row.amountInput) ||
+        (row.vatMode === 'manual' ? !validMoneyInput(row.vatAmountInput) : !isValidBp(row.vatBp)) ||
+        !isValidBp(row.commissionBp),
+    ),
+  );
+  // Every active head must appear, or publication is refused by the database.
+  let feeHeadsIncomplete = $derived(
+    feeHeadRows.length === 0 || feeHeadRows.length < activeHeads.filter((h) => h.active).length,
+  );
+
+  function buildFeeRows(
+    heads: FeeHeadItem[],
+    draftRates: FeeHeadRateItem[] | undefined,
+    publishedRates: FeeHeadRateItem[] | undefined,
+  ): FeeHeadRateRow[] {
+    return heads
+      .filter((head) => head.active)
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((head) => {
+        const rate =
+          draftRates?.find((row) => row.fee_head_id === head.id) ??
+          publishedRates?.find((row) => row.fee_head_id === head.id);
+        return {
+          fee_head_id: head.id,
+          code: head.code,
+          name: head.name,
+          kind: head.kind,
+          amountInput: rate ? formatPoishaToBdt(BigInt(rate.amount_poisha)) : '',
+          vatMode: rate?.vat_mode ?? 'manual',
+          vatBp: rate?.vat_bp ?? 0,
+          vatAmountInput: rate ? formatPoishaToBdt(BigInt(rate.vat_poisha)) : '0.00',
+          commissionBp: rate?.commission_bp ?? 0,
+        };
+      });
+  }
   let totalDeductionsBp = $derived(
     (vatMode === 'manual' ? 0 : vatBp) + commissionBp + maxMethodCharge,
   );
   let exceeds100Percent = $derived(ratesInvalid || totalDeductionsBp > 10000);
+  let cannotPublish = $derived(
+    exceeds100Percent || ratesInvalid || feeHeadsInvalid || feeHeadsIncomplete,
+  );
 
   async function loadData() {
     loading = true;
     errorMessage = '';
     try {
-      const [ratesRes, methodsRes] = await Promise.all([
+      const [ratesRes, methodsRes, catalogRes] = await Promise.all([
         authFetch('/api/v1/admin/rates/draft'),
         authFetch('/api/v1/admin/methods'),
+        authFetch('/api/v1/fees/catalog'),
       ]);
+
+      if (catalogRes.ok) {
+        const cData = await catalogRes.json();
+        activeHeads = cData.feeHeads ?? [];
+      }
 
       if (methodsRes.ok) {
         const mData = await methodsRes.json();
@@ -85,6 +184,12 @@
         const rData = await ratesRes.json();
         publishedProfile = rData.published;
         draftProfile = rData.draft;
+
+        feeHeadRows = buildFeeRows(
+          activeHeads,
+          draftProfile?.fee_head_rates,
+          publishedProfile?.fee_head_rates,
+        );
 
         if (draftProfile) {
           effectiveFrom = draftProfile.effective_from;
@@ -125,6 +230,10 @@
         'Total deductions exceed 100% (10,000 basis points). Adjust rates before saving.';
       return;
     }
+    if (feeHeadsInvalid) {
+      errorMessage = 'Enter a valid amount, VAT and commission for every fee head.';
+      return;
+    }
 
     saving = true;
     errorMessage = '';
@@ -138,6 +247,15 @@
           payment_method_id: m.payment_method_id,
           fee_bp: m.fee_bp,
           charges_borne_by: m.charges_borne_by,
+        })),
+        feeHeadRates: feeHeadRows.map((row) => ({
+          fee_head_id: row.fee_head_id,
+          amount_poisha: parseBdtToPoisha(row.amountInput).toString(),
+          vat_mode: row.vatMode,
+          vat_bp: row.vatMode === 'manual' ? 0 : row.vatBp,
+          vat_poisha:
+            row.vatMode === 'manual' ? parseBdtToPoisha(row.vatAmountInput).toString() : '0',
+          commission_bp: row.commissionBp,
         })),
         note: draftNote || undefined,
       };
@@ -201,7 +319,7 @@
       <Button
         variant="default"
         onclick={saveDraft}
-        disabled={saving || exceeds100Percent || ratesInvalid}
+        disabled={saving || exceeds100Percent || ratesInvalid || feeHeadsInvalid}
       >
         {saving ? 'Saving...' : 'Save Draft'}
       </Button>
@@ -209,7 +327,7 @@
         <Button
           variant="commission"
           onclick={() => (showPublishModal = true)}
-          disabled={publishing || exceeds100Percent || ratesInvalid}
+          disabled={publishing || cannotPublish}
         >
           Publish Profile
         </Button>
@@ -422,6 +540,102 @@
       </div>
     </div>
 
+    <!-- Fee Head Rates Table (CLT-T-105, plan 024 §7 step 9) -->
+    <div class="mt-8 border-t border-black/10 dark:border-white/10 pt-6">
+      <h3 class="text-sm font-bold text-[var(--ink)] mb-1">Fee Heads & Rates</h3>
+      <p class="text-[11px] text-[var(--muted)] mb-4">
+        A fee entry takes its amount, VAT and commission from its head. A draft cannot publish until
+        every active head has a row.
+      </p>
+      {#if feeHeadRows.length === 0}
+        <p class="text-xs text-[var(--muted)]">
+          No fee heads found. Reload once the connection is back.
+        </p>
+      {:else}
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-black/10 dark:border-white/10 text-[var(--muted)]">
+              <tr>
+                <th class="py-2 px-3 font-semibold">Fee Head</th>
+                <th class="py-2 px-3 font-semibold">Amount (BDT)</th>
+                <th class="py-2 px-3 font-semibold">VAT Mode</th>
+                <th class="py-2 px-3 font-semibold">VAT</th>
+                <th class="py-2 px-3 font-semibold">Commission (Basis Points)</th>
+                <th class="py-2 px-3 font-semibold">Commission %</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-black/5 dark:divide-white/5">
+              {#each feeHeadRows as row (row.fee_head_id)}
+                <tr>
+                  <td class="py-3 px-3 font-medium text-[var(--ink)]">
+                    {row.name} <span class="font-mono text-[var(--muted)]">({row.code})</span>
+                  </td>
+                  <td class="py-3 px-3">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      aria-label={`Amount in BDT for ${row.name}`}
+                      bind:value={row.amountInput}
+                      class="w-28 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                    />
+                  </td>
+                  <td class="py-3 px-3">
+                    <select
+                      bind:value={row.vatMode}
+                      aria-label={`VAT mode for ${row.name}`}
+                      class="px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs"
+                    >
+                      <option value="manual">Manual amount</option>
+                      <option value="percent_of_gross">Percent of gross</option>
+                      <option value="percent_inclusive">Percent inclusive</option>
+                    </select>
+                  </td>
+                  <td class="py-3 px-3">
+                    {#if row.vatMode === 'manual'}
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        aria-label={`VAT amount in BDT for ${row.name}`}
+                        bind:value={row.vatAmountInput}
+                        class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      />
+                    {:else}
+                      <input
+                        type="number"
+                        min="0"
+                        max="10000"
+                        aria-label={`VAT basis points for ${row.name}`}
+                        bind:value={row.vatBp}
+                        class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      />
+                    {/if}
+                  </td>
+                  <td class="py-3 px-3">
+                    <input
+                      type="number"
+                      min="0"
+                      max="10000"
+                      aria-label={`Commission basis points for ${row.name}`}
+                      bind:value={row.commissionBp}
+                      class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                    />
+                  </td>
+                  <td class="py-3 px-3 font-mono text-[var(--muted)]">
+                    {isValidBp(row.commissionBp) ? (row.commissionBp / 100).toFixed(2) + '%' : '—'}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#if feeHeadsInvalid}
+          <p class="mt-2 text-xs text-red-600 dark:text-red-400">
+            Enter a valid amount, VAT and commission for every fee head.
+          </p>
+        {/if}
+      {/if}
+    </div>
+
     <!-- Payment Method Rates Table -->
     <div class="mt-8 border-t border-black/10 dark:border-white/10 pt-6">
       <h3 class="text-sm font-bold text-[var(--ink)] mb-4">Payment Method Charges & Liability</h3>
@@ -495,7 +709,7 @@
     </div>
     <div class="flex justify-end gap-3 pt-4">
       <Button variant="default" onclick={() => (showPublishModal = false)}>Cancel</Button>
-      <Button variant="commission" onclick={publishDraft} disabled={publishing || ratesInvalid}>
+      <Button variant="commission" onclick={publishDraft} disabled={publishing || cannotPublish}>
         {publishing ? 'Publishing...' : 'Confirm Publication'}
       </Button>
     </div>

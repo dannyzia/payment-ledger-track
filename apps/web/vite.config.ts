@@ -64,7 +64,9 @@ export default defineConfig({
       workbox: {
         // Precache all client chunks, styles, HTML shells, fonts, and icons (PRD §9.2);
         // the plugin auto-appends 'prerendered/**/*.{html,json}' for this globDirectory.
-        globPatterns: ['client/**/*.{js,css,html,ico,png,svg,webp,webmanifest,woff,woff2}'],
+        // `ttf` is here for the receipt PDF: jsPDF embeds the TrueType file, and a
+        // receipt must print offline (plan 024 §14.3).
+        globPatterns: ['client/**/*.{js,css,html,ico,png,svg,webp,webmanifest,woff,woff2,ttf}'],
         // Single Page App offline fallback serving the precached root shell
         navigateFallback: '/',
         navigateFallbackDenylist: [/^\/api\/.*/, /^\/auth\/.*/],

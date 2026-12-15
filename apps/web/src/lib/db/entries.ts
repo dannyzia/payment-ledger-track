@@ -26,6 +26,11 @@ export interface SaveEntryInput {
   rateProfileId: string;
   userId: string;
   supersedesOriginalId?: string | undefined;
+  // CLT-T-105 (plan 024 §8.3): a fee payment names its student, head and period.
+  studentId?: string | undefined;
+  feeHeadId?: string | undefined;
+  periodMonth?: string | undefined;
+  feeAmountOverrideReason?: string | undefined;
 }
 
 export async function saveLocalEntry(input: SaveEntryInput): Promise<LocalEntry> {
@@ -65,6 +70,10 @@ export async function saveLocalEntry(input: SaveEntryInput): Promise<LocalEntry>
       input.vatOverridePoisha !== undefined ? input.vatOverridePoisha.toString() : undefined,
     vat_override_reason: input.vatOverrideReason ?? undefined,
     supersedes_id: input.supersedesOriginalId ?? undefined,
+    student_id: input.studentId ?? undefined,
+    fee_head_id: input.feeHeadId ?? undefined,
+    period_month: input.periodMonth ?? undefined,
+    fee_amount_override_reason: input.feeAmountOverrideReason ?? undefined,
   };
 
   // Wire payload conforming to rpc_push_sync_op, entryDtoSchema, and canonical RFC 8785 hash format
@@ -99,6 +108,10 @@ export async function saveLocalEntry(input: SaveEntryInput): Promise<LocalEntry>
     txnRef: input.txnRef ?? null,
     notes: input.notes ?? null,
     rateProfileId: input.rateProfileId,
+    studentId: input.studentId ?? null,
+    feeHeadId: input.feeHeadId ?? null,
+    periodMonth: input.periodMonth ?? null,
+    feeAmountOverrideReason: input.feeAmountOverrideReason ?? null,
   };
 
   await db.transaction('rw', [db.entries, db.outbox], async () => {

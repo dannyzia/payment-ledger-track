@@ -11,7 +11,12 @@ import {
   stampsFor,
   type ReceiptInput,
 } from '$lib/receipts/receipt';
-import { buildReceiptPdf, planReceipt, receiptFileName } from '$lib/receipts/pdf';
+import {
+  buildReceiptPdf,
+  planReceipt,
+  receiptFileName,
+  ReceiptFontUnavailableError,
+} from '$lib/receipts/pdf';
 import { messages } from '$lib/i18n/messages';
 
 /**
@@ -199,12 +204,14 @@ describe('receipt layout', () => {
     );
   });
 
-  it('leaves a Bangla run out rather than printing broken glyphs when there is no canvas', () => {
-    const doc = buildReceiptPdf(buildReceipt(ADMISSION), labels, {
-      rasterize: () => null,
-      fontBase64: null,
-    });
-    expect(doc.getNumberOfPages()).toBe(1);
+  it('refuses to print a Bangla run when there is no canvas', () => {
+    // A receipt with broken conjuncts is worse than a clear message (plan 024 §14.3).
+    expect(() =>
+      buildReceiptPdf(buildReceipt(ADMISSION), labels, {
+        rasterize: () => null,
+        fontBase64: null,
+      }),
+    ).toThrow(ReceiptFontUnavailableError);
   });
 });
 

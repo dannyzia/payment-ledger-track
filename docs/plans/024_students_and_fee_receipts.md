@@ -386,6 +386,8 @@ Nothing here changes the 65 mandatory regression tests; the fee entry path runs 
 
 | Rev | Date | Change |
 |---|---|---|
+| 1.3 | 2026-12-14 | Phase 1a completion: the admission and tuition duplicate rules are enforced in the database (§14.7), a rejected student registration recovers, an old admin build can still publish, and the receipt font is awaited and precached. |
+| 1.2 | 2026-12-14 | Second build pass: steps 5–7, 9–13 and 15 are built (§14.6), the staff catalog decision is recorded as `CLT-D-043`, and the remaining gaps are named. |
 | 1.1 | 2026-12-14 | Adds the 2026-12-14 build instruction, the PDF spike result (no print dialog in the Android WebView), the center-ID route and screen work, the duplicate warning, the photo backup decision, the new files and §14 status. |
 | 1.0 | 2026-12-13 | First issue. Records Zia's answers to questions 1, 2, 3, 5 and 12, fixes the Phase 1 scope, and writes the implementation steps for review before any code. |
 
@@ -455,3 +457,67 @@ Verified on the Redmi (2026-12-14, APK `1.1.0-receipt`, versionCode 5): entry
 pulled file renders correct Bangla with the font embedded. The fee-specific rows (head,
 period, guardian, roll) print once the student screens exist (§14.2); until then they are
 absent and the roll reads `#PENDING`.
+
+### 14.6 Steps 5–7, 9–13 and 15 built (second pass, 2026-12-14)
+
+| Step | Built | Evidence |
+|---|---|---|
+| 5 | `lib/fees/fee-snapshot.ts` maps a head rate onto the existing `RateSnapshot`, so `calculateEntry` is unchanged | `src/lib/fees/fee-snapshot.test.ts` 6/6, including ৳2,500 → commission 1,050.00, charge 28.75, net 1,421.25 |
+| 6 | Dexie v3 adds `localStudents`, `feeHeads`, `feeHeadRates`; a local student carries `roll_no: null` | `svelte-check` 0 errors; `db/index.ts` |
+| 7 | `create_student` op, student ops pushed before entry ops, result writes the roll number; pull delivers students, heads and head rates, and entries keep their fee fields | `lib/sync/push.ts`, `lib/sync/pull.ts`, `apps/web/src/routes/api/v1/sync/pull/+server.ts` |
+| 8 (part) | Staff read the head list and the catalog (`CLT-D-043`); photo upload and signed URL are **not** built | migration `20261214000018`, `GET /api/v1/fees/catalog` |
+| 9 | The rate screen carries a fee-head table (amount, VAT mode and value, commission) and publishes only when every active head has a row | `admin/rates/+page.svelte`, `api/v1/admin/rates/draft` |
+| 10 | `/students`, `/students/new`, `StudentPicker`, and a `Fee payment` mode on `/entries/new` with a student-head-month duplicate warning | screens; `?student=<id>` opens the form ready |
+| 11 | The receipt prints the student, roll (or `#PENDING`), guardian, head and month from the stored entry | `tests/receipts/fee-receipt.test.ts` 6/6 |
+| 12 | `messages.students` exists in English and Bangla with the same keys; the receipt labels were already bilingual | test asserts key parity |
+| 13 | The demo seed sets the demo schedule on the five heads, `DEMO1` as the center ID, six fiction students and an admission plus tuition entry each, all through the app's routines | `scripts/demo/seed.ts` |
+| 15 | `/students` is in `lib/ui/nav.ts` and the mobile menu, gated by `entry.create` | `tests/admin/gate-parity.test.ts` 53/53 |
+
+Still open in this phase:
+
+1. The photo upload and signed-URL routes (plan §8.4). The registration form stores every
+   text field; the photo is optional and is not captured yet.
+2. The `?student=` fee form and the receipt have not been run on the Redmi.
+3. The plan's §7 step 14 checks against a restored production dump — a scratch restore of a
+   production dump and a sync from the installed 1.0.2 APK — are not run. They need a fresh
+   `ZIA-APPROVED` line, because they read production data.
+
+### 14.7 Phase 1a completion (2026-12-14)
+
+Zia confirmed the admission and tuition rules. They are enforced in the database, not only
+in the client warning.
+
+| Rule | Where it is enforced |
+|---|---|
+| One admission fee per student, for ever. A voided admission still counts. | `fn_entries_fee_guard` and `uq_entries_admission_once` (migration `20261214000019`) |
+| One active monthly charge per student, head and month. | `fn_entries_fee_guard` and `uq_entries_fee_period_active` |
+| One active half-monthly charge per student, head and half. | the same guard and index |
+| A voided monthly charge may be taken again; a superseded one is replaced, not duplicated. | the guard reads `status` |
+| Two offline devices cannot both win. | the guard takes the centre's sequence lock (1002) before it checks |
+
+Period representation (`CLT-D-044`): `period_month` holds the first day of the period —
+the 1st for a monthly or first-half fee, the 16th for a second-half fee.
+`chk_entries_period_month` accepts those two days, and the guard refuses a 16th on a
+monthly head.
+
+Student registration: a rejected `create_student` marks the local student `rejected`,
+keeps the server reason, and the register offers **Retry sync**. A retry reuses the same
+student id, so it cannot create a second student or take a second roll number.
+
+Old clients: `create_or_update_draft_rate_profile` copies the latest published head rates
+when `p_fee_head_rates` is absent, so an installed 1.0.2 admin build can still publish.
+The completeness gate is unchanged, and a new client that sends head rates still sets them.
+
+Receipt: the Bengali face is awaited (`document.fonts.load`) and the TrueType file is
+precached (`ttf` in the workbox glob). A missing font is an error the counter can see, not
+a silent fallback to a system font.
+
+Still open after Phase 1a:
+
+1. Photo capture and upload (Phase 1b).
+2. A supersede cannot change a fee entry's period; it keeps the original student, head and
+   period. A wrong period needs a void and a new entry.
+3. A voided admission is terminal: the guard refuses a second admission, and the recovery is
+   a platform correction. This is the confirmed rule, not a defect.
+4. The `?student=` form, the half selector and the receipt have not been run on the Redmi.
+5. The restored-dump drill (step 14) still needs a `ZIA-APPROVED` line.

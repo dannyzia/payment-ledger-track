@@ -242,6 +242,53 @@ export async function fetchBengaliFontBase64(): Promise<string | null> {
   }
 }
 
+/** The receipt cannot be built without the Bengali face; the caller shows a message. */
+export class ReceiptFontUnavailableError extends Error {
+  constructor(message = 'bengali_font_unavailable') {
+    super(message);
+    this.name = 'ReceiptFontUnavailableError';
+  }
+}
+
+const BENGALI_SAMPLE = 'শিক্ষার্থী';
+
+/**
+ * Loads everything a receipt needs before the first glyph is drawn: the Bengali face in
+ * the document (the canvas rasteriser draws with it) and the TrueType file jsPDF embeds.
+ *
+ * The face is awaited, not assumed. A canvas that draws before `document.fonts.load`
+ * resolves silently uses the system font, which is exactly the fallback that produced
+ * broken conjuncts in the spike. Throws when either asset is missing, so the caller can
+ * say so instead of printing a receipt that may be wrong.
+ */
+export async function prepareReceiptAssets(): Promise<{
+  fontBase64: string;
+  rasterize: Rasterizer;
+}> {
+  if (typeof document === 'undefined' || !document.fonts) {
+    throw new ReceiptFontUnavailableError('no_document');
+  }
+
+  const face = '600 72px "Noto Sans Bengali"';
+  try {
+    await document.fonts.load(face, BENGALI_SAMPLE);
+    await document.fonts.ready;
+  } catch {
+    // `check` below decides; a rejected load is the same as a missing face.
+  }
+
+  if (!document.fonts.check(face, BENGALI_SAMPLE)) {
+    throw new ReceiptFontUnavailableError('bengali_face_missing');
+  }
+
+  const fontBase64 = await fetchBengaliFontBase64();
+  if (!fontBase64) {
+    throw new ReceiptFontUnavailableError('bengali_font_file_missing');
+  }
+
+  return { fontBase64, rasterize: createCanvasRasterizer() };
+}
+
 export interface ReceiptPdfOptions {
   /** Defaults to the canvas rasterizer. */
   rasterize?: Rasterizer | undefined;
@@ -294,7 +341,11 @@ export function buildReceiptPdf(
     }
 
     const raster = rasterize(op.text, op.size);
-    if (!raster) continue;
+    if (!raster) {
+      // Never print a Bangla run in a fallback font: a receipt with broken conjuncts is
+      // worse than a clear message (plan 024 §14.3).
+      throw new ReceiptFontUnavailableError('bengali_rasterizer_unavailable');
+    }
     const left =
       op.align === 'right'
         ? op.x - raster.widthMm
