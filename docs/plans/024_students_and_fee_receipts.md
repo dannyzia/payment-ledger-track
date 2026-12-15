@@ -386,6 +386,7 @@ Nothing here changes the 65 mandatory regression tests; the fee entry path runs 
 
 | Rev | Date | Change |
 |---|---|---|
+| 1.4 | 2026-12-15 | Student photos: CLT-T-110 adds the upload and 60-second signed-URL API routes; CLT-T-111 adds optional capture, ~150 KB compression, offline-safe upload after sync, and signed-URL thumbnails on the student screens (§14.8). |
 | 1.3 | 2026-12-14 | Phase 1a completion: the admission and tuition duplicate rules are enforced in the database (§14.7), a rejected student registration recovers, an old admin build can still publish, and the receipt font is awaited and precached. |
 | 1.2 | 2026-12-14 | Second build pass: steps 5–7, 9–13 and 15 are built (§14.6), the staff catalog decision is recorded as `CLT-D-043`, and the remaining gaps are named. |
 | 1.1 | 2026-12-14 | Adds the 2026-12-14 build instruction, the PDF spike result (no print dialog in the Android WebView), the center-ID route and screen work, the duplicate warning, the photo backup decision, the new files and §14 status. |
@@ -521,3 +522,26 @@ Still open after Phase 1a:
    a platform correction. This is the confirmed rule, not a defect.
 4. The `?student=` form, the half selector and the receipt have not been run on the Redmi.
 5. The restored-dump drill (step 14) still needs a `ZIA-APPROVED` line.
+
+### 14.8 Student photos — API and client (2026-12-15)
+
+CLT-T-110 (plan §7 step 8, §8.4) adds the server side. `POST /api/v1/students/photo/upload`
+takes `studentId` and an image file for staff, admin and owner, validates 5 MB, MIME and
+magic bytes (JPEG, PNG, WebP only; PDF refused), checks the student belongs to the caller's
+center before any Storage call, stores the file in the private `student-photos` bucket at
+`<centerId>/<studentId>.<ext>`, and persists `photoPath` through `admin_manage_student`
+so `audit_log` keeps the change. `GET /api/v1/students/photo/signed-url` validates the
+path format, accepts only the caller's center prefix (404 otherwise), and returns a
+60-second signed URL.
+
+CLT-T-111 adds the client side. `/students/new` offers an optional photo input
+(JPEG, PNG, WebP), compresses the selected image on the device to about 150 KB and at
+most 800x800 JPEG, keeps a local preview with a Remove button, and saves the compressed
+bytes on the local student row without putting them in the `create_student` outbox op.
+Save stays local and offline-safe (Hard Rule 6). After sync, `flushPendingStudentPhotos`
+uploads queued photos for synced rows; the sync runner calls it after a successful pull.
+`/students` shows a 40x40 thumbnail from a 60-second signed URL (cached in memory for
+45 seconds), falls back to initials when there is no photo or the device is offline,
+marks pending photos, and lets synced non-withdrawn rows add or update a photo with
+inline feedback for offline and demo-mode refusals. Photo labels are in English and
+Bangla. Photos are never printed on receipts.

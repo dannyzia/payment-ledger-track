@@ -1,6 +1,7 @@
 import { db, type LocalOutboxOp, type LocalStudent } from '$lib/db';
 import { getMaxKnownRateVersion } from '$lib/db/rates';
 import { authFetch } from '$lib/api/client';
+import type { StudentPhotoMime } from '$lib/fees/photo-validation';
 
 /**
  * CLT-T-105 (plan 024 §5 decision 5, §7 steps 6 and 7): a student is registered with an
@@ -21,6 +22,9 @@ export interface NewStudentInput {
   guardianEmail?: string | undefined;
   guardianAddress?: string | undefined;
   photoPath?: string | undefined;
+  /** CLT-T-111: compressed photo saved with the local row and uploaded after sync. */
+  pendingPhotoBytes?: Uint8Array | undefined;
+  pendingPhotoMime?: StudentPhotoMime | undefined;
   tuitionFeeHeadId?: string | undefined;
   enrolledOn: string;
   centerId?: string | undefined;
@@ -43,6 +47,8 @@ export async function saveLocalStudent(input: NewStudentInput): Promise<LocalStu
     guardian_email: input.guardianEmail?.trim() || undefined,
     guardian_address: input.guardianAddress?.trim() || undefined,
     photo_path: input.photoPath?.trim() || undefined,
+    pending_photo_bytes: input.pendingPhotoBytes?.byteLength ? input.pendingPhotoBytes : undefined,
+    pending_photo_mime: input.pendingPhotoBytes?.byteLength ? input.pendingPhotoMime : undefined,
     tuition_fee_head_id: input.tuitionFeeHeadId || undefined,
     enrolled_on: input.enrolledOn,
     status: 'active',
@@ -99,9 +105,22 @@ export async function getLocalStudent(id: string): Promise<LocalStudent | undefi
  */
 export async function upsertLocalStudent(row: LocalStudent): Promise<void> {
   const existing = await db.localStudents.get(row.id);
+  const photoPath = row.photo_path ?? existing?.photo_path;
+  const pendingPhotoBytes = photoPath
+    ? undefined
+    : (row.pending_photo_bytes ?? existing?.pending_photo_bytes);
+  const pendingPhotoMime = photoPath
+    ? undefined
+    : (row.pending_photo_mime ?? existing?.pending_photo_mime);
 
   if (!existing) {
-    await db.localStudents.put({ ...row, sync_status: 'synced' });
+    await db.localStudents.put({
+      ...row,
+      photo_path: photoPath,
+      pending_photo_bytes: pendingPhotoBytes,
+      pending_photo_mime: pendingPhotoMime,
+      sync_status: 'synced',
+    });
     return;
   }
 
@@ -113,7 +132,10 @@ export async function upsertLocalStudent(row: LocalStudent): Promise<void> {
     guardian_whatsapp: row.guardian_whatsapp ?? existing.guardian_whatsapp,
     guardian_email: row.guardian_email ?? existing.guardian_email,
     guardian_address: row.guardian_address ?? existing.guardian_address,
-    photo_path: row.photo_path ?? existing.photo_path,
+    photo_path: photoPath,
+    // CLT-T-111: keep an unsent photo until the server has a photo path, then drop it.
+    pending_photo_bytes: pendingPhotoBytes,
+    pending_photo_mime: pendingPhotoMime,
     tuition_fee_head_id: row.tuition_fee_head_id ?? existing.tuition_fee_head_id,
     created_at: existing.created_at,
     sync_status: 'synced',

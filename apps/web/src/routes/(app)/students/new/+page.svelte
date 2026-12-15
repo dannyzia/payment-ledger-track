@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import Card from '$lib/ui/Card.svelte';
   import Button from '$lib/ui/Button.svelte';
@@ -8,6 +8,8 @@
   import { session } from '$lib/auth/session.svelte';
   import { saveLocalStudent } from '$lib/db/students';
   import { cachedFeeHeads, refreshFeeCatalog } from '$lib/fees/catalog';
+  import { compressStudentPhoto, StudentPhotoError } from '$lib/fees/photo-client';
+  import type { StudentPhotoMime } from '$lib/fees/photo-validation';
   import type { CachedFeeHead } from '$lib/db';
 
   /**
@@ -16,11 +18,32 @@
    * The save is local (Hard Rule 6): the student gets a client UUID at once and the roll
    * number arrives from the server on the next sync. The screen therefore never says
    * "saved" in a way that implies the roll number exists yet.
+   *
+   * CLT-T-111: the photo is optional and compressed on the device before save. The
+   * compressed bytes stay on the local student row and upload after sync.
    */
   const labels = messages.students;
 
   function todayDhaka(): string {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
+  }
+
+  function photoErrorMessage(cause: unknown): string {
+    if (cause instanceof StudentPhotoError) {
+      switch (cause.code) {
+        case 'empty_file':
+          return labels.photoEmpty;
+        case 'payload_too_large':
+          return labels.photoTooLarge;
+        case 'invalid_mime':
+          return labels.photoInvalid;
+        case 'invalid_file_signature':
+          return labels.photoInvalidSignature;
+        default:
+          return labels.photoCompressFailed;
+      }
+    }
+    return labels.photoCompressFailed;
   }
 
   let name = $state('');
@@ -36,10 +59,59 @@
   let saving = $state(false);
   let error = $state('');
   let savedRollPending = $state(false);
+  let photoInput = $state<HTMLInputElement | null>(null);
+  let photoPreviewUrl = $state<string | null>(null);
+  let photoBytes = $state<Uint8Array | null>(null);
+  let photoMime = $state<StudentPhotoMime | null>(null);
+  let photoBusy = $state(false);
+  let photoError = $state('');
 
   const planHeads = $derived(
     heads.filter((head) => head.kind === 'tuition' || head.kind === 'half'),
   );
+
+  function clearPhotoPreview(): void {
+    if (photoPreviewUrl && typeof URL.revokeObjectURL === 'function') {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    photoPreviewUrl = null;
+  }
+
+  onDestroy(clearPhotoPreview);
+
+  async function handlePhotoSelect(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    photoError = '';
+    clearPhotoPreview();
+    photoBytes = null;
+    photoMime = null;
+    photoBusy = true;
+    try {
+      const compressed = await compressStudentPhoto(file);
+      photoBytes = compressed.bytes;
+      photoMime = compressed.mime;
+      const copy = new Uint8Array(compressed.bytes.byteLength);
+      copy.set(compressed.bytes);
+      const previewBlob = new Blob([copy], { type: compressed.mime });
+      photoPreviewUrl = URL.createObjectURL(previewBlob);
+    } catch (cause) {
+      photoError = photoErrorMessage(cause);
+    } finally {
+      photoBusy = false;
+    }
+  }
+
+  function removePhoto(): void {
+    clearPhotoPreview();
+    photoBytes = null;
+    photoMime = null;
+    photoError = '';
+    if (photoInput) photoInput.value = '';
+  }
 
   onMount(() => {
     void (async () => {
@@ -71,6 +143,8 @@
         guardianWhatsapp: guardianWhatsapp || undefined,
         guardianEmail: guardianEmail || undefined,
         guardianAddress: guardianAddress || undefined,
+        pendingPhotoBytes: photoBytes ?? undefined,
+        pendingPhotoMime: photoMime ?? undefined,
         tuitionFeeHeadId: planHeadId || undefined,
         enrolledOn,
         centerId: session.user.centerId ?? undefined,
@@ -120,6 +194,54 @@
           bind:value={name}
           class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
         />
+      </div>
+
+      <div class="sm:col-span-2">
+        <p class="block text-xs font-semibold text-[var(--muted)] mb-1">{labels.photoLabel}</p>
+        <div class="flex items-center gap-3">
+          {#if photoPreviewUrl}
+            <img
+              src={photoPreviewUrl}
+              alt={labels.photoPreviewAlt}
+              class="h-16 w-16 rounded-lg object-cover border border-black/10 dark:border-white/10"
+            />
+          {:else}
+            <div
+              class="flex h-16 w-16 items-center justify-center rounded-lg border border-dashed border-black/15 dark:border-white/15 px-1 text-center text-[10px] leading-tight text-[var(--muted)]"
+            >
+              {labels.photoLabel}
+            </div>
+          {/if}
+          <div class="flex flex-wrap items-center gap-2">
+            <label
+              for="student-photo"
+              class="inline-flex cursor-pointer items-center rounded-lg border border-black/10 dark:border-white/10 px-3 py-2 text-sm"
+            >
+              {photoBusy ? labels.photoPreparing : labels.photoChoose}
+            </label>
+            <input
+              id="student-photo"
+              bind:this={photoInput}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onchange={handlePhotoSelect}
+              class="sr-only"
+            />
+            {#if photoPreviewUrl}
+              <button
+                type="button"
+                onclick={removePhoto}
+                class="text-sm text-[var(--muted)] underline"
+              >
+                {labels.photoRemove}
+              </button>
+            {/if}
+          </div>
+        </div>
+        <p class="mt-1 text-xs text-[var(--muted)]">{labels.photoHint}</p>
+        {#if photoError}
+          <p class="mt-1 text-xs font-semibold text-rose-700">{photoError}</p>
+        {/if}
       </div>
 
       <div>
@@ -231,7 +353,7 @@
 
       <div class="sm:col-span-2 flex items-center justify-between gap-3 pt-2">
         <a href="/students" class="text-sm text-[var(--muted)] underline">{labels.cancel}</a>
-        <Button variant="default" type="submit" disabled={saving}>
+        <Button variant="default" type="submit" disabled={saving || photoBusy}>
           {saving ? labels.saving : labels.save}
         </Button>
       </div>

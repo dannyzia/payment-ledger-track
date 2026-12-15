@@ -1,6 +1,7 @@
 import { flushOutboxPush } from './push';
 import { executeIncrementalPull } from './pull';
 import { session } from '$lib/auth/session.svelte';
+import { flushPendingStudentPhotos } from '$lib/fees/photo-client';
 
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'error' | 'signed_out';
 
@@ -184,6 +185,8 @@ export class SyncRunner {
       }
 
       await this.pullAndReport('synced');
+      // CLT-T-111: queued student photos upload after the student row is synced.
+      void flushPendingStudentPhotos().catch(() => {});
     } catch (err) {
       if (err instanceof Error && err.message === 'network_offline') {
         this.updateStatus('offline');

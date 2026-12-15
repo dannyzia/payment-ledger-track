@@ -11,6 +11,14 @@
     retryRejectedStudent,
   } from '$lib/db/students';
   import { cachedFeeHeads, refreshFeeCatalog } from '$lib/fees/catalog';
+  import {
+    compressStudentPhoto,
+    fetchStudentPhotoUrl,
+    flushPendingStudentPhotos,
+    StudentPhotoError,
+    uploadStudentPhoto,
+    type UploadStudentPhotoResult,
+  } from '$lib/fees/photo-client';
   import type { CachedFeeHead, LocalStudent } from '$lib/db';
 
   /**
@@ -18,6 +26,9 @@
    *
    * The list reads Dexie first, so it opens offline. A background refresh copies the
    * server's rows in, which is how a roll number assigned at sync replaces `#PENDING`.
+   *
+   * CLT-T-111: each row shows a 40x40 photo from a 60-second signed URL, or initials.
+   * Pending photos upload after sync; a synced row can add or update its photo.
    */
   const labels = messages.students;
   const PENDING = '#PENDING';
@@ -29,6 +40,9 @@
   let loading = $state(true);
   let retrying = $state<string | null>(null);
   let retryMessage = $state('');
+  let photoUrls = $state<Record<string, { path: string; url: string }>>({});
+  let photoBusyId = $state<string | null>(null);
+  let photoFeedback = $state<{ studentId: string; message: string; isError: boolean } | null>(null);
 
   const visible = $derived(
     students.filter((student) => {
@@ -43,13 +57,119 @@
     return heads.find((head) => head.id === headId)?.name ?? '—';
   }
 
+  function initials(name: string): string {
+    const parts = name.trim().split(/\s+/).filter(Boolean);
+    const letters = `${parts[0]?.[0] ?? ''}${parts[1]?.[0] ?? ''}`.toUpperCase();
+    return letters || '?';
+  }
+
+  function hasPendingPhoto(student: LocalStudent): boolean {
+    return (
+      student.pending_photo_bytes instanceof Uint8Array &&
+      student.pending_photo_bytes.byteLength > 0
+    );
+  }
+
+  function clearStudentPhotoUrl(studentId: string): void {
+    photoUrls = Object.fromEntries(Object.entries(photoUrls).filter(([id]) => id !== studentId));
+  }
+
+  async function ensurePhotoUrls(): Promise<void> {
+    const rows = students.filter((student) => Boolean(student.photo_path));
+    await Promise.all(
+      rows.map(async (student) => {
+        const path = student.photo_path;
+        if (!path) return;
+        const current = photoUrls[student.id];
+        if (current && current.path === path) return;
+        const url = await fetchStudentPhotoUrl(path);
+        if (url) {
+          photoUrls = { ...photoUrls, [student.id]: { path, url } };
+        }
+      }),
+    );
+  }
+
+  function photoErrorMessage(cause: unknown): string {
+    if (cause instanceof StudentPhotoError) {
+      switch (cause.code) {
+        case 'empty_file':
+          return labels.photoEmpty;
+        case 'payload_too_large':
+          return labels.photoTooLarge;
+        case 'invalid_mime':
+          return labels.photoInvalid;
+        case 'invalid_file_signature':
+          return labels.photoInvalidSignature;
+        default:
+          return labels.photoCompressFailed;
+      }
+    }
+    return labels.photoCompressFailed;
+  }
+
+  function uploadErrorMessage(result: Extract<UploadStudentPhotoResult, { ok: false }>): string {
+    if (result.error === 'demo_mode') return labels.photoDemoBlocked;
+    if (result.retryable) return labels.photoOffline;
+    switch (result.error) {
+      case 'empty_file':
+        return labels.photoEmpty;
+      case 'payload_too_large':
+        return labels.photoTooLarge;
+      case 'invalid_mime':
+        return labels.photoInvalid;
+      case 'invalid_file_signature':
+        return labels.photoInvalidSignature;
+      default:
+        return labels.photoUploadFailed;
+    }
+  }
+
   async function load(): Promise<void> {
     students = await listLocalStudents(query);
     loading = false;
+    void ensurePhotoUrls();
   }
 
   async function search(): Promise<void> {
     await load();
+  }
+
+  async function pickPhoto(student: LocalStudent, event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    photoFeedback = null;
+    photoBusyId = student.id;
+    try {
+      const compressed = await compressStudentPhoto(file);
+      const result = await uploadStudentPhoto(student.id, compressed.bytes, compressed.mime);
+      if (result.ok) {
+        photoFeedback = {
+          studentId: student.id,
+          message: labels.photoUploaded,
+          isError: false,
+        };
+        clearStudentPhotoUrl(student.id);
+        await load();
+      } else {
+        photoFeedback = {
+          studentId: student.id,
+          message: uploadErrorMessage(result),
+          isError: true,
+        };
+      }
+    } catch (cause) {
+      photoFeedback = {
+        studentId: student.id,
+        message: photoErrorMessage(cause),
+        isError: true,
+      };
+    } finally {
+      photoBusyId = null;
+    }
   }
 
   async function retry(studentId: string): Promise<void> {
@@ -70,6 +190,8 @@
       await load();
       // Online-only top-up: one failure is offline, not an error the user must act on.
       await Promise.all([refreshFeeCatalog(), refreshStudentsFromServer()]);
+      // CLT-T-111: photos saved offline upload once their student rows are synced.
+      await flushPendingStudentPhotos();
       heads = await cachedFeeHeads();
       await load();
     })();
@@ -126,36 +248,93 @@
     {:else}
       <ul class="divide-y divide-black/5">
         {#each visible as student (student.id)}
-          <li class="p-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div class="min-w-0">
-              <p class="font-semibold text-[var(--ink)] truncate">{student.name}</p>
-              <p class="text-xs text-[var(--muted)]">
-                <span class="font-mono">{student.roll_no ?? PENDING}</span>
-                · {student.guardian_name} · {student.guardian_phone_1}
-              </p>
-              <p class="text-xs text-[var(--muted)]">
-                {headName(student.tuition_fee_head_id)}
-                {#if student.status === 'withdrawn'}· {labels.statusWithdrawn}{/if}
-              </p>
-              {#if student.sync_status === 'rejected'}
-                <p class="text-xs font-semibold text-rose-700">
-                  {labels.rejected}: {student.sync_rejection_reason ?? labels.rejectedUnknown}
+          <li class="p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex min-w-0 items-start gap-3">
+              <div class="relative h-10 w-10 shrink-0">
+                {#if photoUrls[student.id]?.url}
+                  <img
+                    src={photoUrls[student.id]?.url ?? ''}
+                    alt={`${labels.photoAlt}: ${student.name}`}
+                    class="h-10 w-10 rounded-full object-cover border border-black/10 dark:border-white/10"
+                    onerror={() => clearStudentPhotoUrl(student.id)}
+                  />
+                {:else}
+                  <span
+                    aria-hidden="true"
+                    class="flex h-10 w-10 items-center justify-center rounded-full bg-black/5 dark:bg-white/10 text-xs font-semibold text-[var(--muted)]"
+                  >
+                    {initials(student.name)}
+                  </span>
+                {/if}
+              </div>
+              <div class="min-w-0">
+                <p class="font-semibold text-[var(--ink)] truncate">{student.name}</p>
+                <p class="text-xs text-[var(--muted)]">
+                  <span class="font-mono">{student.roll_no ?? PENDING}</span>
+                  · {student.guardian_name} · {student.guardian_phone_1}
                 </p>
+                <p class="text-xs text-[var(--muted)]">
+                  {headName(student.tuition_fee_head_id)}
+                  {#if student.status === 'withdrawn'}· {labels.statusWithdrawn}{/if}
+                </p>
+                {#if student.sync_status === 'rejected'}
+                  <p class="text-xs font-semibold text-rose-700">
+                    {labels.rejected}: {student.sync_rejection_reason ?? labels.rejectedUnknown}
+                  </p>
+                {/if}
+                {#if hasPendingPhoto(student)}
+                  <p
+                    class="mt-1 inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-700"
+                  >
+                    {labels.photoPendingBadge}
+                  </p>
+                {/if}
+                {#if photoFeedback?.studentId === student.id}
+                  <p
+                    class={photoFeedback.isError
+                      ? 'mt-1 text-xs font-semibold text-rose-700'
+                      : 'mt-1 text-xs font-semibold text-green-700'}
+                  >
+                    {photoFeedback.message}
+                  </p>
+                {/if}
+              </div>
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              {#if student.sync_status === 'synced' && student.status !== 'withdrawn'}
+                <label
+                  class="inline-flex cursor-pointer items-center rounded-lg border border-black/10 dark:border-white/10 px-3 py-1.5 text-xs font-medium"
+                >
+                  <span>
+                    {photoBusyId === student.id
+                      ? labels.photoUploading
+                      : student.photo_path
+                        ? labels.updatePhoto
+                        : labels.addPhoto}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    class="sr-only"
+                    disabled={photoBusyId === student.id}
+                    onchange={(event) => void pickPhoto(student, event)}
+                  />
+                </label>
+              {/if}
+              {#if student.sync_status === 'rejected'}
+                <Button
+                  variant="default"
+                  onclick={() => void retry(student.id)}
+                  disabled={retrying === student.id}
+                >
+                  {labels.retry}
+                </Button>
+              {:else if student.status !== 'withdrawn'}
+                <a href={`/entries/new?student=${student.id}`} class="shrink-0">
+                  <Button variant="default">{labels.takeFee}</Button>
+                </a>
               {/if}
             </div>
-            {#if student.sync_status === 'rejected'}
-              <Button
-                variant="default"
-                onclick={() => void retry(student.id)}
-                disabled={retrying === student.id}
-              >
-                {labels.retry}
-              </Button>
-            {:else if student.status !== 'withdrawn'}
-              <a href={`/entries/new?student=${student.id}`} class="shrink-0">
-                <Button variant="default">{labels.takeFee}</Button>
-              </a>
-            {/if}
           </li>
         {/each}
       </ul>

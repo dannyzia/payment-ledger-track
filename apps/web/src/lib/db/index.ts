@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { RateSnapshot } from '@clt/calc';
 import { session } from '$lib/auth/session.svelte';
+import type { StudentPhotoMime } from '$lib/fees/photo-validation';
 
 export interface LocalEntry {
   id: string; // UUID
@@ -245,6 +246,9 @@ export interface LocalStudent {
   guardian_email?: string | undefined;
   guardian_address?: string | undefined;
   photo_path?: string | undefined;
+  /** CLT-T-111: compressed photo waiting to upload after the student syncs (not indexed). */
+  pending_photo_bytes?: Uint8Array | undefined;
+  pending_photo_mime?: StudentPhotoMime | undefined;
   tuition_fee_head_id?: string | undefined;
   enrolled_on: string; // YYYY-MM-DD
   status: 'active' | 'inactive' | 'withdrawn';
