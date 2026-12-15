@@ -284,6 +284,7 @@ declare
   v_phone text;
   v_name text;
   v_dup_count int;
+  v_photo_path text;
 begin
   select role, active into v_role, v_active
   from profiles where id = p_actor_id and center_id = p_center_id;
@@ -335,7 +336,8 @@ begin
       nullif(btrim(coalesce(p_payload->>'guardianWhatsapp', '')), ''),
       nullif(btrim(coalesce(p_payload->>'guardianEmail', '')), ''),
       nullif(btrim(coalesce(p_payload->>'guardianAddress', '')), ''),
-      nullif(btrim(coalesce(p_payload->>'photoPath', '')), ''),
+      -- Photos attach only through 'set_photo' after the upload succeeds.
+      null,
       v_head_id, v_day, p_actor_id
     ) returning * into v_after;
 
@@ -345,9 +347,43 @@ begin
       'status', v_after.status
     );
 
+  elsif p_action = 'set_photo' then
+    select * into v_before from students where id = p_student_id and center_id = p_center_id;
+    if v_before.id is null then raise exception '404 student_not_found'; end if;
+    if v_before.status = 'withdrawn' then raise exception '422 student_withdrawn'; end if;
+
+    v_photo_path := btrim(coalesce(p_payload->>'photoPath', ''));
+    if v_photo_path !~* ('^' || p_center_id::text || '/' || p_student_id::text || '\.(jpg|png|webp)$') then
+      raise exception '422 invalid_photo_path';
+    end if;
+
+    update students
+    set photo_path = v_photo_path, updated_at = now()
+    where id = p_student_id and center_id = p_center_id
+    returning * into v_after;
+
+    return jsonb_build_object(
+      'student_id', v_after.id,
+      'roll_no', v_after.roll_no,
+      'status', v_after.status,
+      'photo_path', v_after.photo_path
+    );
+
   elsif p_action = 'update' then
     select * into v_before from students where id = p_student_id and center_id = p_center_id;
     if v_before.id is null then raise exception '404 student_not_found'; end if;
+    if v_before.status = 'withdrawn' then raise exception '422 student_withdrawn'; end if;
+
+    -- Plan 024 §8.4: staff may change only the plan head. Any other non-null
+    -- field (PII, status, photo) is an admin/owner change.
+    if v_role = 'staff' and exists (
+      select 1
+      from jsonb_each(coalesce(p_payload, '{}'::jsonb)) as kv(key, value)
+      where kv.key not in ('tuitionFeeHeadId', 'action')
+        and kv.value <> 'null'::jsonb
+    ) then
+      raise exception '403 unauthorized';
+    end if;
 
     v_head_id := nullif(p_payload->>'tuitionFeeHeadId', '')::uuid;
     if v_head_id is not null then
@@ -358,22 +394,29 @@ begin
       end if;
     end if;
 
-    update students set
-      name = coalesce(nullif(btrim(coalesce(p_payload->>'name', '')), ''), name),
-      guardian_name = coalesce(nullif(btrim(coalesce(p_payload->>'guardianName', '')), ''), guardian_name),
-      guardian_phone_1 = coalesce(nullif(btrim(coalesce(p_payload->>'guardianPhone1', '')), ''), guardian_phone_1),
-      guardian_phone_2 = coalesce(nullif(btrim(coalesce(p_payload->>'guardianPhone2', '')), ''), guardian_phone_2),
-      guardian_whatsapp = coalesce(nullif(btrim(coalesce(p_payload->>'guardianWhatsapp', '')), ''), guardian_whatsapp),
-      guardian_email = coalesce(nullif(btrim(coalesce(p_payload->>'guardianEmail', '')), ''), guardian_email),
-      guardian_address = coalesce(nullif(btrim(coalesce(p_payload->>'guardianAddress', '')), ''), guardian_address),
-      photo_path = coalesce(nullif(btrim(coalesce(p_payload->>'photoPath', '')), ''), photo_path),
-      tuition_fee_head_id = coalesce(v_head_id, tuition_fee_head_id),
-      status = coalesce(nullif(p_payload->>'status', ''), status),
-      updated_at = now()
-    where id = p_student_id and center_id = p_center_id
-    returning * into v_after;
+    if v_role = 'staff' then
+      update students set
+        tuition_fee_head_id = coalesce(v_head_id, tuition_fee_head_id),
+        updated_at = now()
+      where id = p_student_id and center_id = p_center_id
+      returning * into v_after;
+    else
+      update students set
+        name = coalesce(nullif(btrim(coalesce(p_payload->>'name', '')), ''), name),
+        guardian_name = coalesce(nullif(btrim(coalesce(p_payload->>'guardianName', '')), ''), guardian_name),
+        guardian_phone_1 = coalesce(nullif(btrim(coalesce(p_payload->>'guardianPhone1', '')), ''), guardian_phone_1),
+        guardian_phone_2 = coalesce(nullif(btrim(coalesce(p_payload->>'guardianPhone2', '')), ''), guardian_phone_2),
+        guardian_whatsapp = coalesce(nullif(btrim(coalesce(p_payload->>'guardianWhatsapp', '')), ''), guardian_whatsapp),
+        guardian_email = coalesce(nullif(btrim(coalesce(p_payload->>'guardianEmail', '')), ''), guardian_email),
+        guardian_address = coalesce(nullif(btrim(coalesce(p_payload->>'guardianAddress', '')), ''), guardian_address),
+        tuition_fee_head_id = coalesce(v_head_id, tuition_fee_head_id),
+        status = coalesce(nullif(p_payload->>'status', ''), status),
+        updated_at = now()
+      where id = p_student_id and center_id = p_center_id
+      returning * into v_after;
+    end if;
 
-    -- The roll number and the center never change here.
+    -- The roll number, the center and the photo never change here.
     return jsonb_build_object('student_id', v_after.id, 'roll_no', v_after.roll_no, 'status', v_after.status);
 
   elsif p_action = 'withdraw' then

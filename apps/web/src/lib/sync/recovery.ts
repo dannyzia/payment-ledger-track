@@ -33,7 +33,8 @@ export type RejectionAction =
   | 'halt_execution'
   | 'drop_op'
   | 're_snapshot'
-  | 'refresh_pull';
+  | 'refresh_pull'
+  | 'edit_and_retry';
 
 export interface RejectionResolution {
   action: RejectionAction;
@@ -203,6 +204,43 @@ export const REJECTION_MATRIX: Record<string, RejectionResolution> = {
     action: 'move_to_review',
     outboxState: 'failed_needs_review',
     uiMessage: 'The center is not available on the server. Contact the platform owner.',
+  },
+  fee_amount_override_reason_required: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'Fee amount differs from the schedule. Enter a reason for the override, then retry.',
+  },
+  period_month_required: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'Choose the month this fee pays for, then retry.',
+  },
+  period_month_not_allowed: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'An admission fee does not take a month. Remove the month, then retry.',
+  },
+  invalid_fee_shape: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage:
+      'The fee entry is missing its student or fee head details. Fix the entry, then retry.',
+  },
+  fee_head_rate_missing: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage:
+      'This fee head has no rate in the published rate profile. Refresh rates and contact an admin.',
+  },
+  center_id_not_set: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'This center has no Center ID yet. Ask the platform owner to assign one.',
+  },
+  roll_range_exhausted: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'The daily roll number limit (999) is reached. Contact the platform owner.',
   },
 };
 

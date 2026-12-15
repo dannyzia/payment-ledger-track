@@ -1,6 +1,7 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
-import { getCallerContext } from '$lib/server/auth';
+import { mulBp } from '@clt/calc';
+import { getCallerContext, requireRole } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
 import { looseFrom } from '$lib/server/loose-db';
 
@@ -12,8 +13,8 @@ const methodRateItemSchema = z.object({
 
 /**
  * Plan 024 §8.3: one row per active fee head inside the draft. Amounts arrive as poisha
- * decimal strings and are sent to Postgres as numbers (they are far inside the safe
- * integer range); the database stores bigint, so nothing is rounded here.
+ * decimal strings and are sent to Postgres as decimal strings; the database parses them
+ * into bigint, so no floating-point conversion ever touches money (Hard Rule 2).
  */
 const feeHeadRateItemSchema = z.object({
   fee_head_id: z.string().uuid(),
@@ -45,9 +46,7 @@ const draftRateSchema = z.object({
 
 export const GET: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  if (caller.role !== 'admin' && caller.role !== 'owner') {
-    return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
-  }
+  requireRole(caller, ['admin', 'owner']);
 
   const centerId = caller.centerId;
   if (!centerId) {
@@ -168,11 +167,15 @@ export const GET: RequestHandler = async (event) => {
 
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  if (caller.role !== 'admin' && caller.role !== 'owner') {
-    return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
+  requireRole(caller, ['admin', 'owner']);
+
+  let body: unknown;
+  try {
+    body = await event.request.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400 });
   }
 
-  const body = await event.request.json();
   const parsed = draftRateSchema.safeParse(body);
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'invalid_payload', issues: parsed.error.issues }), {
@@ -187,8 +190,8 @@ export const POST: RequestHandler = async (event) => {
       ? Math.max(0, ...parsed.data.methodRates.map((m) => m.fee_bp))
       : 0;
 
-  if (vatBp + parsed.data.commission.rateBp + maxCharge > 10000) {
-    return new Response(
+  const deductionsExceeded = () =>
+    new Response(
       JSON.stringify({
         error: 'deductions_exceed_100_percent',
         message:
@@ -196,6 +199,32 @@ export const POST: RequestHandler = async (event) => {
       }),
       { status: 422 },
     );
+
+  if (vatBp + parsed.data.commission.rateBp + maxCharge > 10000) {
+    return deductionsExceeded();
+  }
+
+  // Every fee-head row also carries its own VAT, commission and fixed manual VAT.
+  for (const row of parsed.data.feeHeadRates ?? []) {
+    const rowVatBp = row.vat_mode === 'manual' ? 0 : row.vat_bp;
+    if (rowVatBp + row.commission_bp + maxCharge > 10000) {
+      return deductionsExceeded();
+    }
+
+    if (row.vat_mode === 'manual') {
+      const amount = BigInt(row.amount_poisha);
+      const manualVat = BigInt(row.vat_poisha);
+      if (manualVat > amount) {
+        return deductionsExceeded();
+      }
+      if (amount > 0n) {
+        const commission = mulBp(amount, row.commission_bp);
+        const charge = mulBp(amount, maxCharge);
+        if (manualVat + commission + charge > amount) {
+          return deductionsExceeded();
+        }
+      }
+    }
   }
 
   const supabase = getServiceSupabase();
@@ -223,10 +252,10 @@ export const POST: RequestHandler = async (event) => {
       ? {
           p_fee_head_rates: parsed.data.feeHeadRates.map((row) => ({
             fee_head_id: row.fee_head_id,
-            amount_poisha: Number(row.amount_poisha),
+            amount_poisha: row.amount_poisha,
             vat_mode: row.vat_mode,
             vat_bp: row.vat_bp,
-            vat_poisha: Number(row.vat_poisha),
+            vat_poisha: row.vat_poisha,
             commission_bp: row.commission_bp,
           })),
         }

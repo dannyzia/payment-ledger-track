@@ -21,13 +21,14 @@ begin
   limit 1;
 
   insert into fee_head_rates (
-    center_id, rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, commission_bp
+    center_id, rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp
   )
   select
     NEW.center_id, NEW.id, fh.id,
     coalesce(src.amount_poisha, 0),
     coalesce(src.vat_mode, 'manual'),
     coalesce(src.vat_bp, 0),
+    coalesce(src.vat_poisha, 0),
     coalesce(src.commission_bp, 0)
   from fee_heads fh
   left join fee_head_rates src
@@ -185,6 +186,179 @@ revoke all on function create_or_update_draft_rate_profile(uuid, uuid, date, tex
 revoke all on function create_or_update_draft_rate_profile(uuid, uuid, date, text, integer, text, integer, jsonb, uuid, jsonb) from anon;
 revoke all on function create_or_update_draft_rate_profile(uuid, uuid, date, text, integer, text, integer, jsonb, uuid, jsonb) from authenticated;
 grant execute on function create_or_update_draft_rate_profile(uuid, uuid, date, text, integer, text, integer, jsonb, uuid, jsonb) to service_role;
+
+-- 2b. Rate cloning (Plan 023 SA-CTR-08) also copies the source profile's per-head fee
+-- rates, matched by head code, so a cloned centre keeps the per-head VAT, commission and
+-- fixed manual VAT. The body is the 20261120000013 definition plus that copy step.
+create or replace function rpc_clone_center_rates(
+  p_actor_id uuid,
+  p_target_center_id uuid,
+  p_source_center_id uuid
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_actor_role user_role;
+  v_target_center_number int;
+  v_source_profile_id uuid;
+  v_source_vat_mode text;
+  v_source_vat_bp int;
+  v_source_commission_base text;
+  v_source_commission_bp int;
+  v_source_charges_borne_by text;
+  v_version int;
+  v_draft_id uuid;
+  v_method record;
+  v_source_method_id uuid;
+  v_charge_bp int;
+begin
+  perform set_config('clt.audit_actor', coalesce(p_actor_id::text, '')::text, true);
+  perform set_config('clt.current_center_id', p_target_center_id::text, true);
+
+  -- 1. Only the platform seat may clone. A centre profile still wins when the actor
+  -- holds one, exactly as the step-13 overrides resolve their actor.
+  select role into v_actor_role
+  from profiles
+  where id = p_actor_id
+    and (center_id = p_target_center_id or center_id is null)
+    and active = true
+  order by center_id nulls last
+  limit 1;
+
+  if v_actor_role is distinct from 'super_admin' then
+    raise exception '403 unauthorized';
+  end if;
+
+  -- 2. Both centres must exist.
+  select center_number into v_target_center_number from centers where id = p_target_center_id;
+  if v_target_center_number is null then
+    raise exception '422 center_not_found';
+  end if;
+
+  if not exists (select 1 from centers where id = p_source_center_id) then
+    raise exception '422 center_not_found';
+  end if;
+
+  -- 3. The source centre's latest published profile is the template.
+  select id, vat_mode, vat_bp, commission_base, commission_bp, charges_borne_by
+  into v_source_profile_id, v_source_vat_mode, v_source_vat_bp,
+       v_source_commission_base, v_source_commission_bp, v_source_charges_borne_by
+  from rate_profiles
+  where center_id = p_source_center_id and status = 'published'
+  order by version desc
+  limit 1;
+
+  if v_source_profile_id is null then
+    raise exception '422 source_rate_profile_not_found';
+  end if;
+
+  -- 4. Rate-version lock on the target (Class 1003), the same key publish_rate_profile
+  -- takes on this centre.
+  perform pg_advisory_xact_lock((1003 << 16) | (v_target_center_number & 65535), 1);
+
+  -- 5. The new draft. Effective today in Asia/Dhaka: publish_rate_profile refuses a
+  -- backdated profile, and the clone is meant to apply from the day it is made.
+  select coalesce(max(version), 0) + 1 into v_version
+  from rate_profiles where center_id = p_target_center_id;
+
+  insert into rate_profiles (
+    center_id, version, status, effective_from, vat_mode, vat_bp,
+    commission_base, commission_bp, charges_borne_by, note, created_by
+  ) values (
+    p_target_center_id, v_version, 'draft', (now() at time zone 'Asia/Dhaka')::date,
+    v_source_vat_mode, v_source_vat_bp, v_source_commission_base,
+    v_source_commission_bp, v_source_charges_borne_by,
+    'Cloned from center ' || p_source_center_id::text, p_actor_id
+  )
+  returning id into v_draft_id;
+
+  -- 6. One rate per active target method, matched to the source by code. A method the
+  -- target has and the source does not is written at 0 bp, so publish_rate_profile's
+  -- coverage check is satisfied by the target's own method list.
+  for v_method in
+    select id, code
+    from payment_methods
+    where center_id = p_target_center_id and active = true
+    order by sort_order, id
+  loop
+    v_source_method_id := null;
+    v_charge_bp := 0;
+
+    select pm.id into v_source_method_id
+    from payment_methods pm
+    where pm.center_id = p_source_center_id and pm.code = v_method.code;
+
+    if v_source_method_id is not null then
+      select mr.charge_bp into v_charge_bp
+      from method_rates mr
+      where mr.center_id = p_source_center_id
+        and mr.rate_profile_id = v_source_profile_id
+        and mr.method_id = v_source_method_id;
+      v_charge_bp := coalesce(v_charge_bp, 0);
+    end if;
+
+    insert into method_rates (center_id, rate_profile_id, method_id, charge_bp)
+    values (p_target_center_id, v_draft_id, v_method.id, v_charge_bp);
+  end loop;
+
+  -- 6b. Per-head fee rates, matched by head code. The seed trigger inserted placeholder
+  -- rows for each active target head; overwrite them from the source profile, or zero /
+  -- manual / 0 / 0 when the source centre does not carry that head code.
+  insert into fee_head_rates (
+    center_id, rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp
+  )
+  select
+    p_target_center_id,
+    v_draft_id,
+    target_head.id,
+    coalesce(src.amount_poisha, 0),
+    coalesce(src.vat_mode, 'manual'),
+    coalesce(src.vat_bp, 0),
+    coalesce(src.vat_poisha, 0),
+    coalesce(src.commission_bp, 0)
+  from fee_heads target_head
+  left join fee_heads source_head
+    on source_head.center_id = p_source_center_id
+   and source_head.code = target_head.code
+  left join fee_head_rates src
+    on src.center_id = p_source_center_id
+   and src.rate_profile_id = v_source_profile_id
+   and src.fee_head_id = source_head.id
+  where target_head.center_id = p_target_center_id
+    and target_head.active = true
+  on conflict (rate_profile_id, fee_head_id) do update set
+    amount_poisha = excluded.amount_poisha,
+    vat_mode = excluded.vat_mode,
+    vat_bp = excluded.vat_bp,
+    vat_poisha = excluded.vat_poisha,
+    commission_bp = excluded.commission_bp;
+
+  -- 7. Publish the draft atomically; the seat is already admitted to this routine.
+  perform publish_rate_profile(p_target_center_id, v_draft_id, p_actor_id);
+
+  perform log_audit_event(
+    p_target_center_id, p_actor_id, 'rate_profile.clone', 'rate_profiles', v_draft_id::text,
+    null,
+    jsonb_build_object(
+      'source_center_id', p_source_center_id,
+      'source_profile_id', v_source_profile_id,
+      'cloned_profile_id', v_draft_id
+    )
+  );
+
+  return v_draft_id;
+end;
+$$;
+
+revoke all on function rpc_clone_center_rates(uuid, uuid, uuid) from public;
+revoke all on function rpc_clone_center_rates(uuid, uuid, uuid) from anon;
+revoke all on function rpc_clone_center_rates(uuid, uuid, uuid) from authenticated;
+grant execute on function rpc_clone_center_rates(uuid, uuid, uuid) to service_role;
+
+comment on function rpc_clone_center_rates(uuid, uuid, uuid) is
+  'Clones one centre''s latest published rate profile onto a new centre: a fresh draft version with the source parameters, one rate per active target payment method and the source per-head fee rates matched by head code, published atomically through publish_rate_profile and audited as rate_profile.clone. Requires a super_admin actor. service_role only.';
 
 -- 3. Publication refuses a draft that does not cover every active fee head.
 create or replace function publish_rate_profile(
@@ -572,6 +746,7 @@ begin
           v_student_name text;
           v_fee_vat_mode text;
           v_fee_vat_bp int;
+          v_fee_vat_poisha bigint;
           v_fee_comm_bp int;
         begin
           v_entry_id := (v_op->'payload'->>'id')::uuid;
@@ -696,8 +871,8 @@ begin
               raise exception 'student_not_found_or_inactive';
             end if;
 
-            select fr.amount_poisha, fr.vat_mode, fr.vat_bp, fr.commission_bp
-            into v_fee_amount, v_fee_vat_mode, v_fee_vat_bp, v_fee_comm_bp
+            select fr.amount_poisha, fr.vat_mode, fr.vat_bp, fr.vat_poisha, fr.commission_bp
+            into v_fee_amount, v_fee_vat_mode, v_fee_vat_bp, v_fee_vat_poisha, v_fee_comm_bp
             from fee_head_rates fr
             where fr.center_id = p_center_id
               and fr.rate_profile_id = v_rate_profile_id
@@ -764,7 +939,14 @@ begin
             raise exception 'calc_mismatch';
           end if;
 
-          if (v_op->'payload'->>'vatOverridePoisha') is null then
+          if (v_op->'payload'->>'vatOverridePoisha') is not null then
+            if nullif(btrim(coalesce(v_op->'payload'->>'vatOverrideReason', '')), '') is null then
+              raise exception 'calc_mismatch';
+            end if;
+            if (v_op->'payload'->>'vatOverridePoisha')::bigint <> v_vat then
+              raise exception 'calc_mismatch';
+            end if;
+          else
             if v_expected_vat_mode = 'percent_of_gross' then
               if mul_bp(v_gross, v_expected_vat_bp) != v_vat then
                 raise exception 'calc_mismatch';
@@ -778,6 +960,14 @@ begin
                   raise exception 'calc_mismatch';
                 end if;
               end;
+            end if;
+
+            -- Plan 024 §8.3 manual fee VAT is a fixed amount fixed by the head. Free-text
+            -- entries (v_fee_head_id is null) keep the manual counter VAT behaviour.
+            if v_fee_head_id is not null
+               and v_expected_vat_mode = 'manual'
+               and v_vat <> v_fee_vat_poisha then
+              raise exception 'calc_mismatch';
             end if;
           end if;
 

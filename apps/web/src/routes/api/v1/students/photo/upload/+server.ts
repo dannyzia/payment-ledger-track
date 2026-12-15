@@ -29,9 +29,10 @@ export const POST: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
   }
 
-  // Fast-fail before reading a large body into memory.
+  // Fast-fail before reading a large body into memory. Allow multipart framing
+  // overhead on top of the 5 MB file limit so a valid near-limit upload is not refused.
   const contentLength = event.request.headers.get('content-length');
-  if (contentLength && Number(contentLength) > MAX_STUDENT_PHOTO_BYTES) {
+  if (contentLength && Number(contentLength) > MAX_STUDENT_PHOTO_BYTES + 64 * 1024) {
     return new Response(
       JSON.stringify({ error: 'payload_too_large', message: 'File exceeds 5 MB limit' }),
       { status: 413 },
@@ -109,7 +110,7 @@ export const POST: RequestHandler = async (event) => {
   const { error: rpcError } = await feesRpc(supabase)('admin_manage_student', {
     p_actor_id: caller.userId,
     p_center_id: centerId,
-    p_action: 'update',
+    p_action: 'set_photo',
     p_student_id: studentId,
     p_payload: { photoPath: path },
   });

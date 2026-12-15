@@ -52,6 +52,8 @@ begin
     end if;
   end if;
 
+  perform set_config('clt.audit_actor', p_actor_id::text, true);
+
   update fee_heads set
     name = coalesce(nullif(btrim(coalesce(p_payload->>'name', '')), ''), name),
     active = coalesce((p_payload->>'active')::boolean, active),

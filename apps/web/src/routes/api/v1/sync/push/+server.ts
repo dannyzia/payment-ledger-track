@@ -2,6 +2,7 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { looseFrom } from '$lib/server/loose-db';
 import type { Json } from '$lib/database.types';
 import { checkRateLimit, getSafeClientIp } from '$lib/server/ratelimit';
 import { computeJcsSha256 } from '$lib/sync/canonical';
@@ -15,6 +16,7 @@ const pushOpSchema = z.object({
     'void_entry',
     'supersede_entry',
     'discard_rejected_entry',
+    'create_student',
   ]),
   payload: z.record(z.string(), z.unknown()),
   clientCreatedAt: z.string(),
@@ -129,6 +131,8 @@ export const POST: RequestHandler = async (event) => {
     reason?: string;
     server_seq?: string | number;
     entry_number?: string | number;
+    studentId?: string;
+    roll_no?: string;
   };
   const results: PushResultRow[] = [];
   const validOpsForRpc: Array<
@@ -213,11 +217,53 @@ export const POST: RequestHandler = async (event) => {
       const effectiveChargeBp = methodRateRow ? methodRateRow.charge_bp : 0;
       const effectiveChargesBorneBy = effectiveProfile.charges_borne_by || 'business';
 
-      // Compare client snapshot rates against published profile
+      // Plan 024 §8.3: a fee entry resolves VAT and commission from its head's rate in the
+      // published profile, not from the centre-level defaults.
+      const feeHeadId =
+        typeof payload.feeHeadId === 'string' && payload.feeHeadId.length > 0
+          ? payload.feeHeadId
+          : null;
+      let expectedVatMode: string = effectiveProfile.vat_mode;
+      let expectedVatBp: number = effectiveProfile.vat_bp;
+      let expectedCommBp: number = effectiveProfile.commission_bp;
+      let headVatPoisha: bigint | null = null;
+
+      if (feeHeadId) {
+        const { data: rawHeadRate, error: headRateError } = await looseFrom(
+          supabase,
+          'fee_head_rates',
+        )
+          .select('vat_mode, vat_bp, vat_poisha, commission_bp')
+          .eq('center_id', effectiveCenterId)
+          .eq('rate_profile_id', effectiveProfile.id)
+          .eq('fee_head_id', feeHeadId)
+          .maybeSingle();
+
+        if (headRateError || !rawHeadRate) {
+          results.push({ opId: op.opId, status: 'rejected', reason: 'fee_head_rate_missing' });
+          continue;
+        }
+
+        const headRate = rawHeadRate as {
+          vat_mode: string | null;
+          vat_bp: number | null;
+          vat_poisha: string | number | null;
+          commission_bp: number | null;
+        };
+        expectedVatMode = headRate.vat_mode ?? 'manual';
+        expectedVatBp = headRate.vat_bp ?? 0;
+        expectedCommBp = headRate.commission_bp ?? 0;
+        headVatPoisha =
+          headRate.vat_poisha === null || headRate.vat_poisha === undefined
+            ? 0n
+            : BigInt(headRate.vat_poisha);
+      }
+
+      // Compare client snapshot rates against the effective profile / fee-head rates
       const rateMismatch =
-        clientSnapshot.vat?.mode !== effectiveProfile.vat_mode ||
-        clientSnapshot.vat?.bp !== effectiveProfile.vat_bp ||
-        clientSnapshot.commission?.bp !== effectiveProfile.commission_bp ||
+        clientSnapshot.vat?.mode !== expectedVatMode ||
+        clientSnapshot.vat?.bp !== expectedVatBp ||
+        clientSnapshot.commission?.bp !== expectedCommBp ||
         clientSnapshot.commission?.base !== effectiveProfile.commission_base ||
         clientSnapshot.chargeBp !== effectiveChargeBp ||
         clientSnapshot.chargesBorneBy !== effectiveChargesBorneBy;
@@ -245,6 +291,19 @@ export const POST: RequestHandler = async (event) => {
         const vatOverrideReason =
           (payload.vatOverrideReason as string) ||
           (vatOverridePoisha !== undefined ? 'Admin override' : undefined);
+
+        // Manual fee VAT is fixed by the head. Without an override the client input must
+        // equal it exactly; a stale offline client skips this check (Hard Rule 4).
+        if (
+          !isStaleRate &&
+          headVatPoisha !== null &&
+          expectedVatMode === 'manual' &&
+          (payload.vatOverridePoisha === undefined || payload.vatOverridePoisha === null) &&
+          (vatInputPoisha === undefined || vatInputPoisha !== headVatPoisha)
+        ) {
+          throw new Error('Manual VAT mismatch');
+        }
+
         const commissionOverridePoisha = payload.commissionOverridePoisha
           ? BigInt(payload.commissionOverridePoisha as string)
           : undefined;

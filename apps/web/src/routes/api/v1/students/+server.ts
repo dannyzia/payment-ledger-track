@@ -21,7 +21,6 @@ const createStudentSchema = z.object({
   guardianWhatsapp: z.string().trim().max(20).optional(),
   guardianEmail: z.string().trim().email().max(120).optional(),
   guardianAddress: z.string().trim().max(400).optional(),
-  photoPath: z.string().trim().max(300).optional(),
   tuitionFeeHeadId: z.string().uuid().optional(),
   enrolledOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });

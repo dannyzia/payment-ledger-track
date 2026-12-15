@@ -91,6 +91,12 @@ const REISSUED: Record<
       ["('admin', 'owner', 'super_admin')", 'the seat may publish a profile (20261116000012)'],
     ],
   },
+  rpc_clone_center_rates: {
+    requires: [
+      ['fee_head_rates', 'the clone copies per-head fee rates (20261214000017)'],
+      ["'rate_profile.clone'", 'the clone is audited as rate_profile.clone (20261120000013)'],
+    ],
+  },
 };
 
 /** The file whose body must be the one that survives for the seat-aware push RPC. */

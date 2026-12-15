@@ -258,6 +258,157 @@ describe('Students, fee heads and per-head rates', () => {
     expect(second.rows[0].r.roll_no).toBe('BANS2261213004');
   });
 
+  it('lets staff change only the plan head and keeps photo and PII admin-only', async () => {
+    const studentId = crypto.randomUUID();
+    const tuition2HeadId = await headId('TUITION_2');
+    const created = await pool.query(
+      'select admin_manage_student($1, $2, $3, $4, $5::jsonb) as r',
+      [
+        OWNER_ID,
+        C,
+        'create',
+        studentId,
+        JSON.stringify({
+          name: 'Plan Student',
+          guardianName: 'Plan Guardian',
+          guardianPhone1: '01755555555',
+          enrolledOn: '2026-12-15',
+          tuitionFeeHeadId: tuitionHeadId,
+          photoPath: 'evil/client-supplied.jpg',
+        }),
+      ],
+    );
+    expect(created.rows[0].r.student_id).toBe(studentId);
+    const createdPhoto = await pool.query('select photo_path from students where id = $1', [
+      studentId,
+    ]);
+    expect(createdPhoto.rows[0].photo_path).toBeNull();
+
+    // Staff may update the plan head only.
+    const planUpdate = await pool.query(
+      'select admin_manage_student($1, $2, $3, $4, $5::jsonb) as r',
+      [
+        STAFF_ID,
+        C,
+        'update',
+        studentId,
+        JSON.stringify({ action: 'update', tuitionFeeHeadId: tuition2HeadId }),
+      ],
+    );
+    expect(planUpdate.rows[0].r).toMatchObject({ student_id: studentId, status: 'active' });
+    const headAfter = await pool.query('select tuition_fee_head_id from students where id = $1', [
+      studentId,
+    ]);
+    expect(headAfter.rows[0].tuition_fee_head_id).toBe(tuition2HeadId);
+
+    for (const forbidden of [
+      { name: 'Hacked Name' },
+      { guardianPhone1: '01700000000' },
+      { status: 'inactive' },
+      { photoPath: `${C}/${studentId}.jpg` },
+    ]) {
+      await expect(
+        pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
+          STAFF_ID,
+          C,
+          'update',
+          studentId,
+          JSON.stringify(forbidden),
+        ]),
+      ).rejects.toThrow(/403 unauthorized/);
+    }
+    const unchanged = await pool.query(
+      'select name, guardian_phone_1, status, photo_path from students where id = $1',
+      [studentId],
+    );
+    expect(unchanged.rows[0]).toMatchObject({
+      name: 'Plan Student',
+      guardian_phone_1: '01755555555',
+      status: 'active',
+      photo_path: null,
+    });
+
+    // Photos attach only through set_photo with the strict own-center path regex.
+    const validPath = `${C}/${studentId}.jpg`;
+    const photoSet = await pool.query(
+      'select admin_manage_student($1, $2, $3, $4, $5::jsonb) as r',
+      [STAFF_ID, C, 'set_photo', studentId, JSON.stringify({ photoPath: ` ${validPath} ` })],
+    );
+    expect(photoSet.rows[0].r).toMatchObject({
+      student_id: studentId,
+      status: 'active',
+      photo_path: validPath,
+    });
+
+    for (const badPath of [`${OTHER_CENTER_ID}/${studentId}.jpg`, `${C}/${studentId}.gif`, '']) {
+      await expect(
+        pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
+          OWNER_ID,
+          C,
+          'set_photo',
+          studentId,
+          JSON.stringify({ photoPath: badPath }),
+        ]),
+      ).rejects.toThrow(/422 invalid_photo_path/);
+    }
+
+    // An admin update ignores photoPath and never changes the stored photo.
+    const adminUpdate = await pool.query(
+      'select admin_manage_student($1, $2, $3, $4, $5::jsonb) as r',
+      [
+        OWNER_ID,
+        C,
+        'update',
+        studentId,
+        JSON.stringify({ name: 'Plan Student Renamed', photoPath: 'forged/photo.png' }),
+      ],
+    );
+    expect(adminUpdate.rows[0].r.status).toBe('active');
+    const afterAdmin = await pool.query('select name, photo_path from students where id = $1', [
+      studentId,
+    ]);
+    expect(afterAdmin.rows[0]).toMatchObject({
+      name: 'Plan Student Renamed',
+      photo_path: validPath,
+    });
+
+    // A withdrawn student cannot be edited or given a photo.
+    await pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
+      OWNER_ID,
+      C,
+      'withdraw',
+      studentId,
+      '{}',
+    ]);
+    await expect(
+      pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
+        OWNER_ID,
+        C,
+        'update',
+        studentId,
+        JSON.stringify({ name: 'After Withdraw' }),
+      ]),
+    ).rejects.toThrow(/422 student_withdrawn/);
+    await expect(
+      pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
+        STAFF_ID,
+        C,
+        'set_photo',
+        studentId,
+        JSON.stringify({ photoPath: validPath }),
+      ]),
+    ).rejects.toThrow(/422 student_withdrawn/);
+    await expect(
+      pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
+        OWNER_ID,
+        C,
+        'set_photo',
+        crypto.randomUUID(),
+        JSON.stringify({ photoPath: validPath }),
+      ]),
+    ).rejects.toThrow(/404 student_not_found/);
+  });
+
   it('refuses to deactivate a head that has fee entries', async () => {
     const studentId = crypto.randomUUID();
     await pool.query('select admin_manage_student($1, $2, $3, $4, $5::jsonb)', [
@@ -404,6 +555,176 @@ describe('Students, fee heads and per-head rates', () => {
     });
   });
 
+  it('verifies manual fee VAT, override amount and override reason in the push RPC', async () => {
+    const studentId = (
+      await pool.query("select id from students where center_id = $1 and name = 'Fee Student'", [C])
+    ).rows[0].id as string;
+
+    await pool.query(
+      'update fee_head_rates set vat_poisha = 12500 where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3',
+      [C, PROFILE_ID, tuitionHeadId],
+    );
+
+    const feePayload = (overrides: Record<string, unknown>) => ({
+      id: crypto.randomUUID(),
+      entryDate: '2026-12-13',
+      customerName: 'Fee Student',
+      methodId: METHOD_BKASH_ID,
+      grossPoisha: '250000',
+      chargePoisha: '2875',
+      businessChargePoisha: '2875',
+      customerChargePoisha: '0',
+      rateProfileId: PROFILE_ID,
+      studentId,
+      feeHeadId: tuitionHeadId,
+      snapshot: {
+        engineVersion: 1,
+        version: 1,
+        vatMode: 'manual',
+        vatBp: 0,
+        commissionBp: 4200,
+        commissionBase: 'gross_minus_vat',
+        methodFeeBp: 115,
+        chargesBorneBy: 'business',
+      },
+      ...overrides,
+    });
+
+    try {
+      // Matching fixed head VAT (12,500) is accepted.
+      const matching = await push([
+        op(
+          'create_entry',
+          feePayload({
+            vatInputPoisha: '12500',
+            vatPoisha: '12500',
+            commissionPoisha: '99750',
+            netAfterDeductionsPoisha: '134875',
+            txnRef: 'TRX-M3-OK',
+            periodMonth: '2027-01-01',
+          }),
+        ),
+      ]);
+      expect(matching[0]).toMatchObject({ status: 'ok' });
+
+      // Tampered VAT (10,000 instead of 12,500) is refused by the SQL backstop.
+      const tampered = await push([
+        op(
+          'create_entry',
+          feePayload({
+            vatInputPoisha: '10000',
+            vatPoisha: '10000',
+            commissionPoisha: '100800',
+            netAfterDeductionsPoisha: '136325',
+            txnRef: 'TRX-M3-TAMPER',
+            periodMonth: '2027-02-01',
+          }),
+        ),
+      ]);
+      expect(tampered[0]).toMatchObject({ status: 'rejected', reason: 'calc_mismatch' });
+    } finally {
+      await pool.query(
+        'update fee_head_rates set vat_poisha = 0 where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3',
+        [C, PROFILE_ID, tuitionHeadId],
+      );
+    }
+  });
+
+  it('verifies VAT override reason and override amount in the push RPC', async () => {
+    const studentId = (
+      await pool.query("select id from students where center_id = $1 and name = 'Fee Student'", [C])
+    ).rows[0].id as string;
+
+    await pool.query(
+      `update fee_head_rates set vat_mode = 'percent_of_gross', vat_bp = 500, vat_poisha = 0
+       where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+      [C, PROFILE_ID, tuitionHeadId],
+    );
+
+    const percentFeePayload = (overrides: Record<string, unknown>) => ({
+      id: crypto.randomUUID(),
+      entryDate: '2026-12-13',
+      customerName: 'Fee Student',
+      methodId: METHOD_BKASH_ID,
+      grossPoisha: '250000',
+      chargePoisha: '2875',
+      businessChargePoisha: '2875',
+      customerChargePoisha: '0',
+      rateProfileId: PROFILE_ID,
+      studentId,
+      feeHeadId: tuitionHeadId,
+      snapshot: {
+        engineVersion: 1,
+        version: 1,
+        vatMode: 'percent_of_gross',
+        vatBp: 500,
+        commissionBp: 4200,
+        commissionBase: 'gross_minus_vat',
+        methodFeeBp: 115,
+        chargesBorneBy: 'business',
+      },
+      ...overrides,
+    });
+
+    try {
+      // An override needs a non-empty reason.
+      const noReason = await push([
+        op(
+          'create_entry',
+          percentFeePayload({
+            vatPoisha: '13000',
+            vatOverridePoisha: '13000',
+            commissionPoisha: '99540',
+            netAfterDeductionsPoisha: '134585',
+            txnRef: 'TRX-M3-NOREASON',
+            periodMonth: '2027-03-01',
+          }),
+        ),
+      ]);
+      expect(noReason[0]).toMatchObject({ status: 'rejected', reason: 'calc_mismatch' });
+
+      // The override amount must equal the VAT actually recorded.
+      const overrideMismatch = await push([
+        op(
+          'create_entry',
+          percentFeePayload({
+            vatPoisha: '12500',
+            vatOverridePoisha: '13000',
+            vatOverrideReason: 'Counter override',
+            commissionPoisha: '99750',
+            netAfterDeductionsPoisha: '134875',
+            txnRef: 'TRX-M3-OVMISMATCH',
+            periodMonth: '2027-04-01',
+          }),
+        ),
+      ]);
+      expect(overrideMismatch[0]).toMatchObject({ status: 'rejected', reason: 'calc_mismatch' });
+
+      // A documented override with matching amount is accepted.
+      const overrideOk = await push([
+        op(
+          'create_entry',
+          percentFeePayload({
+            vatPoisha: '13000',
+            vatOverridePoisha: '13000',
+            vatOverrideReason: 'Counter override',
+            commissionPoisha: '99540',
+            netAfterDeductionsPoisha: '134585',
+            txnRef: 'TRX-M3-OVOK',
+            periodMonth: '2027-05-01',
+          }),
+        ),
+      ]);
+      expect(overrideOk[0]).toMatchObject({ status: 'ok' });
+    } finally {
+      await pool.query(
+        `update fee_head_rates set vat_mode = 'manual', vat_bp = 0, vat_poisha = 0
+         where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+        [C, PROFILE_ID, tuitionHeadId],
+      );
+    }
+  });
+
   it('gives a clear error when the profile has no rate for the head', async () => {
     const studentId = (
       await pool.query("select id from students where center_id = $1 and name = 'Fee Student'", [C])
@@ -493,6 +814,195 @@ describe('Students, fee heads and per-head rates', () => {
         [crypto.randomUUID(), C, METHOD_BKASH_ID, PROFILE_ID, OWNER_ID, crypto.randomUUID()],
       ),
     ).rejects.toThrow(/chk_entries_fee_shape/);
+  });
+
+  it('seeds vat_poisha from the latest published profile into a new draft', async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await client.query(
+        'update fee_head_rates set vat_poisha = 777 where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3',
+        [C, PROFILE_ID, tuitionHeadId],
+      );
+      const draft = await client.query(
+        `insert into rate_profiles (center_id, version, status, effective_from, vat_mode, vat_bp,
+           commission_base, commission_bp, charges_borne_by, created_by)
+         values ($1, 99, 'draft', '2027-06-01', 'manual', 0, 'gross_minus_vat', 4200, 'business', $2)
+         returning id`,
+        [C, OWNER_ID],
+      );
+      const seeded = await client.query(
+        'select vat_poisha from fee_head_rates where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3',
+        [C, draft.rows[0].id, tuitionHeadId],
+      );
+      expect(seeded.rows[0].vat_poisha).toBe('777');
+      await client.query('rollback');
+    } finally {
+      client.release();
+    }
+  });
+
+  it('clones source fee_head_rates including vat_poisha and zeroes missing head codes', async () => {
+    const client = await pool.connect();
+    const sourceCenter = crypto.randomUUID();
+    const targetCenter = crypto.randomUUID();
+    const superId = crypto.randomUUID();
+    const sourceMethod = crypto.randomUUID();
+    const targetMethod = crypto.randomUUID();
+    const sourceProfile = crypto.randomUUID();
+    const targetProfile = crypto.randomUUID();
+    const codePart = () => crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+    try {
+      await client.query('begin');
+      await client.query(
+        `insert into centers (id, code, name, legal_entity_name, address, phone)
+         values ($1, $2, 'Clone Source', 'Clone Source Ltd', 'Dhaka', '01700000021'),
+                ($3, $4, 'Clone Target', 'Clone Target Ltd', 'Dhaka', '01700000022')`,
+        [sourceCenter, codePart(), targetCenter, codePart()],
+      );
+      await client.query('select fn_seed_fee_heads($1), fn_seed_fee_heads($2)', [
+        sourceCenter,
+        targetCenter,
+      ]);
+      await client.query('insert into auth.users (id, email) values ($1, $2)', [
+        superId,
+        `superclone-${superId}@cosmo.local`,
+      ]);
+      await client.query(
+        `insert into profiles (id, center_id, full_name, role, active)
+         values ($1, null, 'Super Clone', 'super_admin', true)
+         on conflict (id) do update set role = 'super_admin', active = true, center_id = null`,
+        [superId],
+      );
+      await client.query(
+        `insert into payment_methods (center_id, id, code, name, requires_txn_ref, active, sort_order)
+         values ($1, $2, 'cash', 'Cash', false, false, 10),
+                ($3, $4, 'cash', 'Cash', false, false, 10)`,
+        [sourceCenter, sourceMethod, targetCenter, targetMethod],
+      );
+
+      // Target baseline published profile with distinctive values to prove overwrite.
+      await client.query(
+        `insert into rate_profiles (center_id, id, version, effective_from, status, vat_mode, vat_bp,
+           commission_base, commission_bp, charges_borne_by, created_by)
+         values ($1, $2, 1, '2026-01-01', 'draft', 'manual', 0, 'gross_minus_vat', 4200, 'business', $3)`,
+        [targetCenter, targetProfile, superId],
+      );
+      await client.query(
+        `insert into method_rates (center_id, rate_profile_id, method_id, charge_bp)
+         values ($1, $2, $3, 115)`,
+        [targetCenter, targetProfile, targetMethod],
+      );
+      await client.query(
+        `update fee_head_rates set amount_poisha = 999999, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 888, commission_bp = 0
+         where center_id = $1 and rate_profile_id = $2`,
+        [targetCenter, targetProfile],
+      );
+      await client.query("update rate_profiles set status = 'published' where id = $1", [
+        targetProfile,
+      ]);
+      await client.query('update payment_methods set active = true where center_id = $1', [
+        targetCenter,
+      ]);
+
+      // Source published profile: copyable values; remove HALF_2 to test missing head.
+      await client.query(
+        `insert into rate_profiles (center_id, id, version, effective_from, status, vat_mode, vat_bp,
+           commission_base, commission_bp, charges_borne_by, created_by)
+         values ($1, $2, 1, '2026-01-01', 'draft', 'manual', 0, 'gross_minus_vat', 4200, 'business', $3)`,
+        [sourceCenter, sourceProfile, superId],
+      );
+      await client.query(
+        `insert into method_rates (center_id, rate_profile_id, method_id, charge_bp)
+         values ($1, $2, $3, 115)`,
+        [sourceCenter, sourceProfile, sourceMethod],
+      );
+      await client.query(
+        `update fee_head_rates set amount_poisha = 500000, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 12000, commission_bp = 2500
+         where center_id = $1 and rate_profile_id = $2`,
+        [sourceCenter, sourceProfile],
+      );
+      await client.query(
+        `delete from fee_head_rates
+         where center_id = $1 and rate_profile_id = $2
+           and fee_head_id = (select id from fee_heads where center_id = $1 and code = 'HALF_2')`,
+        [sourceCenter, sourceProfile],
+      );
+      await client.query("update rate_profiles set status = 'published' where id = $1", [
+        sourceProfile,
+      ]);
+      await client.query('update payment_methods set active = true where center_id = $1', [
+        sourceCenter,
+      ]);
+
+      const clone = await client.query('select rpc_clone_center_rates($1, $2, $3) as id', [
+        superId,
+        targetCenter,
+        sourceCenter,
+      ]);
+      const cloneId = clone.rows[0].id as string;
+      const clonedProfile = await client.query(
+        'select status, version from rate_profiles where id = $1',
+        [cloneId],
+      );
+      expect(clonedProfile.rows[0]).toMatchObject({ status: 'published', version: 2 });
+
+      const rates = await client.query(
+        `select fh.code, fr.amount_poisha, fr.vat_mode, fr.vat_bp, fr.vat_poisha, fr.commission_bp
+         from fee_head_rates fr
+         join fee_heads fh on fh.id = fr.fee_head_id
+         where fr.center_id = $1 and fr.rate_profile_id = $2
+         order by fh.code`,
+        [targetCenter, cloneId],
+      );
+      expect(rates.rows).toHaveLength(5);
+      for (const row of rates.rows) {
+        if (row.code === 'HALF_2') {
+          expect(row).toMatchObject({
+            amount_poisha: '0',
+            vat_mode: 'manual',
+            vat_bp: 0,
+            vat_poisha: '0',
+            commission_bp: 0,
+          });
+        } else {
+          expect(row).toMatchObject({
+            amount_poisha: '500000',
+            vat_mode: 'manual',
+            vat_bp: 0,
+            vat_poisha: '12000',
+            commission_bp: 2500,
+          });
+        }
+      }
+
+      const audit = await client.query(
+        "select actor from audit_log where target_id = $1 and action = 'rate_profile.clone'",
+        [cloneId],
+      );
+      expect(audit.rows[0]?.actor).toBe(superId);
+      await client.query('rollback');
+    } finally {
+      client.release();
+    }
+  });
+
+  it('records the acting admin in audit_log when a fee head is renamed', async () => {
+    const renamed = await pool.query(
+      'select admin_manage_fee_head($1, $2, $3, $4, $5::jsonb) as r',
+      [OWNER_ID, C, 'update', tuitionHeadId, JSON.stringify({ name: 'Monthly Tuition 1 Audit' })],
+    );
+    expect(renamed.rows[0].r.name).toBe('Monthly Tuition 1 Audit');
+    const audit = await pool.query(
+      `select actor from audit_log
+       where center_id = $1 and target_table = 'fee_heads' and target_id = $2
+         and action = 'fee_head.update'
+       order by at desc, id desc limit 1`,
+      [C, tuitionHeadId],
+    );
+    expect(audit.rows[0]?.actor).toBe(OWNER_ID);
   });
 
   it('publishes a draft that covers every head and refuses one that does not', async () => {

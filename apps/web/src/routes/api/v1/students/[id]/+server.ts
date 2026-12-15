@@ -17,7 +17,6 @@ const updateStudentSchema = z.object({
   guardianWhatsapp: z.string().trim().max(20).optional(),
   guardianEmail: z.string().trim().email().max(120).optional(),
   guardianAddress: z.string().trim().max(400).optional(),
-  photoPath: z.string().trim().max(300).optional(),
   tuitionFeeHeadId: z.string().uuid().optional(),
   status: z.enum(['active', 'inactive']).optional(),
 });
@@ -41,6 +40,14 @@ export const PATCH: RequestHandler = async (event) => {
     body = await event.request.json();
   } catch {
     return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400 });
+  }
+
+  // Plan 024 §8.4: staff may send only action:'update' and an optional tuitionFeeHeadId.
+  if (caller.role === 'staff' && body && typeof body === 'object' && !Array.isArray(body)) {
+    const keys = Object.keys(body as Record<string, unknown>);
+    if (keys.some((key) => key !== 'action' && key !== 'tuitionFeeHeadId')) {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
+    }
   }
 
   const parsed = updateStudentSchema.safeParse(body);

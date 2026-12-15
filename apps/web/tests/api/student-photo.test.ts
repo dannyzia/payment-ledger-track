@@ -287,7 +287,7 @@ describe('POST /api/v1/students/photo/upload', () => {
           args: {
             p_actor_id: USER_ID,
             p_center_id: CENTER_A,
-            p_action: 'update',
+            p_action: 'set_photo',
             p_student_id: STUDENT_ID,
             p_payload: { photoPath: `${CENTER_A}/${STUDENT_ID}.jpg` },
           },
@@ -400,13 +400,13 @@ describe('POST /api/v1/students/photo/upload', () => {
     expect(uploadCalls).toEqual([]);
   });
 
-  it('refuses a Content-Length above 5 MB before parsing the form', async () => {
+  it('refuses a Content-Length above 5 MB plus multipart headroom before parsing the form', async () => {
     const url = new URL('http://localhost/api/v1/students/photo/upload');
     const event = {
       url,
       request: new Request(url, {
         method: 'POST',
-        headers: { 'content-length': String(MAX_STUDENT_PHOTO_BYTES + 1) },
+        headers: { 'content-length': String(MAX_STUDENT_PHOTO_BYTES + 64 * 1024 + 1) },
       }),
       params: {},
       locals: {},
@@ -415,6 +415,45 @@ describe('POST /api/v1/students/photo/upload', () => {
     const result = await run(() => uploadRoute.POST(event));
     expect(result.status).toBe(413);
     expect(result.body).toMatchObject({ error: 'payload_too_large' });
+  });
+
+  it('accepts a near-5 MB file when Content-Length includes multipart headroom', async () => {
+    const nearMax = new Uint8Array(MAX_STUDENT_PHOTO_BYTES);
+    nearMax.set(JPEG_BYTES, 0);
+    const url = new URL('http://localhost/api/v1/students/photo/upload');
+    const form = new FormData();
+    form.set('studentId', STUDENT_ID);
+    form.set('file', fileOf(nearMax, 'image/jpeg', 'near-limit.jpg'));
+    const realRequest = new Request(url, { method: 'POST', body: form });
+    const event = {
+      url,
+      request: {
+        headers: new Headers({
+          'content-length': String(MAX_STUDENT_PHOTO_BYTES + 64 * 1024),
+        }),
+        formData: () => realRequest.formData(),
+      },
+      params: {},
+      locals: {},
+    } as unknown as RequestEvent;
+
+    const result = await run(() => uploadRoute.POST(event));
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ path: `${CENTER_A}/${STUDENT_ID}.jpg` });
+    expect(uploadCalls).toHaveLength(1);
+    expect(uploadCalls[0]?.options).toEqual({ contentType: 'image/jpeg', upsert: true });
+    expect(rpcCalls).toEqual([
+      {
+        name: 'admin_manage_student',
+        args: {
+          p_actor_id: USER_ID,
+          p_center_id: CENTER_A,
+          p_action: 'set_photo',
+          p_student_id: STUDENT_ID,
+          p_payload: { photoPath: `${CENTER_A}/${STUDENT_ID}.jpg` },
+        },
+      },
+    ]);
   });
 
   it('refuses a PDF file with 415', async () => {
