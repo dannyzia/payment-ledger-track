@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type { RateSnapshot } from '@clt/calc';
 import { session } from '$lib/auth/session.svelte';
+import type { StudentPhotoMime } from '$lib/fees/photo-validation';
 
 export interface LocalEntry {
   id: string; // UUID
@@ -39,6 +40,12 @@ export interface LocalEntry {
   void_requested_by?: string | undefined;
   void_reason?: string | undefined;
   stale_review_status?: 'none' | 'flagged' | 'approved' | 'rejected' | undefined; // DDL check: ('none','flagged','approved','rejected')
+  // CLT-T-105 (plan 024 §8.1): a fee entry also points at a student and a head.
+  // All four are optional, so a free-text entry is unchanged.
+  student_id?: string | undefined;
+  fee_head_id?: string | undefined;
+  period_month?: string | undefined; // YYYY-MM-01
+  fee_amount_override_reason?: string | undefined;
 }
 
 export interface LocalOutboxOp {
@@ -46,7 +53,12 @@ export interface LocalOutboxOp {
   userId: string; // Required for multi-user outbox partitioning (Plan 011, Test #62)
   centerId?: string | undefined; // Tenant scope for shift-handover flush (CLT-T-075)
   type:
-    'create_entry' | 'request_void' | 'void_entry' | 'supersede_entry' | 'discard_rejected_entry';
+    | 'create_entry'
+    | 'create_student'
+    | 'request_void'
+    | 'void_entry'
+    | 'supersede_entry'
+    | 'discard_rejected_entry';
   payload: Record<string, unknown>;
   clientCreatedAt: string;
   payloadHash?: string | undefined;
@@ -218,6 +230,70 @@ export interface CachedAppSettings {
   updated_at: string;
 }
 
+/**
+ * CLT-T-105 (plan 024 §8.1): a student registered on this device. `roll_no` is null
+ * until the student syncs; the app shows `#PENDING` in its place.
+ */
+export interface LocalStudent {
+  id: string;
+  center_id?: string | undefined;
+  roll_no: string | null;
+  name: string;
+  guardian_name: string;
+  guardian_phone_1: string;
+  guardian_phone_2?: string | undefined;
+  guardian_whatsapp?: string | undefined;
+  guardian_email?: string | undefined;
+  guardian_address?: string | undefined;
+  photo_path?: string | undefined;
+  /** CLT-T-111: compressed photo waiting to upload after the student syncs (not indexed). */
+  pending_photo_bytes?: Uint8Array | undefined;
+  pending_photo_mime?: StudentPhotoMime | undefined;
+  tuition_fee_head_id?: string | undefined;
+  enrolled_on: string; // YYYY-MM-DD
+  status: 'active' | 'inactive' | 'withdrawn';
+  sync_status: 'pending' | 'synced' | 'rejected';
+  /** Why the server refused the registration; shown in the register (plan 024 §8.4). */
+  sync_rejection_reason?: string | undefined;
+  created_at: string;
+}
+
+/** One of the center's five fee heads, cached for the fee form and the receipt. */
+export interface CachedFeeHead {
+  id: string;
+  center_id?: string | undefined;
+  code: string;
+  name: string;
+  kind: 'admission' | 'tuition' | 'half';
+  subjects?: number | null | undefined;
+  active: boolean;
+  sort_order: number;
+}
+
+/** One head's published rate, so a fee entry can be priced with no network. */
+export interface CachedFeeHeadRate {
+  /** `${rate_profile_id}:${fee_head_id}` — Dexie needs one key. */
+  id: string;
+  rate_profile_id: string;
+  fee_head_id: string;
+  amount_poisha: string;
+  vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
+  vat_bp: number;
+  vat_poisha: string;
+  commission_bp: number;
+}
+
+/**
+ * CLT-T-105 (plan 024 §8.5): one row per receipt print. The record is local, so the
+ * `Duplicate` stamp is per device — an accepted Phase 1 gap (§9.1).
+ */
+export interface LocalReceiptPrint {
+  id: string;
+  entry_id: string;
+  printed_at: string;
+  device_id?: string | undefined;
+}
+
 export class CosmoDatabase extends Dexie {
   entries!: Table<LocalEntry, string>;
   outbox!: Table<LocalOutboxOp, string>;
@@ -233,6 +309,10 @@ export class CosmoDatabase extends Dexie {
   rejectedOps!: Table<CachedRejectedOp, string>;
   meta!: Table<CachedMeta, string>;
   appSettings!: Table<CachedAppSettings, string | boolean>;
+  receiptPrints!: Table<LocalReceiptPrint, string>;
+  localStudents!: Table<LocalStudent, string>;
+  feeHeads!: Table<CachedFeeHead, string>;
+  feeHeadRates!: Table<CachedFeeHeadRate, string>;
 
   constructor(databaseName: string = 'CosmoLedgerTrackDB') {
     super(databaseName);
@@ -255,6 +335,19 @@ export class CosmoDatabase extends Dexie {
       rejectedOps: 'opId, status, rejected_at',
       meta: 'key',
       appSettings: 'id',
+    });
+
+    // v2 (CLT-T-105): receipt prints. A reprint shows `Duplicate`.
+    this.version(2).stores({
+      receiptPrints: 'id, entry_id, printed_at',
+    });
+
+    // v3 (CLT-T-105): students registered on the device, plus the fee catalog the fee
+    // form and the receipt need offline. No index on a money string (PRD §9.1).
+    this.version(3).stores({
+      localStudents: 'id, status, guardian_phone_1, roll_no, name, sync_status',
+      feeHeads: 'id, code, kind, sort_order',
+      feeHeadRates: 'id, rate_profile_id, fee_head_id',
     });
   }
 }

@@ -167,10 +167,15 @@ describe('Database Schema, Security, and Invariant Tests', () => {
 
   // --- SECTION 1: Gate 1, RLS & Privileges Proofs ---
 
-  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 20 public tables', async () => {
+  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 25 public tables', async () => {
     const expectedTables = [
+      'app_releases',
       'centers',
       'center_counters',
+      'fee_head_rates',
+      'fee_heads',
+      'roll_counters',
+      'students',
       'profiles',
       'devices',
       'payment_methods',
@@ -244,14 +249,14 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 Proof: All 20 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
+  it('Gate 1 Proof: All 25 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
     const res = await pool.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname != 'clt_test_schema'
     `);
-    expect(res.rows.length).toBe(20);
+    expect(res.rows.length).toBe(25);
     for (const row of res.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
       expect(row.relforcerowsecurity, `${row.relname} must have FORCE RLS`).toBe(true);

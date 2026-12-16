@@ -1,12 +1,31 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
-import { getCallerContext } from '$lib/server/auth';
+import { mulBp } from '@clt/calc';
+import { getCallerContext, requireRole } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { looseFrom } from '$lib/server/loose-db';
 
 const methodRateItemSchema = z.object({
   payment_method_id: z.string().uuid(),
   fee_bp: z.number().int().min(0).max(10000),
   charges_borne_by: z.enum(['business', 'customer']).default('business'),
+});
+
+/**
+ * Plan 024 §8.3: one row per active fee head inside the draft. Amounts arrive as poisha
+ * decimal strings and are sent to Postgres as decimal strings; the database parses them
+ * into bigint, so no floating-point conversion ever touches money (Hard Rule 2).
+ */
+const feeHeadRateItemSchema = z.object({
+  fee_head_id: z.string().uuid(),
+  amount_poisha: z.string().regex(/^\d{1,15}$/),
+  vat_mode: z.enum(['manual', 'percent_of_gross', 'percent_inclusive']).default('manual'),
+  vat_bp: z.number().int().min(0).max(10000).default(0),
+  vat_poisha: z
+    .string()
+    .regex(/^\d{1,15}$/)
+    .default('0'),
+  commission_bp: z.number().int().min(0).max(10000).default(0),
 });
 
 const draftRateSchema = z.object({
@@ -21,14 +40,13 @@ const draftRateSchema = z.object({
     base: z.enum(['gross_minus_vat', 'gross']),
   }),
   methodRates: z.array(methodRateItemSchema).min(1),
+  feeHeadRates: z.array(feeHeadRateItemSchema).optional(),
   note: z.string().optional(),
 });
 
 export const GET: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  if (caller.role !== 'admin' && caller.role !== 'owner') {
-    return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
-  }
+  requireRole(caller, ['admin', 'owner']);
 
   const centerId = caller.centerId;
   if (!centerId) {
@@ -54,6 +72,41 @@ export const GET: RequestHandler = async (event) => {
     .eq('status', 'draft')
     .order('created_at', { ascending: false })
     .limit(1);
+
+  // Plan 024 §8.3: the per-head rates of the two versions, joined to their head names
+  // here rather than through a PostgREST embed, because the relation is composite.
+  type FeeHeadRow = {
+    id: string;
+    code: string;
+    name: string;
+    kind: string;
+  };
+  const { data: headRows } = await looseFrom(supabase, 'fee_heads')
+    .select('id, code, name, kind')
+    .eq('center_id', centerId);
+  const heads = (headRows ?? []) as unknown as FeeHeadRow[];
+  const headById = new Map(heads.map((head) => [head.id, head]));
+
+  type FeeHeadRateRow = {
+    rate_profile_id: string;
+    fee_head_id: string;
+    amount_poisha: string | number;
+    vat_mode: string;
+    vat_bp: number;
+    vat_poisha: string | number;
+    commission_bp: number;
+  };
+  const { data: headRateRows } = await looseFrom(supabase, 'fee_head_rates')
+    .select(
+      'rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp',
+    )
+    .eq('center_id', centerId);
+  const headRatesByProfile = new Map<string, FeeHeadRateRow[]>();
+  for (const row of (headRateRows ?? []) as unknown as FeeHeadRateRow[]) {
+    const bucket = headRatesByProfile.get(row.rate_profile_id) ?? [];
+    bucket.push(row);
+    headRatesByProfile.set(row.rate_profile_id, bucket);
+  }
 
   type ProfileRow = {
     id: string;
@@ -89,6 +142,17 @@ export const GET: RequestHandler = async (event) => {
         fee_bp: mr.charge_bp,
         charges_borne_by: p.charges_borne_by ?? 'business',
       })),
+      fee_head_rates: (headRatesByProfile.get(p.id) ?? []).map((fr) => ({
+        fee_head_id: fr.fee_head_id,
+        fee_head_code: headById.get(fr.fee_head_id)?.code ?? '',
+        fee_head_name: headById.get(fr.fee_head_id)?.name ?? '',
+        kind: headById.get(fr.fee_head_id)?.kind ?? '',
+        amount_poisha: String(fr.amount_poisha),
+        vat_mode: fr.vat_mode,
+        vat_bp: fr.vat_bp,
+        vat_poisha: String(fr.vat_poisha),
+        commission_bp: fr.commission_bp,
+      })),
     };
   };
 
@@ -103,11 +167,15 @@ export const GET: RequestHandler = async (event) => {
 
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  if (caller.role !== 'admin' && caller.role !== 'owner') {
-    return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 403 });
+  requireRole(caller, ['admin', 'owner']);
+
+  let body: unknown;
+  try {
+    body = await event.request.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400 });
   }
 
-  const body = await event.request.json();
   const parsed = draftRateSchema.safeParse(body);
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'invalid_payload', issues: parsed.error.issues }), {
@@ -122,8 +190,8 @@ export const POST: RequestHandler = async (event) => {
       ? Math.max(0, ...parsed.data.methodRates.map((m) => m.fee_bp))
       : 0;
 
-  if (vatBp + parsed.data.commission.rateBp + maxCharge > 10000) {
-    return new Response(
+  const deductionsExceeded = () =>
+    new Response(
       JSON.stringify({
         error: 'deductions_exceed_100_percent',
         message:
@@ -131,6 +199,32 @@ export const POST: RequestHandler = async (event) => {
       }),
       { status: 422 },
     );
+
+  if (vatBp + parsed.data.commission.rateBp + maxCharge > 10000) {
+    return deductionsExceeded();
+  }
+
+  // Every fee-head row also carries its own VAT, commission and fixed manual VAT.
+  for (const row of parsed.data.feeHeadRates ?? []) {
+    const rowVatBp = row.vat_mode === 'manual' ? 0 : row.vat_bp;
+    if (rowVatBp + row.commission_bp + maxCharge > 10000) {
+      return deductionsExceeded();
+    }
+
+    if (row.vat_mode === 'manual') {
+      const amount = BigInt(row.amount_poisha);
+      const manualVat = BigInt(row.vat_poisha);
+      if (manualVat > amount) {
+        return deductionsExceeded();
+      }
+      if (amount > 0n) {
+        const commission = mulBp(amount, row.commission_bp);
+        const charge = mulBp(amount, maxCharge);
+        if (manualVat + commission + charge > amount) {
+          return deductionsExceeded();
+        }
+      }
+    }
   }
 
   const supabase = getServiceSupabase();
@@ -154,6 +248,18 @@ export const POST: RequestHandler = async (event) => {
       charge_bp: mr.fee_bp,
     })),
     p_actor_id: caller.userId,
+    ...(parsed.data.feeHeadRates && parsed.data.feeHeadRates.length > 0
+      ? {
+          p_fee_head_rates: parsed.data.feeHeadRates.map((row) => ({
+            fee_head_id: row.fee_head_id,
+            amount_poisha: row.amount_poisha,
+            vat_mode: row.vat_mode,
+            vat_bp: row.vat_mode === 'manual' ? 0 : row.vat_bp,
+            vat_poisha: row.vat_poisha,
+            commission_bp: row.commission_bp,
+          })),
+        }
+      : {}),
   });
 
   if (error) {

@@ -5,6 +5,31 @@ import { getDbPool } from '$lib/server/db';
 import { checkRateLimit, getSafeClientIp } from '$lib/server/ratelimit';
 import { PULL_ENTRIES_SQL } from '$lib/server/pull-query';
 
+/**
+ * Plan 024 tables (`fee_heads`, `fee_head_rates`, `students`) are not in the
+ * hand-maintained `database.types.ts` yet, so this reads them through a minimal typed
+ * shape instead of widening the generated file for four columns at a time.
+ */
+type LooseSelect = {
+  select: (columns: string) => LooseSelect;
+  eq: (column: string, value: string) => LooseSelect;
+  order: (column: string) => LooseSelect;
+} & PromiseLike<{ data: unknown; error: { message: string } | null }>;
+
+async function selectRows<T>(
+  client: unknown,
+  table: string,
+  centerId: string | null,
+  orderBy?: string,
+): Promise<T[]> {
+  let query = (client as { from: (name: string) => LooseSelect }).from(table).select('*');
+  if (centerId) query = query.eq('center_id', centerId);
+  if (orderBy) query = query.order(orderBy);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as T[];
+}
+
 export const GET: RequestHandler = async (event) => {
   const clientIp = getSafeClientIp(event);
 
@@ -186,6 +211,59 @@ export const GET: RequestHandler = async (event) => {
       note?: string | null;
       method_rates: Record<string, { fee_bp: number; charges_borne_by: 'business' | 'customer' }>;
     };
+    // Plan 024: the fee catalog travels with the metadata, so a fee payment and a
+    // receipt work offline. Head rates hang off the published profile they belong to.
+    type RawHeadRate = {
+      rate_profile_id: string;
+      fee_head_id: string;
+      amount_poisha: string | number;
+      vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
+      vat_bp: number;
+      vat_poisha: string | number;
+      commission_bp: number;
+    };
+    const feeHeads = await selectRows<Record<string, unknown>>(
+      supabase,
+      'fee_heads',
+      effectiveCenterId,
+      'sort_order',
+    );
+    const feeHeadRates = await selectRows<RawHeadRate>(
+      supabase,
+      'fee_head_rates',
+      effectiveCenterId,
+    );
+    const headRatesByProfile = new Map<
+      string,
+      Record<
+        string,
+        {
+          amount_poisha: string;
+          vat_mode: string;
+          vat_bp: number;
+          vat_poisha: string;
+          commission_bp: number;
+        }
+      >
+    >();
+    for (const row of feeHeadRates) {
+      const bucket = headRatesByProfile.get(row.rate_profile_id) ?? {};
+      bucket[row.fee_head_id] = {
+        amount_poisha: String(row.amount_poisha),
+        vat_mode: row.vat_mode,
+        vat_bp: row.vat_bp,
+        vat_poisha: String(row.vat_poisha),
+        commission_bp: row.commission_bp,
+      };
+      headRatesByProfile.set(row.rate_profile_id, bucket);
+    }
+
+    const students = await selectRows<Record<string, unknown>>(
+      supabase,
+      'students',
+      effectiveCenterId,
+    );
+
     let rateProfiles: MappedRateProfile[] = [];
     if (rawRateProfiles && rawRateProfiles.length > 0) {
       maxDeliveredRateVersion = Math.max(
@@ -225,10 +303,15 @@ export const GET: RequestHandler = async (event) => {
     }
 
     responsePayload.settings = settings;
-    responsePayload.rateProfiles = rateProfiles;
+    responsePayload.rateProfiles = rateProfiles.map((profile) => ({
+      ...profile,
+      fee_head_rates: headRatesByProfile.get(profile.id) ?? {},
+    }));
     responsePayload.methods = methods;
     responsePayload.payables = payables;
     responsePayload.monthCloses = monthCloses;
+    responsePayload.feeHeads = feeHeads;
+    responsePayload.students = students;
 
     if (caller.role === 'admin' || caller.role === 'owner' || caller.role === 'super_admin') {
       let profilesQuery = supabase.from('profiles').select('id, full_name, role, active');

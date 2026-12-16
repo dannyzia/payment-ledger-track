@@ -8,6 +8,7 @@ import {
   type CachedSettlement,
   type CachedStatement,
 } from '$lib/db';
+import { studentFromPull, upsertLocalStudent } from '$lib/db/students';
 import { getOrGenerateDeviceId } from '$lib/auth/device';
 import { supabase } from '$lib/supabase/client';
 import { session } from '$lib/auth/session.svelte';
@@ -83,6 +84,11 @@ export interface PullResponseDto {
     supersedes_id?: string | null;
     device_id?: string | null;
     snapshot?: Record<string, unknown> | null;
+    // Plan 024: a fee entry names its student, head and month paid for.
+    student_id?: string | null;
+    fee_head_id?: string | null;
+    period_month?: string | null;
+    fee_amount_override_reason?: string | null;
   }>;
   hasMore: boolean;
   nextCursor: string;
@@ -99,6 +105,42 @@ export interface PullResponseDto {
     charges_borne_by: 'business' | 'customer';
     note?: string | null;
     method_rates: Record<string, { fee_bp: number; charges_borne_by: 'business' | 'customer' }>;
+    /** Head rates of this profile, keyed by fee head id (plan 024 §8.3). */
+    fee_head_rates?: Record<
+      string,
+      {
+        amount_poisha: string;
+        vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
+        vat_bp: number;
+        vat_poisha: string;
+        commission_bp: number;
+      }
+    >;
+  }>;
+  feeHeads?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    kind: 'admission' | 'tuition' | 'half';
+    subjects?: number | null;
+    active: boolean;
+    sort_order: number;
+  }>;
+  students?: Array<{
+    id: string;
+    roll_no?: string | null;
+    name: string;
+    guardian_name: string;
+    guardian_phone_1: string;
+    guardian_phone_2?: string | null;
+    guardian_whatsapp?: string | null;
+    guardian_email?: string | null;
+    guardian_address?: string | null;
+    photo_path?: string | null;
+    tuition_fee_head_id?: string | null;
+    enrolled_on: string;
+    status: 'active' | 'inactive' | 'withdrawn';
+    created_at: string;
   }>;
   methods?: Array<{
     id: string;
@@ -338,12 +380,52 @@ export async function executeIncrementalPull(): Promise<void> {
         if (cachedProfiles.length > 0) {
           await db.rateProfiles.bulkPut(cachedProfiles);
         }
+
+        // Plan 024: the head rates of each published version, so the fee form prices an
+        // entry with no network.
+        const headRateRows = data.rateProfiles.flatMap((p) =>
+          Object.entries(p.fee_head_rates ?? {}).map(([headId, rate]) => ({
+            id: `${p.id}:${headId}`,
+            rate_profile_id: p.id,
+            fee_head_id: headId,
+            amount_poisha: String(rate.amount_poisha),
+            vat_mode: rate.vat_mode,
+            vat_bp: rate.vat_bp,
+            vat_poisha: String(rate.vat_poisha),
+            commission_bp: rate.commission_bp,
+          })),
+        );
+        if (headRateRows.length > 0) {
+          await db.feeHeadRates.bulkPut(headRateRows);
+        }
         // CLT-R-026: drop published profiles the server replaced, so a stale
         // one whose method_rates point at dead ids cannot win resolution.
         await pruneReplacedRateProfiles(
           cachedProfiles.map((p) => p.id),
           db,
         );
+      }
+
+      if (Array.isArray(data.feeHeads) && data.feeHeads.length > 0) {
+        await db.feeHeads.bulkPut(
+          data.feeHeads.map((head) => ({
+            id: head.id,
+            code: head.code,
+            name: head.name,
+            kind: head.kind,
+            subjects: head.subjects ?? null,
+            active: head.active,
+            sort_order: head.sort_order,
+          })),
+        );
+      }
+
+      if (Array.isArray(data.students)) {
+        // One writer for both server paths, so the register's refresh and the pull store
+        // the same fields (plan 024 §8.4).
+        for (const student of data.students) {
+          await upsertLocalStudent(studentFromPull(student));
+        }
       }
 
       if (Array.isArray(data.methods)) {
@@ -561,6 +643,10 @@ export async function executeIncrementalPull(): Promise<void> {
           supersedes_id: entry.supersedes_id ?? undefined,
           device_id: entry.device_id ?? undefined,
           snapshot: (entry.snapshot as unknown as LocalEntry['snapshot']) ?? undefined,
+          student_id: entry.student_id ?? undefined,
+          fee_head_id: entry.fee_head_id ?? undefined,
+          period_month: entry.period_month ?? undefined,
+          fee_amount_override_reason: entry.fee_amount_override_reason ?? undefined,
         };
 
         await db.entries.put(localEntry);

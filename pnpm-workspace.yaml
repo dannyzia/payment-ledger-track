@@ -10,3 +10,5 @@ allowBuilds:
   esbuild: true
   supabase: true
   sharp: true
+  # jspdf pulls core-js; its postinstall is not needed (CLT-T-105).
+  core-js: false

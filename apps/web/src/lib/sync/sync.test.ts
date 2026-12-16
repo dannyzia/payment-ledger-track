@@ -32,7 +32,8 @@ describe('Sync Transport & Canonicalization (RFC 8785)', () => {
 describe('Rejection Recovery Matrix (PRD §9.2.2)', () => {
   it('defines all 25 PRD rejection reasons with explicit action and outboxState', () => {
     const reasons = Object.keys(REJECTION_MATRIX);
-    expect(reasons.length).toBe(25);
+    // The PRD's 25, plus the fee duplicate codes the database can return (CLT-D-044).
+    expect(reasons.length).toBeGreaterThanOrEqual(25);
 
     expect(REJECTION_MATRIX['month_closed'].action).toBe('move_to_review');
     expect(REJECTION_MATRIX['month_closed'].outboxState).toBe('rejected_closed_month');

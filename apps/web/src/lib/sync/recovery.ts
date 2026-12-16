@@ -33,7 +33,8 @@ export type RejectionAction =
   | 'halt_execution'
   | 'drop_op'
   | 're_snapshot'
-  | 'refresh_pull';
+  | 'refresh_pull'
+  | 'edit_and_retry';
 
 export interface RejectionResolution {
   action: RejectionAction;
@@ -170,6 +171,77 @@ export const REJECTION_MATRIX: Record<string, RejectionResolution> = {
     outboxState: 'synced',
     uiMessage: 'Operation already applied on server (idempotent duplicate)',
   },
+  // Plan 024 §8.3, CLT-D-044: the database refuses a second admission fee and a second
+  // active charge for the same student, head and period. The entry is kept for review;
+  // it is never discarded silently.
+  admission_already_charged: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage:
+      'This student already has an admission fee. Supersede the original entry instead of charging again.',
+  },
+  duplicate_fee_entry: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'This fee was already charged for this student and period.',
+  },
+  invalid_fee_period: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'The fee period is not valid for this head. Choose the month, or the half month.',
+  },
+  fee_head_not_found: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'The fee head no longer exists. Refresh the fee catalog and try again.',
+  },
+  student_not_found_or_inactive: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'The student is not active on the server. Fix the student record, then retry.',
+  },
+  center_not_found: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'The center is not available on the server. Contact the platform owner.',
+  },
+  fee_amount_override_reason_required: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'Fee amount differs from the schedule. Enter a reason for the override, then retry.',
+  },
+  period_month_required: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'Choose the month this fee pays for, then retry.',
+  },
+  period_month_not_allowed: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'An admission fee does not take a month. Remove the month, then retry.',
+  },
+  invalid_fee_shape: {
+    action: 'edit_and_retry',
+    outboxState: 'failed_needs_review',
+    uiMessage:
+      'The fee entry is missing its student or fee head details. Fix the entry, then retry.',
+  },
+  fee_head_rate_missing: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage:
+      'This fee head has no rate in the published rate profile. Refresh rates and contact an admin.',
+  },
+  center_id_not_set: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'This center has no Center ID yet. Ask the platform owner to assign one.',
+  },
+  roll_range_exhausted: {
+    action: 'move_to_review',
+    outboxState: 'failed_needs_review',
+    uiMessage: 'The daily roll number limit (999) is reached. Contact the platform owner.',
+  },
 };
 
 /**
@@ -189,6 +261,38 @@ export async function handleOpRejection(
 
   const op = await db.outbox.get(opId);
   if (!op) return;
+
+  // A rejected student registration is not an entry. Mark the student, keep the reason,
+  // and leave the op in review so the register can offer a retry (plan 024 §8.4).
+  if (op.type === 'create_student') {
+    const studentId =
+      (op.payload.studentId as string | undefined) ?? (op.payload.id as string | undefined);
+
+    if (studentId) {
+      await db.localStudents.update(studentId, {
+        sync_status: 'rejected',
+        sync_rejection_reason: reason,
+      });
+    }
+
+    await db.outbox.update(opId, {
+      status: 'rejected',
+      outboxState: resolution.outboxState,
+      rejectionReason: reason,
+      errorMessage: resolution.uiMessage,
+    });
+
+    await db.rejectedOps.put({
+      opId,
+      error_code: reason,
+      error_message: resolution.uiMessage,
+      rejected_at: new Date().toISOString(),
+      status: 'pending',
+      payload: op.payload,
+    });
+
+    return;
+  }
 
   // Extract affected entry identifier across all mutation types
   let entryId: string | undefined = undefined;

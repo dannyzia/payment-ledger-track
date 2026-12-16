@@ -14,7 +14,8 @@ share that space:
 
 - Root `DECISIONS.md` already owns `CLT-D-001` … `CLT-D-025`, `CLT-D-030` … `CLT-D-032`,
   `CLT-D-035`, plus the `CLT-POLICY-Q1` … `CLT-POLICY-Q4` policy headings.
-- **The next free decision ID is `CLT-D-036`.**
+  `CLT-D-036`, `CLT-D-039`, `CLT-D-040` and `CLT-D-041` are also taken.
+- **The next free decision ID is `CLT-D-042`.**
 
 `G0_READINESS_CHECKLIST.md` §4 originally proposed `CLT-D-001` for the G0 line;
 that number was already taken, so it now points here. Numbers are assigned when
@@ -233,6 +234,31 @@ Consequences to keep in mind:
 - This also means the two fixes below went straight to `main`, against the
   AGENTS.md §6 branch rule (`task/CLT-T-nnn`). The owner's instruction in chat
   overrides it for this pair of commits; future tasks return to task branches.
+
+### CLT-D-041 — Student-fees scope: five owner answers
+
+```
+Status: CONFIRMED
+Date: 2026-12-13
+Decided by: Zia (chat, one question at a time)
+Questions: 1, 2, 3, 5 and 12 of docs/plans/dp-ledger-track-student-fees-plan.md
+Outcome:
+  1. Five fee heads: Admission Fee; Monthly Tuition Fee 1 Sub;
+     Monthly Tuition Fee 2 Sub; Half Monthly Tuition Fee 1 Sub;
+     Half Monthly Tuition Fee 2 Sub. Head (e) is not a duplicate.
+  2. Order of phases 2 to 4: branch daily use first — dues (2), then
+     expenses and reports (3), then the franchisor view (4).
+  3. Center ID is 4 letters and 1 number (BANS2). Student ID is
+     Center ID + YYMMDD + 3 digits (BANS2261213001). The super admin
+     assigns the center ID; the app assigns the student ID.
+  5. Commission is set per fee head.
+  12. The franchisor sees all centers at once (no opt-in grants), with the
+      roll number and student name only, and each branch can see every view.
+Scope: fee heads, phase order, student and center identifiers, per-head
+       commission, franchisor reach and visible fields
+Effect: docs/plans/024_students_and_fee_receipts.md (Phase 1) records these
+        and builds to them; Phase 4 must not reopen question 12
+```
 
 ## 3. Recorded elsewhere — index only
 

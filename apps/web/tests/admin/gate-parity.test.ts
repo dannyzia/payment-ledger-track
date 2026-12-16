@@ -277,6 +277,15 @@ const DECLARED: Declared[] = [
       expected: ['super_admin'],
     },
   },
+  {
+    file: 'routes/(app)/admin/super/release/+page.svelte',
+    capability: 'security.manage',
+    coverage: {
+      kind: 'seat-route',
+      apiPath: '/api/v1/admin/super/app-release',
+      expected: ['super_admin'],
+    },
+  },
 
   // ---- Shell and navigation gates (no route of their own) -------------------------
   {
@@ -369,6 +378,24 @@ const DECLARED: Declared[] = [
       reason: 'platform nav block',
     },
   },
+  {
+    file: 'lib/ui/FloatingMenu.svelte',
+    capability: 'security.manage',
+    coverage: {
+      kind: 'shell',
+      expected: ['super_admin'],
+      reason: 'platform nav link to the app release screen',
+    },
+  },
+  {
+    file: 'lib/ui/Sidebar.svelte',
+    capability: 'security.manage',
+    coverage: {
+      kind: 'shell',
+      expected: ['super_admin'],
+      reason: 'platform nav link to the app release screen',
+    },
+  },
 
   // The Sidebar and the command palette render one list (`lib/ui/nav.ts`), so these
   // declarations are the single place that ties each destination to its capability. The
@@ -381,6 +408,15 @@ const DECLARED: Declared[] = [
       kind: 'shell',
       expected: ['staff', 'admin', 'owner'],
       reason: '/entries/new, the screen staff use all day',
+    },
+  },
+  {
+    file: 'lib/ui/FloatingMenu.svelte',
+    capability: 'entry.create',
+    coverage: {
+      kind: 'shell',
+      expected: ['staff', 'admin', 'owner'],
+      reason: '/students, the register a fee counter opens before taking a payment',
     },
   },
   {

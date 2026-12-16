@@ -53,7 +53,10 @@ const REISSUED: Record<
     ],
   },
   rpc_supersede_entry: {
-    requires: [["'super_admin'", 'the seat may supersede (20261029000009)']],
+    requires: [
+      ["'super_admin'", 'the seat may supersede (20261029000009)'],
+      ['fee_head_rates', 'fee-entry supersede resolves head rates (20261214000017)'],
+    ],
   },
   purge_expired_sync_ops: {
     requires: [
@@ -91,10 +94,16 @@ const REISSUED: Record<
       ["('admin', 'owner', 'super_admin')", 'the seat may publish a profile (20261116000012)'],
     ],
   },
+  rpc_clone_center_rates: {
+    requires: [
+      ['fee_head_rates', 'the clone copies per-head fee rates (20261214000017)'],
+      ["'rate_profile.clone'", 'the clone is audited as rate_profile.clone (20261120000013)'],
+    ],
+  },
 };
 
 /** The file whose body must be the one that survives for the seat-aware push RPC. */
-const PUSH_RPC_OWNER = '20261116000010_push_rpc_seat_authoritative.sql';
+const PUSH_RPC_OWNER = '20261214000017_fee_entries_sync.sql';
 
 /**
  * Every file that has ever defined `rpc_push_sync_op`, in order. 0005 wrote it, 0009
@@ -107,6 +116,10 @@ const PUSH_RPC_DEFINITIONS = [
   '20261029000005_functions_entries_rates_sync.sql',
   '20261029000009_super_admin_ledger_writes.sql',
   '20261116000010_push_rpc_seat_authoritative.sql',
+  // Plan 024 (CLT-T-105) adds the fee fields and the create_student op. It copies the
+  // 00010 body, so it must keep the suspension guard, the seat allowance and every
+  // branch above; the REISSUED list below is what proves it does.
+  '20261214000017_fee_entries_sync.sql',
 ];
 
 /** Whitespace-insensitive comparison: intent, not formatting. */

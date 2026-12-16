@@ -60,8 +60,9 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
       }
     });
 
-    it('verifies all 20 public tables exist in database', async () => {
+    it('verifies all 25 public tables exist in database', async () => {
       const expectedTables = [
+        'app_releases',
         'app_settings',
         'audit_log',
         'center_counters',
@@ -77,6 +78,10 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
         'profiles',
         'rate_profiles',
         'settlement_payments',
+        'fee_head_rates',
+        'fee_heads',
+        'roll_counters',
+        'students',
         'settlements',
         'statement_lines',
         'statement_payables',

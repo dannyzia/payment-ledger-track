@@ -37,7 +37,18 @@ export interface PushResultItem {
   status: 'ok' | 'duplicate' | 'rejected';
   server_seq?: string | number;
   entry_number?: string | number;
+  /** `create_student` results carry the server-assigned roll number (plan 024 §5). */
+  studentId?: string;
+  roll_no?: string | null;
   reason?: string;
+}
+
+/**
+ * Plan 024 §7 step 7: a student must reach the server before the fee entry that names
+ * it, so student ops lead the batch. Everything else keeps `clientCreatedAt` order.
+ */
+function pushOrder(op: LocalOutboxOp): number {
+  return op.type === 'create_student' ? 0 : 1;
 }
 
 export interface PushBatchResponse {
@@ -109,6 +120,8 @@ export async function flushOutboxPush(): Promise<{
           op.userId === currentUserId || (matchCenterId !== null && op.centerId === matchCenterId),
       )
       .sortBy('clientCreatedAt');
+
+    pendingOps.sort((a, b) => pushOrder(a) - pushOrder(b));
 
     if (pendingOps.length === 0) {
       break;
@@ -225,7 +238,15 @@ export async function flushOutboxPush(): Promise<{
         opsProgressMade++;
         await db.outbox.delete(item.opId);
 
-        if (op?.type === 'create_entry' && op.payload.entryId) {
+        if (op?.type === 'create_student') {
+          const studentId = item.studentId ?? (op.payload.studentId as string | undefined);
+          if (studentId) {
+            await db.localStudents.update(studentId, {
+              roll_no: item.roll_no ?? null,
+              sync_status: 'synced',
+            });
+          }
+        } else if (op?.type === 'create_entry' && op.payload.entryId) {
           const entryId = op.payload.entryId as string;
           const updates: Partial<LocalEntry> = {
             sync_status: 'synced',

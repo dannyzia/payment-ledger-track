@@ -9,6 +9,13 @@ files are served from `/fonts/*` and declared in `src/app.css`.
 | `GeistMono-Regular.woff2` | Geist Mono (variable, wght 100–900) | latin | https://fonts.gstatic.com/s/geistmono/v6/or3nQ6H-1_WfwkMZI_qYFrcdmg.woff2 | 2026-11-07 | SIL Open Font License 1.1 |
 | `NotoSansBengali-Regular.woff2` | Noto Sans Bengali (variable, wght 100–900) | bengali | https://fonts.gstatic.com/s/notosansbengali/v33/Cn-fJsCGWQxOjaGwMQ6fIiMywrNJIky6nvd8BjzVMvJx2mc4I3mYvNY.woff2 | 2026-11-07 | SIL Open Font License 1.1 |
 
+| `NotoSansBengali-Regular.ttf` | Noto Sans Bengali (variable, wdth + wght) | bengali + latin | https://github.com/google/fonts/raw/main/ofl/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf | 2026-12-14 | SIL Open Font License 1.1 |
+
+`NotoSansBengali-Regular.ttf` is the same family as the woff2 above, in TrueType form
+because the receipt PDF embeds it (CLT-T-105, `src/lib/receipts/pdf.ts`): jsPDF reads TTF,
+not woff2. The canvas that shapes Bangla for the receipt uses the woff2 through
+`--font-sans`, so both copies must stay the same family.
+
 URLs were resolved from Google Fonts' `css2` endpoints (`family=Geist:wght@100..900`,
 `family=Geist+Mono:wght@100..900`, `family=Noto+Sans+Bengali:wght@100..900`) with a
 Chromium user agent so that woff2 rather than TTF was served.

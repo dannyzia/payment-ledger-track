@@ -92,6 +92,29 @@ const SEED_ENTRIES: Array<{ method: string; gross: string; name: string; ref?: s
   { method: 'bkash', gross: '5200.00', name: 'Tasnim B.', ref: 'BK2E64B8' },
 ];
 
+/**
+ * Plan 024 §7 step 13: the demo's fee schedule and its fiction students. Every name and
+ * phone number here is invented for the public demo; no real student data is used.
+ */
+const DEMO_FEE_SCHEDULE: Array<{ code: string; amount: string }> = [
+  { code: 'ADMISSION', amount: '1000.00' },
+  { code: 'TUITION_1', amount: '2000.00' },
+  { code: 'TUITION_2', amount: '2500.00' },
+  { code: 'HALF_1', amount: '1100.00' },
+  { code: 'HALF_2', amount: '1400.00' },
+];
+
+const DEMO_STUDENTS: Array<{ name: string; guardian: string; phone: string; plan: string }> = [
+  { name: 'Ayesha Rahman', guardian: 'Kamal Rahman', phone: '01711000001', plan: 'TUITION_1' },
+  { name: 'Rafid Hasan', guardian: 'Nazma Hasan', phone: '01711000002', plan: 'TUITION_2' },
+  { name: 'Sumaiya Akter', guardian: 'Jashim Uddin', phone: '01711000003', plan: 'TUITION_1' },
+  { name: 'Tahmid Chowdhury', guardian: 'Shirin Chowdhury', phone: '01711000004', plan: 'HALF_1' },
+  { name: 'Nusrat Jahan', guardian: 'Moinul Islam', phone: '01711000005', plan: 'TUITION_2' },
+  { name: 'Fahim Reza', guardian: 'Rehana Reza', phone: '01711000006', plan: 'HALF_2' },
+];
+
+const DEMO_FRANCHISE_CODE = 'DEMO1';
+
 /** Step names only: the Action log is public (plan §3.4). */
 function step(name: string): void {
   console.log(`== ${name}`);
@@ -328,21 +351,36 @@ async function ensureCenter(
   seatId: string,
   config: DemoConfig,
 ): Promise<string> {
-  const found = await client.query<{ id: string }>(`select id from centers where code = $1`, [
-    CENTER_CODE,
-  ]);
-  if (found.rowCount && found.rows[0]) return found.rows[0].id;
+  const found = await client.query<{ id: string; franchise_code: string | null }>(
+    `select id, franchise_code from centers where code = $1`,
+    [CENTER_CODE],
+  );
+  if (found.rowCount && found.rows[0]) {
+    // Plan 024 §5 decision 3: the demo center ID comes from the seed. Setting it once
+    // is allowed; changing it later is refused by the immutability trigger.
+    if (!found.rows[0].franchise_code) {
+      await client.query(`update centers set franchise_code = $2 where id = $1`, [
+        found.rows[0].id,
+        DEMO_FRANCHISE_CODE,
+      ]);
+    }
+    return found.rows[0].id;
+  }
 
-  await client.query(`select rpc_create_center($1::uuid, $2, $3, $4, null, null, $5, $6, $7, $8)`, [
-    seatId,
-    CENTER_CODE,
-    CENTER_NAME,
-    CENTER_NAME,
-    'House 1, Road 1, Dhanmondi, Dhaka',
-    '+8801700000000',
-    config.ownerEmail,
-    'Demo Owner',
-  ]);
+  await client.query(
+    `select rpc_create_center($1::uuid, $2, $3, $4, null, null, $5, $6, $7, $8, $9)`,
+    [
+      seatId,
+      CENTER_CODE,
+      CENTER_NAME,
+      CENTER_NAME,
+      'House 1, Road 1, Dhanmondi, Dhaka',
+      '+8801700000000',
+      config.ownerEmail,
+      'Demo Owner',
+      DEMO_FRANCHISE_CODE,
+    ],
+  );
 
   const created = await client.query<{ id: string }>(`select id from centers where code = $1`, [
     CENTER_CODE,
@@ -393,6 +431,69 @@ async function ensureOwner(
 }
 
 /**
+ * Plan 024 §8.3: the demo schedule, one row per active head. The seed writes it as demo
+ * data; a real center sets the same rows on the rates screen.
+ */
+async function demoHeadRates(
+  client: pg.Client,
+  centerId: string,
+): Promise<
+  Array<{
+    fee_head_id: string;
+    amount_poisha: number;
+    vat_mode: string;
+    vat_bp: number;
+    vat_poisha: number;
+    commission_bp: number;
+  }>
+> {
+  const heads = await client.query<{ id: string; code: string }>(
+    `select id, code from fee_heads where center_id = $1 and active order by sort_order`,
+    [centerId],
+  );
+  const amountByCode = new Map(DEMO_FEE_SCHEDULE.map((row) => [row.code, row.amount]));
+  return heads.rows.map((head) => ({
+    fee_head_id: head.id,
+    amount_poisha: Number(poisha(amountByCode.get(head.code) ?? '0.00')),
+    vat_mode: 'manual',
+    vat_bp: 0,
+    vat_poisha: 0,
+    commission_bp: 4000,
+  }));
+}
+
+async function writeDemoHeadRates(
+  client: pg.Client,
+  centerId: string,
+  profileId: string,
+  rates: Awaited<ReturnType<typeof demoHeadRates>>,
+): Promise<void> {
+  for (const rate of rates) {
+    await client.query(
+      `insert into fee_head_rates (
+         center_id, rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp
+       ) values ($1, $2, $3, $4, $5, $6, $7, $8)
+       on conflict (rate_profile_id, fee_head_id) do update set
+         amount_poisha = excluded.amount_poisha,
+         vat_mode = excluded.vat_mode,
+         vat_bp = excluded.vat_bp,
+         vat_poisha = excluded.vat_poisha,
+         commission_bp = excluded.commission_bp`,
+      [
+        centerId,
+        profileId,
+        rate.fee_head_id,
+        rate.amount_poisha,
+        rate.vat_mode,
+        rate.vat_bp,
+        rate.vat_poisha,
+        rate.commission_bp,
+      ],
+    );
+  }
+}
+
+/**
  * 40% commission on gross and 1.15% bKash (plan §1). `rpc_create_center` writes
  * version 1 at 42% effective the day the centre was created, and a published profile
  * is immutable, so on the very first seed the one row dated today is corrected in
@@ -417,7 +518,11 @@ async function ensureRates(
   );
   const current = latest.rows[0];
   if (!current) throw new Error('center has no published rate profile');
+  const headRates = await demoHeadRates(client, centerId);
   if (current.commission_bp === 4000) {
+    // The first seed leaves the five heads at zero (rpc_create_center writes the day-zero
+    // rows), so the tour needs the demo amounts written here.
+    await writeDemoHeadRates(client, centerId, current.id, headRates);
     return { profileId: current.id, version: current.version };
   }
 
@@ -441,6 +546,7 @@ async function ensureRates(
     );
     if (verified.rows[0]?.enabled !== true)
       throw new Error('rate_profiles triggers not re-enabled');
+    await writeDemoHeadRates(client, centerId, current.id, headRates);
     return { profileId: current.id, version: current.version };
   }
 
@@ -448,9 +554,11 @@ async function ensureRates(
     `select method_id, charge_bp from method_rates where rate_profile_id = $1`,
     [current.id],
   );
+  // Plan 024 §8.3: publication refuses a draft that does not cover all five heads, so
+  // the head rates travel with the draft that replaces this one.
   const draft = await client.query<{ id: string }>(
-    `select create_or_update_draft_rate_profile($1::uuid, null, $2::date, 'manual', 0, 'gross', 4000, $3::jsonb, $4::uuid) as id`,
-    [centerId, today, JSON.stringify(rates.rows), ownerId],
+    `select create_or_update_draft_rate_profile($1::uuid, null, $2::date, 'manual', 0, 'gross', 4000, $3::jsonb, $4::uuid, $5::jsonb) as id`,
+    [centerId, today, JSON.stringify(rates.rows), ownerId, JSON.stringify(headRates)],
   );
   const draftId = draft.rows[0]?.id;
   if (!draftId) throw new Error('draft rate profile was not created');
@@ -459,6 +567,8 @@ async function ensureRates(
     draftId,
     ownerId,
   ]);
+
+  await writeDemoHeadRates(client, centerId, draftId, headRates);
 
   const published = await client.query<{ version: number }>(
     `select version from rate_profiles where id = $1`,
@@ -599,6 +709,225 @@ async function ensureEntries(
   return { filed, already };
 }
 
+interface SeedStudent {
+  id: string;
+  name: string;
+  headId: string;
+  headCode: string;
+}
+
+/**
+ * Plan 024 §7 step 13: six fiction students with different tuition plans, filed through
+ * `admin_manage_student` so the roll number, the audit row and the tenant scope are the
+ * same as a real registration.
+ */
+async function ensureStudents(
+  client: pg.Client,
+  centerId: string,
+  ownerId: string,
+): Promise<SeedStudent[]> {
+  const students: SeedStudent[] = [];
+  const enrolledOn = dhakaMonthStart();
+
+  for (const seed of DEMO_STUDENTS) {
+    const head = await client.query<{ id: string }>(
+      `select id from fee_heads where center_id = $1 and code = $2`,
+      [centerId, seed.plan],
+    );
+    const headId = head.rows[0]?.id;
+    if (!headId) throw new Error(`fee head ${seed.plan} is missing`);
+
+    const existing = await client.query<{ id: string }>(
+      `select id from students where center_id = $1 and guardian_phone_1 = $2 limit 1`,
+      [centerId, seed.phone],
+    );
+
+    let id = existing.rows[0]?.id;
+    if (!id) {
+      id = crypto.randomUUID().toLowerCase();
+      await client.query(
+        `select admin_manage_student($1::uuid, $2::uuid, 'create', $3::uuid, $4::jsonb)`,
+        [
+          ownerId,
+          centerId,
+          id,
+          JSON.stringify({
+            name: seed.name,
+            guardianName: seed.guardian,
+            guardianPhone1: seed.phone,
+            tuitionFeeHeadId: headId,
+            enrolledOn,
+          }),
+        ],
+      );
+    }
+
+    students.push({ id, name: seed.name, headId, headCode: seed.plan });
+  }
+
+  return students;
+}
+
+/**
+ * Plan 024 §7 step 13: an admission fee and this month's tuition for every demo student.
+ * The push is the same `rpc_push_sync_op` path as a device, so the server re-derives the
+ * snapshot from the head rate and refuses a mismatch here, before the tour sees it.
+ */
+async function ensureFeeEntries(
+  client: pg.Client,
+  centerId: string,
+  ownerId: string,
+  profile: { profileId: string; version: number },
+  students: SeedStudent[],
+): Promise<{ filed: number; already: number }> {
+  const profileRow = await client.query<{
+    commission_base: RateSnapshot['commission']['base'];
+    charges_borne_by: RateSnapshot['chargesBorneBy'];
+  }>(`select commission_base, charges_borne_by from rate_profiles where id = $1`, [
+    profile.profileId,
+  ]);
+  const p = profileRow.rows[0];
+  if (!p) throw new Error('rate profile vanished');
+
+  const admission = DEMO_FEE_SCHEDULE.find((row) => row.code === 'ADMISSION')?.amount ?? '0.00';
+  const amountByCode = new Map(DEMO_FEE_SCHEDULE.map((row) => [row.code, row.amount]));
+  const periodMonth = dhakaMonthStart();
+  const entryDate = dhakaToday();
+  let filed = 0;
+  let already = 0;
+
+  for (const [index, student] of students.entries()) {
+    const jobs = [
+      { headCode: 'ADMISSION', period: null as string | null, gross: admission },
+      {
+        headCode: student.headCode,
+        period: periodMonth,
+        gross: amountByCode.get(student.headCode) ?? '0.00',
+      },
+    ];
+
+    for (const [jobIndex, job] of jobs.entries()) {
+      const txnRef = `DEMO-FEE-${index + 1}-${jobIndex + 1}`;
+      const exists = await client.query<{ id: string }>(
+        `select id from entries where center_id = $1 and txn_ref = $2 limit 1`,
+        [centerId, txnRef],
+      );
+      if (exists.rowCount) {
+        already++;
+        continue;
+      }
+
+      const head = await client.query<{
+        id: string;
+        name: string;
+        amount_poisha: string;
+        vat_mode: RateSnapshot['vat']['mode'];
+        vat_bp: number;
+        vat_poisha: string;
+        commission_bp: number;
+      }>(
+        `select fh.id, fh.name, fhr.amount_poisha::text, fhr.vat_mode, fhr.vat_bp,
+                fhr.vat_poisha::text, fhr.commission_bp
+         from fee_heads fh
+         join fee_head_rates fhr on fhr.fee_head_id = fh.id and fhr.rate_profile_id = $2
+         where fh.center_id = $1 and fh.code = $3 limit 1`,
+        [centerId, profile.profileId, job.headCode],
+      );
+      const headRow = head.rows[0];
+      if (!headRow) throw new Error(`head rate for ${job.headCode} is missing`);
+
+      const method = await resolvedMethod(
+        client,
+        profile.profileId,
+        centerId,
+        index % 2 === 0 ? 'cash' : 'bkash',
+      );
+      const grossPoisha = poisha(job.gross);
+      const snapshot: RateSnapshot = {
+        rateProfileId: profile.profileId,
+        version: profile.version,
+        engineVersion: ENGINE_VERSION,
+        vat: {
+          mode: headRow.vat_mode,
+          bp: headRow.vat_mode === 'manual' ? 0 : headRow.vat_bp,
+        },
+        commission: { bp: headRow.commission_bp, base: p.commission_base },
+        chargeBp: method.chargeBp,
+        chargesBorneBy: p.charges_borne_by,
+        rounding: 'half_up',
+      };
+      const calc = calculateEntry({
+        grossPoisha,
+        snapshot,
+        vatInputPoisha: headRow.vat_mode === 'manual' ? BigInt(headRow.vat_poisha) : undefined,
+      });
+
+      const entryId = crypto.randomUUID().toLowerCase();
+      const clientCreatedAt = new Date().toISOString();
+      const payload = {
+        id: entryId,
+        entryId,
+        entryDate,
+        customerName: student.name,
+        subQty: 1,
+        subDescription: headRow.name,
+        methodId: method.id,
+        grossPoisha: grossPoisha.toString(),
+        snapshot,
+        rateSnapshot: snapshot,
+        vatInputPoisha: headRow.vat_mode === 'manual' ? headRow.vat_poisha : null,
+        vatOverridePoisha: null,
+        commissionOverridePoisha: null,
+        vatPoisha: calc.vatPoisha.toString(),
+        commissionPoisha: calc.commissionPoisha.toString(),
+        chargePoisha: calc.chargePoisha.toString(),
+        businessChargePoisha: calc.businessChargePoisha.toString(),
+        customerChargePoisha: calc.customerChargePoisha.toString(),
+        netPoisha: calc.netAfterDeductionsPoisha.toString(),
+        netAfterDeductionsPoisha: calc.netAfterDeductionsPoisha.toString(),
+        txnRef,
+        notes: 'Sample fee entry for the public demo.',
+        rateProfileId: profile.profileId,
+        studentId: student.id,
+        feeHeadId: headRow.id,
+        periodMonth: job.period,
+        feeAmountOverrideReason: null,
+      };
+
+      const serverHash = await computeJcsSha256({
+        type: 'create_entry',
+        payload,
+        supersedesRejectedOpId: null,
+        clientCreatedAt,
+        maxKnownRateVersion: profile.version,
+      });
+      const op = {
+        opId: crypto.randomUUID().toLowerCase(),
+        type: 'create_entry',
+        payload,
+        clientCreatedAt,
+        payloadHash: serverHash,
+        serverHash,
+        maxKnownRateVersion: profile.version,
+      };
+
+      const pushed = await client.query<{ result: unknown }>(
+        `select rpc_push_sync_op($1::uuid, $2, $3::uuid, 'owner'::user_role, $4::jsonb) as result`,
+        [centerId, FIXTURE_DEVICE_ID, ownerId, JSON.stringify([op])],
+      );
+      const result = pushed.rows[0]?.result as
+        { results?: Array<{ status?: string; reason?: string }> } | undefined;
+      const first = result?.results?.[0];
+      if (first?.status !== 'ok') {
+        throw new Error(`fee entry ${txnRef} was rejected: ${first?.reason ?? 'unknown'}`);
+      }
+      filed++;
+    }
+  }
+
+  return { filed, already };
+}
+
 /**
  * One open bKash statement for the current month (plan §1). `manual_total` keeps
  * Storage out of it: the demo needs a statement on screen, not a file, and the
@@ -685,6 +1014,15 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
   const entries = await ensureEntries(client, centerId, ownerId, profile);
   count('entries filed', entries.filed);
   count('entries already present', entries.already);
+
+  step('students');
+  const students = await ensureStudents(client, centerId, ownerId);
+  count('students present', students.length);
+
+  step('fee entries');
+  const feeEntries = await ensureFeeEntries(client, centerId, ownerId, profile, students);
+  count('fee entries filed', feeEntries.filed);
+  count('fee entries already present', feeEntries.already);
 
   step('statement');
   const statement = await ensureStatement(client, centerId, ownerId);

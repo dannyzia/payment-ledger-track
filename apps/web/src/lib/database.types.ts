@@ -28,6 +28,44 @@ export type Database = {
   };
   public: {
     Tables: {
+      app_releases: {
+        Row: {
+          download_url: string;
+          latest_version: string;
+          minimum_version: string;
+          notes: string | null;
+          platform: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          download_url: string;
+          latest_version: string;
+          minimum_version: string;
+          notes?: string | null;
+          platform: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          download_url?: string;
+          latest_version?: string;
+          minimum_version?: string;
+          notes?: string | null;
+          platform?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'app_releases_updated_by_fkey';
+            columns: ['updated_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       app_settings: {
         Row: {
           center_id: string;
@@ -1508,6 +1546,17 @@ export type Database = {
           p_reason?: string;
         };
         Returns: Json;
+      };
+      admin_set_app_release: {
+        Args: {
+          p_platform: string;
+          p_latest_version: string;
+          p_minimum_version: string;
+          p_download_url: string;
+          p_notes: string | null;
+          p_actor_id: string;
+        };
+        Returns: undefined;
       };
       admin_update_settings: {
         Args: {
