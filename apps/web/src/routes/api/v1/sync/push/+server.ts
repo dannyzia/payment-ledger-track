@@ -219,10 +219,25 @@ export const POST: RequestHandler = async (event) => {
 
       // Plan 024 §8.3: a fee entry resolves VAT and commission from its head's rate in the
       // published profile, not from the centre-level defaults.
-      const feeHeadId =
+      let feeHeadId =
         typeof payload.feeHeadId === 'string' && payload.feeHeadId.length > 0
           ? payload.feeHeadId
           : null;
+      if (!feeHeadId && op.type === 'supersede_entry') {
+        const originalEntryId = op.payload.originalEntryId;
+        if (typeof originalEntryId === 'string' && originalEntryId.length > 0) {
+          const { data: originalEntry } = await looseFrom(supabase, 'entries')
+            .select('fee_head_id')
+            .eq('id', originalEntryId)
+            .eq('center_id', effectiveCenterId)
+            .maybeSingle();
+          const originalFeeHeadId = (originalEntry as { fee_head_id?: unknown } | null)
+            ?.fee_head_id;
+          if (typeof originalFeeHeadId === 'string' && originalFeeHeadId.length > 0) {
+            feeHeadId = originalFeeHeadId;
+          }
+        }
+      }
       let expectedVatMode: string = effectiveProfile.vat_mode;
       let expectedVatBp: number = effectiveProfile.vat_bp;
       let expectedCommBp: number = effectiveProfile.commission_bp;

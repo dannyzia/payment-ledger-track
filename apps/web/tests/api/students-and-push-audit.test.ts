@@ -327,6 +327,7 @@ beforeEach(() => {
     devices: [{ revoked: false }],
     rate_profiles: [{ ...baseProfile }],
     fee_head_rates: [{ ...baseHeadRate }],
+    entries: [],
     sync_ops: [],
     audit_log: [],
   };
@@ -468,6 +469,41 @@ describe('POST /api/v1/sync/push — B1 and M3', () => {
       results: [{ opId: op.opId, status: 'rejected', reason: 'calc_mismatch' }],
     });
     expect(rpcCalls).toEqual([]);
+  });
+
+  it('accepts supersede_entry with an explicit replacement feeHeadId', async () => {
+    const originalEntryId = crypto.randomUUID();
+    const op = pushOp('supersede_entry', {
+      originalEntryId,
+      replacement: headFeeEntry(),
+    });
+    const result = await call(pushPost, pushRequest([op]));
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ results: [{ opId: op.opId, status: 'ok' }] });
+    expect(rpcCalls).toHaveLength(1);
+    expect(rpcCalls[0]?.name).toBe('rpc_push_sync_op');
+  });
+
+  it('resolves a supersede_entry feeHeadId from originalEntryId when the replacement omits it', async () => {
+    const originalEntryId = crypto.randomUUID();
+    tables.entries = [{ id: originalEntryId, center_id: CENTER_A, fee_head_id: FEE_HEAD_ID }];
+    const replacement = headFeeEntry();
+    delete replacement.feeHeadId;
+
+    tables.fee_head_rates = [];
+    const missingOp = pushOp('supersede_entry', { originalEntryId, replacement });
+    const missing = await call(pushPost, pushRequest([missingOp]));
+    expect(missing.status).toBe(200);
+    expect(missing.body).toEqual({
+      results: [{ opId: missingOp.opId, status: 'rejected', reason: 'fee_head_rate_missing' }],
+    });
+
+    tables.fee_head_rates = [{ ...baseHeadRate }];
+    const op = pushOp('supersede_entry', { originalEntryId, replacement });
+    const result = await call(pushPost, pushRequest([op]));
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ results: [{ opId: op.opId, status: 'ok' }] });
   });
 
   it('keeps free-text entries working without a fee head rate lookup', async () => {
@@ -706,6 +742,33 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
         commission_bp: 4200,
       },
     ]);
+  });
+
+  it('normalizes manual fee head vat_bp to 0 before calling the RPC', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          feeHeadRates: [
+            {
+              fee_head_id: FEE_HEAD_ID,
+              amount_poisha: '300000',
+              vat_mode: 'manual',
+              vat_bp: 777,
+              vat_poisha: '5000',
+              commission_bp: 4200,
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    const args = rpcCalls[0]?.args as {
+      p_fee_head_rates?: Array<Record<string, unknown>>;
+    };
+    expect(args.p_fee_head_rates?.[0]?.vat_bp).toBe(0);
   });
 
   it('keeps the center isolated to the caller tenant', async () => {

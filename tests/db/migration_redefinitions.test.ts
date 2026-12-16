@@ -53,7 +53,10 @@ const REISSUED: Record<
     ],
   },
   rpc_supersede_entry: {
-    requires: [["'super_admin'", 'the seat may supersede (20261029000009)']],
+    requires: [
+      ["'super_admin'", 'the seat may supersede (20261029000009)'],
+      ['fee_head_rates', 'fee-entry supersede resolves head rates (20261214000017)'],
+    ],
   },
   purge_expired_sync_ops: {
     requires: [

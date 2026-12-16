@@ -254,7 +254,7 @@ export const POST: RequestHandler = async (event) => {
             fee_head_id: row.fee_head_id,
             amount_poisha: row.amount_poisha,
             vat_mode: row.vat_mode,
-            vat_bp: row.vat_bp,
+            vat_bp: row.vat_mode === 'manual' ? 0 : row.vat_bp,
             vat_poisha: row.vat_poisha,
             commission_bp: row.commission_bp,
           })),

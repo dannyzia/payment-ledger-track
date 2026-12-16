@@ -13,6 +13,7 @@ describe('Students, fee heads and per-head rates', () => {
 
   const OWNER_ID = '11111111-1111-1111-1111-1111111111c1';
   const STAFF_ID = '11111111-1111-1111-1111-1111111111c2';
+  const SUPER_ADMIN_ID = '11111111-1111-1111-1111-1111111111c3';
   const OTHER_CENTER_ID = '00000000-0000-0000-0000-0000000000f1';
   const METHOD_BKASH_ID = '10000000-0000-0000-0000-0000000000c1';
   const PROFILE_ID = '20000000-0000-0000-0000-0000000000c1';
@@ -77,12 +78,14 @@ describe('Students, fee heads and per-head rates', () => {
 
       insert into auth.users (id, email) values
         ('${OWNER_ID}', 'owner@cosmo.local'),
-        ('${STAFF_ID}', 'staff@cosmo.local')
+        ('${STAFF_ID}', 'staff@cosmo.local'),
+        ('${SUPER_ADMIN_ID}', 'super-admin@cosmo.local')
       on conflict (id) do nothing;
 
       insert into profiles (id, center_id, full_name, role, active) values
         ('${OWNER_ID}', '${C}', 'Zia Owner', 'owner', true),
-        ('${STAFF_ID}', '${C}', 'Staff User', 'staff', true)
+        ('${STAFF_ID}', '${C}', 'Staff User', 'staff', true),
+        ('${SUPER_ADMIN_ID}', null, 'Platform Seat', 'super_admin', true)
       on conflict (id) do update set role = excluded.role, active = excluded.active, center_id = excluded.center_id;
 
       insert into payment_methods (center_id, id, code, name, requires_txn_ref, active, sort_order)
@@ -136,7 +139,11 @@ describe('Students, fee heads and per-head rates', () => {
       delete from students where center_id = '${C}';
       delete from fee_head_rates where center_id = '${C}';
       delete from fee_heads where center_id = '${C}';
-      update profiles set role = 'staff' where id = '${STAFF_ID}';
+      -- The schema suite demotes every other centre's owner in one transaction;
+      -- leave no owner behind or that demotion trips the zero-owner invariant.
+      alter table profiles disable trigger trg_prevent_zero_owners;
+      update profiles set role = 'staff' where id in ('${OWNER_ID}', '${STAFF_ID}');
+      alter table profiles enable trigger trg_prevent_zero_owners;
     `);
     await pool.end();
   });
@@ -1003,6 +1010,375 @@ describe('Students, fee heads and per-head rates', () => {
       [C, tuitionHeadId],
     );
     expect(audit.rows[0]?.actor).toBe(OWNER_ID);
+  });
+
+  it('supersedes a fee entry with per-head rates that differ from centre defaults', async () => {
+    const studentId = (
+      await pool.query("select id from students where center_id = $1 and name = 'Fee Student'", [C])
+    ).rows[0].id as string;
+
+    const headRate = `
+      update fee_head_rates
+      set amount_poisha = 300000, vat_mode = 'manual', vat_bp = 0,
+          vat_poisha = 15000, commission_bp = 1000
+      where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3
+    `;
+    await pool.query(headRate, [C, PROFILE_ID, tuitionHeadId]);
+
+    try {
+      const snapshot = {
+        version: 1,
+        engineVersion: 1,
+        vatMode: 'manual',
+        vatBp: 0,
+        commissionBp: 1000,
+        commissionBase: 'gross_minus_vat',
+        methodFeeBp: 115,
+        chargesBorneBy: 'business',
+        rateProfileId: PROFILE_ID,
+      };
+      const created = await push([
+        op('create_entry', {
+          id: crypto.randomUUID(),
+          entryDate: '2026-12-13',
+          customerName: 'Fee Student',
+          methodId: METHOD_BKASH_ID,
+          grossPoisha: '300000',
+          vatPoisha: '15000',
+          vatInputPoisha: '15000',
+          commissionPoisha: '28500',
+          chargePoisha: '3450',
+          businessChargePoisha: '3450',
+          customerChargePoisha: '0',
+          netAfterDeductionsPoisha: '253050',
+          rateProfileId: PROFILE_ID,
+          txnRef: 'TRX-SUP-OWNER',
+          studentId,
+          feeHeadId: tuitionHeadId,
+          periodMonth: '2027-07-01',
+          snapshot,
+        }),
+      ]);
+      expect(created[0]).toMatchObject({ status: 'ok' });
+
+      const originalId = (
+        await pool.query(
+          "select id from entries where center_id = $1 and txn_ref = 'TRX-SUP-OWNER'",
+          [C],
+        )
+      ).rows[0].id as string;
+      const replacementId = crypto.randomUUID();
+      const result = await pool.query('select rpc_supersede_entry($1, $2, $3::jsonb, $4) as r', [
+        C,
+        originalId,
+        JSON.stringify({
+          id: replacementId,
+          entryDate: '2026-12-13',
+          customerName: 'Fee Student',
+          methodId: METHOD_BKASH_ID,
+          txnRef: 'TRX-SUP-OWNER-R',
+          grossPoisha: '300000',
+          vatPoisha: '15000',
+          vatInputPoisha: '15000',
+          commissionPoisha: '28500',
+          chargePoisha: '3450',
+          businessChargePoisha: '3450',
+          customerChargePoisha: '0',
+          netAfterDeductionsPoisha: '253050',
+          rateProfileId: PROFILE_ID,
+          snapshot,
+        }),
+        OWNER_ID,
+      ]);
+      expect(result.rows[0].r).toMatchObject({
+        status: 'ok',
+        replacementEntryId: replacementId,
+      });
+
+      const replacement = await pool.query(
+        `select student_id, fee_head_id, to_char(period_month, 'YYYY-MM-DD') as period_month,
+                fee_amount_override_reason, vat_poisha, commission_poisha
+         from entries where id = $1`,
+        [replacementId],
+      );
+      expect(replacement.rows[0]).toMatchObject({
+        student_id: studentId,
+        fee_head_id: tuitionHeadId,
+        period_month: '2027-07-01',
+        fee_amount_override_reason: null,
+        vat_poisha: '15000',
+        commission_poisha: '28500',
+      });
+
+      const audit = await pool.query(
+        `select actor, after->>'actor_role' as actor_role from audit_log
+         where action = 'entry.supersede' and target_id = $1`,
+        [originalId],
+      );
+      expect(audit.rows[0]).toMatchObject({ actor: OWNER_ID, actor_role: 'owner' });
+    } finally {
+      await pool.query(
+        `update fee_head_rates set amount_poisha = 250000, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 0, commission_bp = 4200
+         where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+        [C, PROFILE_ID, tuitionHeadId],
+      );
+    }
+  });
+
+  it('verifies manual fee VAT and amount-override reasons when superseding', async () => {
+    const studentId = (
+      await pool.query("select id from students where center_id = $1 and name = 'Fee Student'", [C])
+    ).rows[0].id as string;
+
+    await pool.query(
+      `update fee_head_rates
+       set amount_poisha = 300000, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 15000, commission_bp = 1000
+       where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+      [C, PROFILE_ID, tuitionHeadId],
+    );
+
+    const snapshot = {
+      version: 1,
+      engineVersion: 1,
+      vatMode: 'manual',
+      vatBp: 0,
+      commissionBp: 1000,
+      commissionBase: 'gross_minus_vat',
+      methodFeeBp: 115,
+      chargesBorneBy: 'business',
+      rateProfileId: PROFILE_ID,
+    };
+
+    const createOriginal = async (txnRef: string, periodMonth: string) => {
+      const created = await push([
+        op('create_entry', {
+          id: crypto.randomUUID(),
+          entryDate: '2026-12-13',
+          customerName: 'Fee Student',
+          methodId: METHOD_BKASH_ID,
+          grossPoisha: '300000',
+          vatPoisha: '15000',
+          vatInputPoisha: '15000',
+          commissionPoisha: '28500',
+          chargePoisha: '3450',
+          businessChargePoisha: '3450',
+          customerChargePoisha: '0',
+          netAfterDeductionsPoisha: '253050',
+          rateProfileId: PROFILE_ID,
+          txnRef,
+          studentId,
+          feeHeadId: tuitionHeadId,
+          periodMonth,
+          snapshot,
+        }),
+      ]);
+      expect(created[0]).toMatchObject({ status: 'ok' });
+      return (
+        await pool.query('select id from entries where center_id = $1 and txn_ref = $2', [
+          C,
+          txnRef,
+        ])
+      ).rows[0].id as string;
+    };
+
+    const replacement = (overrides: Record<string, unknown>) => ({
+      id: crypto.randomUUID(),
+      entryDate: '2026-12-13',
+      customerName: 'Fee Student',
+      methodId: METHOD_BKASH_ID,
+      txnRef: `TRX-SUP-${crypto.randomUUID()}`,
+      grossPoisha: '300000',
+      vatPoisha: '15000',
+      vatInputPoisha: '15000',
+      commissionPoisha: '28500',
+      chargePoisha: '3450',
+      businessChargePoisha: '3450',
+      customerChargePoisha: '0',
+      netAfterDeductionsPoisha: '253050',
+      rateProfileId: PROFILE_ID,
+      snapshot,
+      ...overrides,
+    });
+
+    try {
+      const tamperOriginal = await createOriginal('TRX-SUP-TAMPER', '2027-08-01');
+      await expect(
+        pool.query('select rpc_supersede_entry($1, $2, $3::jsonb, $4)', [
+          C,
+          tamperOriginal,
+          JSON.stringify(
+            replacement({
+              vatPoisha: '14000',
+              vatInputPoisha: '14000',
+              commissionPoisha: '28600',
+              netAfterDeductionsPoisha: '253950',
+            }),
+          ),
+          OWNER_ID,
+        ]),
+      ).rejects.toThrow(/422 calc_mismatch/);
+
+      const validOriginal = await createOriginal('TRX-SUP-VALID', '2027-09-01');
+      const valid = await pool.query('select rpc_supersede_entry($1, $2, $3::jsonb, $4) as r', [
+        C,
+        validOriginal,
+        JSON.stringify(replacement({})),
+        OWNER_ID,
+      ]);
+      expect(valid.rows[0].r.status).toBe('ok');
+
+      const overrideOriginal = await createOriginal('TRX-SUP-OVERRIDE', '2027-10-01');
+      const overridePayload = replacement({
+        grossPoisha: '310000',
+        commissionPoisha: '29500',
+        chargePoisha: '3565',
+        businessChargePoisha: '3565',
+        netAfterDeductionsPoisha: '261935',
+      });
+      await expect(
+        pool.query('select rpc_supersede_entry($1, $2, $3::jsonb, $4)', [
+          C,
+          overrideOriginal,
+          JSON.stringify(overridePayload),
+          OWNER_ID,
+        ]),
+      ).rejects.toThrow(/422 fee_amount_override_reason_required/);
+
+      const accepted = await pool.query('select rpc_supersede_entry($1, $2, $3::jsonb, $4) as r', [
+        C,
+        overrideOriginal,
+        JSON.stringify({ ...overridePayload, feeAmountOverrideReason: 'Extra class' }),
+        OWNER_ID,
+      ]);
+      expect(accepted.rows[0].r.status).toBe('ok');
+      const stored = await pool.query(
+        'select fee_amount_override_reason from entries where id = $1',
+        [accepted.rows[0].r.replacementEntryId],
+      );
+      expect(stored.rows[0].fee_amount_override_reason).toBe('Extra class');
+    } finally {
+      await pool.query(
+        `update fee_head_rates set amount_poisha = 250000, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 0, commission_bp = 4200
+         where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+        [C, PROFILE_ID, tuitionHeadId],
+      );
+    }
+  });
+
+  it('lets the platform seat supersede a fee entry without losing its fee identity', async () => {
+    const studentId = (
+      await pool.query("select id from students where center_id = $1 and name = 'Fee Student'", [C])
+    ).rows[0].id as string;
+
+    await pool.query(
+      `update fee_head_rates
+       set amount_poisha = 300000, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 15000, commission_bp = 1000
+       where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+      [C, PROFILE_ID, tuitionHeadId],
+    );
+
+    const snapshot = {
+      version: 1,
+      engineVersion: 1,
+      vatMode: 'manual',
+      vatBp: 0,
+      commissionBp: 1000,
+      commissionBase: 'gross_minus_vat',
+      methodFeeBp: 115,
+      chargesBorneBy: 'business',
+      rateProfileId: PROFILE_ID,
+    };
+
+    try {
+      const created = await push([
+        op('create_entry', {
+          id: crypto.randomUUID(),
+          entryDate: '2026-12-13',
+          customerName: 'Fee Student',
+          methodId: METHOD_BKASH_ID,
+          grossPoisha: '300000',
+          vatPoisha: '15000',
+          vatInputPoisha: '15000',
+          commissionPoisha: '28500',
+          chargePoisha: '3450',
+          businessChargePoisha: '3450',
+          customerChargePoisha: '0',
+          netAfterDeductionsPoisha: '253050',
+          rateProfileId: PROFILE_ID,
+          txnRef: 'TRX-SUP-SEAT',
+          studentId,
+          feeHeadId: tuitionHeadId,
+          periodMonth: '2027-11-01',
+          snapshot,
+        }),
+      ]);
+      expect(created[0]).toMatchObject({ status: 'ok' });
+
+      const originalId = (
+        await pool.query(
+          "select id from entries where center_id = $1 and txn_ref = 'TRX-SUP-SEAT'",
+          [C],
+        )
+      ).rows[0].id as string;
+      const replacementId = crypto.randomUUID();
+      const result = await pool.query('select rpc_supersede_entry($1, $2, $3::jsonb, $4) as r', [
+        C,
+        originalId,
+        JSON.stringify({
+          id: replacementId,
+          entryDate: '2026-12-13',
+          customerName: 'Fee Student',
+          methodId: METHOD_BKASH_ID,
+          txnRef: 'TRX-SUP-SEAT-R',
+          grossPoisha: '300000',
+          vatPoisha: '15000',
+          vatInputPoisha: '15000',
+          commissionPoisha: '28500',
+          chargePoisha: '3450',
+          businessChargePoisha: '3450',
+          customerChargePoisha: '0',
+          netAfterDeductionsPoisha: '253050',
+          rateProfileId: PROFILE_ID,
+          snapshot,
+        }),
+        SUPER_ADMIN_ID,
+      ]);
+      expect(result.rows[0].r).toMatchObject({
+        status: 'ok',
+        replacementEntryId: replacementId,
+      });
+
+      const replacement = await pool.query(
+        `select student_id, fee_head_id, to_char(period_month, 'YYYY-MM-DD') as period_month,
+                created_by
+         from entries where id = $1`,
+        [replacementId],
+      );
+      expect(replacement.rows[0]).toMatchObject({
+        student_id: studentId,
+        fee_head_id: tuitionHeadId,
+        period_month: '2027-11-01',
+        created_by: SUPER_ADMIN_ID,
+      });
+
+      const audit = await pool.query(
+        `select actor, after->>'actor_role' as actor_role from audit_log
+         where action = 'entry.supersede' and target_id = $1`,
+        [originalId],
+      );
+      expect(audit.rows[0]).toMatchObject({ actor: SUPER_ADMIN_ID, actor_role: 'super_admin' });
+    } finally {
+      await pool.query(
+        `update fee_head_rates set amount_poisha = 250000, vat_mode = 'manual', vat_bp = 0,
+           vat_poisha = 0, commission_bp = 4200
+         where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+        [C, PROFILE_ID, tuitionHeadId],
+      );
+    }
   });
 
   it('publishes a draft that covers every head and refuses one that does not', async () => {
