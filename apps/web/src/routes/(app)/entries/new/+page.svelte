@@ -236,13 +236,42 @@
     if (activeProfile) feeHeadRates = await cachedHeadRates(activeProfile.id);
 
     // `?student=<id>` opens the form ready for that student's fee (from /students).
-    const studentParam =
-      typeof window !== 'undefined'
-        ? new URLSearchParams(window.location.search).get('student')
-        : null;
+    const searchParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const studentParam = searchParams?.get('student') ?? null;
     if (studentParam) {
       const student = await getLocalStudent(studentParam);
       if (student) handleStudentSelect(student);
+    }
+
+    // Plan 025 §5.4: /pending hands off `studentId`, `feeHeadId` and `periodMonth`.
+    // Pre-fill Fee Payment mode, head, month and scheduled amount cleanly.
+    if (!supersedeId && searchParams) {
+      const prefillStudentId = searchParams.get('studentId');
+      const prefillHeadId = searchParams.get('feeHeadId');
+      const prefillPeriod = searchParams.get('periodMonth');
+      if (prefillStudentId) {
+        const student = await getLocalStudent(prefillStudentId);
+        if (student) {
+          handleStudentSelect(student);
+          feeMode = true;
+          if (prefillHeadId && feeHeads.some((head) => head.id === prefillHeadId)) {
+            selectedHeadId = prefillHeadId;
+            feeAmountTouched = false;
+          }
+          const head = feeHeads.find((item) => item.id === selectedHeadId);
+          if (prefillPeriod && /^\d{4}-(0[1-9]|1[0-2])/.test(prefillPeriod)) {
+            const month = prefillPeriod.slice(0, 7);
+            const secondHalf = prefillPeriod.endsWith('-16');
+            const kind = head?.kind ?? 'tuition';
+            periodHalf = secondHalf ? 'second' : 'first';
+            periodMonth = periodStartFor(kind, month, periodHalf) ?? periodMonth;
+          }
+          feeAmountTouched = false;
+          applyHeadAmount();
+          void checkFeeDuplicate();
+        }
+      }
     }
 
     // 4. Check for ?supersede=<id> query parameter

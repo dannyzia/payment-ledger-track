@@ -48,6 +48,15 @@ export const CENTER_NAV: NavItem[] = [
     canUse: (callerRole) => hasCenterCapability(callerRole, 'entry.read_own'),
   },
   {
+    id: 'pending',
+    route: '/pending',
+    label: messages.menu.pending,
+    title: 'Pending Dues',
+    shortcut: 'P',
+    inPalette: true,
+    canUse: (callerRole) => hasCenterCapability(callerRole, 'entry.create'),
+  },
+  {
     id: 'ledger',
     route: '/ledger',
     label: messages.menu.ledger,

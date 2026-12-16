@@ -227,7 +227,65 @@ export interface CachedAppSettings {
   business_address?: string | undefined;
   vat_registration_no?: string | undefined;
   sync_retention_days?: number | undefined;
+  /** Plan 025 §2: day of the previous month when next month's dues become Upcoming. */
+  fee_upcoming_notice_day?: number | undefined;
+  /** Plan 025 §2: last payment day of the fee month before a due shows Overdue. */
+  fee_last_payment_day?: number | undefined;
   updated_at: string;
+}
+
+/**
+ * Plan 025 §5.4: one cached monthly fee due. `amount_poisha` is a decimal string
+ * and is deliberately not indexed (PRD §9.1).
+ */
+export interface CachedFeeDue {
+  id: string;
+  center_id?: string | undefined;
+  student_id: string;
+  fee_head_id: string;
+  /** `YYYY-MM-01` (Asia/Dhaka month start). */
+  period_month: string;
+  amount_poisha: string;
+  due_date: string;
+  last_payment_date: string;
+  upcoming_from: string;
+  is_one_time_half_month: boolean;
+  status: 'pending' | 'paid' | 'waived';
+  paid_entry_id?: string | null | undefined;
+  paid_at?: string | null | undefined;
+  waived_by?: string | null | undefined;
+  waive_reason?: string | null | undefined;
+  waived_at?: string | null | undefined;
+  created_by?: string | null | undefined;
+  created_at?: string | undefined;
+  updated_at?: string | undefined;
+}
+
+/** One center-editable parent message template (Plan 025 §5.1). */
+export interface CachedMessageTemplate {
+  id: string;
+  center_id?: string | undefined;
+  channel: 'sms' | 'email' | 'whatsapp';
+  language: 'en' | 'bn';
+  subject?: string | null | undefined;
+  body: string;
+  updated_by?: string | null | undefined;
+  created_at?: string | undefined;
+  updated_at?: string | undefined;
+}
+
+/** One append-only parent communication attempt (Plan 025 §5.1). */
+export interface CachedCommunicationLog {
+  id: string;
+  center_id?: string | undefined;
+  student_id?: string | undefined;
+  due_id?: string | null | undefined;
+  channel: 'call' | 'sms' | 'email' | 'whatsapp';
+  language?: 'en' | 'bn' | null | undefined;
+  recipient?: string | undefined;
+  sent_by?: string | undefined;
+  sent_at: string;
+  created_at?: string | undefined;
 }
 
 /**
@@ -313,6 +371,9 @@ export class CosmoDatabase extends Dexie {
   localStudents!: Table<LocalStudent, string>;
   feeHeads!: Table<CachedFeeHead, string>;
   feeHeadRates!: Table<CachedFeeHeadRate, string>;
+  feeDues!: Table<CachedFeeDue, string>;
+  messageTemplates!: Table<CachedMessageTemplate, string>;
+  communicationLogs!: Table<CachedCommunicationLog, string>;
 
   constructor(databaseName: string = 'CosmoLedgerTrackDB') {
     super(databaseName);
@@ -348,6 +409,15 @@ export class CosmoDatabase extends Dexie {
       localStudents: 'id, status, guardian_phone_1, roll_no, name, sync_status',
       feeHeads: 'id, code, kind, sort_order',
       feeHeadRates: 'id, rate_profile_id, fee_head_id',
+    });
+
+    // v4 (CLT-T-121, Plan 025 §5.4): monthly dues, parent message templates and the
+    // append-only communication log, so `/pending` and the reminder drawer work offline.
+    // No index on `amount_poisha` (money string) or any boolean field (PRD §9.1).
+    this.version(4).stores({
+      feeDues: 'id, period_month, student_id, status, due_date, paid_entry_id',
+      messageTemplates: 'id, [channel+language], channel, language',
+      communicationLogs: 'id, due_id, student_id, sent_at',
     });
   }
 }

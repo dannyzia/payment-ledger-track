@@ -236,3 +236,11 @@ All RPCs are `SECURITY DEFINER SET search_path = public, pg_temp`, granted ONLY 
 4. Half-month dues (`HALF_1` / `HALF_2`) are strictly one-time for the enrollment month and never recur on monthly batch generation.
 5. Call (`tel:`), SMS (`sms:`), Mail (`mailto:`), and WhatsApp (`https://wa.me/...`) render live EN/BN templates cleanly and log append-only rows in `communication_log` with strict tenant isolation.
 6. Zero floats in money paths; zero PII in logs; offline-cached data renders on `/pending` when disconnected.
+
+---
+
+## 8. Implementation Status Note (Steps 1–3)
+
+- **Step 1 (`CLT-T-119`, `CLT-T-119r2`):** Migrations `20261216000020_dues_and_communications.sql` and `20261216000021_dues_and_communications_rpcs.sql` add the three tables (`28` public tables total), settings day columns, template seeding, the `entries` ↔ `fee_dues` trigger, RLS/revocations/center write guards and all five RPCs. Committed on `task/CLT-T-119-phase2-dues-schema-rpcs`.
+- **Step 2 (`CLT-T-120`):** Pure helpers in `apps/web/src/lib/dues/{state,templates}.ts`, API routes under `/api/v1/dues/*`, `/api/v1/communications/*`, extended `/api/v1/admin/settings` and `/api/v1/sync/pull`, plus 34 API tests (`apps/web/tests/api/dues-and-communications.test.ts`). Committed as `dc2df0d`.
+- **Step 3 (`CLT-T-121`):** Dexie v4 cache (`feeDues`, `messageTemplates`, `communicationLogs`, settings days) with sync-pull hydration and offline merge in `apps/web/src/lib/db/dues.ts`; `/pending` screen; `/entries/new` query pre-fill; `/admin/settings` fee schedule and EN/BN template editor; dashboard `DuesSummaryCard`; Sidebar/FloatingMenu/Palette navigation; EN/BN labels; demo seed extension; gate-parity declarations; client tests. Committed on the same PR branch.
