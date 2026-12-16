@@ -6,6 +6,8 @@ import { getServiceSupabase } from '$lib/server/supabase';
 const updateSettingsSchema = z.object({
   net_label: z.string().min(1).max(100),
   reconcile_tolerance_poisha: z.number().int().min(0),
+  fee_upcoming_notice_day: z.number().int().min(1).max(28).optional(),
+  fee_last_payment_day: z.number().int().min(1).max(28).optional(),
 });
 
 export const GET: RequestHandler = async (event) => {
@@ -24,7 +26,7 @@ export const GET: RequestHandler = async (event) => {
   const { data, error } = await supabase
     .from('app_settings')
     .select(
-      'center_id, timezone, currency, locale, net_label, reconcile_tolerance_poisha, updated_at',
+      'center_id, timezone, currency, locale, net_label, reconcile_tolerance_poisha, fee_upcoming_notice_day, fee_last_payment_day, updated_at',
     )
     .eq('center_id', centerId)
     .single();
@@ -50,7 +52,12 @@ export const PATCH: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
   }
 
-  const body = await event.request.json();
+  let body: unknown;
+  try {
+    body = await event.request.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400 });
+  }
   const parsed = updateSettingsSchema.safeParse(body);
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'invalid_payload', issues: parsed.error.issues }), {
@@ -58,13 +65,21 @@ export const PATCH: RequestHandler = async (event) => {
     });
   }
 
+  const settingsPayload: Record<string, string | number> = {
+    net_label: parsed.data.net_label,
+    reconcile_tolerance_poisha: parsed.data.reconcile_tolerance_poisha,
+  };
+  if (parsed.data.fee_upcoming_notice_day !== undefined) {
+    settingsPayload.fee_upcoming_notice_day = parsed.data.fee_upcoming_notice_day;
+  }
+  if (parsed.data.fee_last_payment_day !== undefined) {
+    settingsPayload.fee_last_payment_day = parsed.data.fee_last_payment_day;
+  }
+
   const supabase = getServiceSupabase();
   const { error } = await supabase.rpc('admin_update_settings', {
     p_center_id: centerId,
-    p_settings: {
-      net_label: parsed.data.net_label,
-      reconcile_tolerance_poisha: parsed.data.reconcile_tolerance_poisha,
-    },
+    p_settings: settingsPayload,
     p_actor_id: caller.userId,
   });
 
