@@ -350,8 +350,8 @@ guard off until you press **Redeploy**. Its value must be the literal word `true
 1. GitHub → **Actions** → **demo-reset** → **Run workflow** → branch `main` → **Run workflow**.
 2. Open the run. Two steps must be green: **Apply migrations to the demo project** (this is the one
    that builds the schema on the empty project) and **Reset and reseed the demo**. The second prints
-   step names and counts only — `demo centre present: 1`, `entries filed: 12`, `statements created: 1`,
-   `reset records written: 1`, then `== done`.
+   step names and counts only — `demo centre present: 1`, `students present: 6`,
+   `fee entries filed: 12`, `statements created: 1`, `reset records written: 1`, then `== done`.
 3. If it goes red, the job opens (or comments on) an issue labelled `demo-reset` with the failed step
    name. §4 has the table of causes.
 4. GitHub → **Actions** → **demo-keepalive** → **Run workflow** → **Run workflow**; the log should say
@@ -376,13 +376,17 @@ if any one does not, the deployment is not a demo and `PUBLIC_DEMO_MODE` did not
    undo.
 3. **A month close is refused.** This screen belongs to the owner, and the demo owner is an owner, so
    sign in as the demo account and use the dashboard button **Month Close Controls** (same page as
-   **Close Months** on the unclosed-months banner; the current month is preselected). The button
-   **Close Month Permanently** is enabled only once the gates pass, and on a freshly seeded demo they
-   do. Press it. The page must show
+   **Close Months** on the unclosed-months banner; the current month is preselected). On the current
+   month, Gate 1 stays blocked: the seeded demo has due Visa/Mastercard payables without statements
+   (only bKash has a seeded statement), so **Close Month Permanently** stays disabled on the current
+   month. To verify the server-side `403 demo_mode` refusal in the interface, switch the month picker
+   to an empty open month (e.g. the previous month). There all three gates show **Passed**, so
+   **Close Month Permanently** is enabled. Click it. The page must show
    *"The demo does not close months. The month stays open so the tour always finds it."* and the month
-   must stay **Open for Entries**. If the button is greyed out with **Cannot Close Month**, the gates
-   are what stopped it, not the demo flag — that is not this check passing; re-run the reset and try
-   again.
+   must stay **Open for Entries**. Alternatively, confirm that `POST /api/v1/months/close` for the
+   current month returns HTTP `403` `demo_mode`. If the button stays greyed out with **Cannot Close
+   Month** on the empty open month, the gates are what stopped it, not the demo flag — that is not
+   this check passing; re-run the reset and try again.
 
 A refusal that arrives as a message on screen is the proof: these routes answer HTTP `403 demo_mode`
 server-side (§6), so hiding the button in the interface would not be what produced it.
