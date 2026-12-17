@@ -35,7 +35,7 @@ create table fee_dues (
   unique (center_id, id),
   unique (center_id, student_id, period_month),
   constraint fk_fee_dues_student foreign key (center_id, student_id)
-    references students (center_id, id),
+    references students (center_id, id) on delete cascade,
   constraint fk_fee_dues_head foreign key (center_id, fee_head_id)
     references fee_heads (center_id, id),
   -- Purge/teardown of a single entry must not delete the due row or fail on the
