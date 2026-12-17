@@ -258,6 +258,8 @@ describe('center write enforcement', () => {
       'communication_log',
       'entries',
       'entry_reconciliation_exceptions',
+      'expense_entries',
+      'expense_heads',
       'fee_dues',
       'message_templates',
       'method_rates',

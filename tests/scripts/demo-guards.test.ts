@@ -249,4 +249,11 @@ describe('demo reset wipes Plan 024/025 child tables in FK-safe order', () => {
     expect(index('entries')).toBeLessThan(index('students'));
     expect(index('message_templates')).toBeLessThan(index('audit_log'));
   });
+
+  it('wipes expense_entries before devices and keeps expense_heads', () => {
+    const index = (table: string): number => WIPE_TABLES.indexOf(table as never);
+    expect(index('expense_entries')).toBeGreaterThanOrEqual(0);
+    expect(index('expense_entries')).toBeLessThan(index('devices'));
+    expect(index('expense_heads')).toBe(-1);
+  });
 });
