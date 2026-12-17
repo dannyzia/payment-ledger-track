@@ -986,6 +986,63 @@ describe('Dues, message templates and communication log', () => {
     ).rejects.toThrow(/403 communication_log_immutable/);
   });
 
+  it('reopens a paid due and keeps its communication log when an entry is purged', async () => {
+    const paid = await push([
+      op(
+        'create_entry',
+        await feeOp({
+          headCode: 'TUITION_1',
+          periodMonth: '2027-08-01',
+          txnRef: 'DUE-PURGE-1',
+          entryDate: '2027-08-05',
+        }),
+      ),
+    ]);
+    expect(paid[0]).toMatchObject({ status: 'ok' });
+
+    const entry = await pool.query(
+      `select id from entries where center_id = $1 and txn_ref = 'DUE-PURGE-1'`,
+      [C],
+    );
+    const entryId = entry.rows[0].id as string;
+    const due = await dueFor(STU_A1, '2027-08-01');
+    expect(due.status).toBe('paid');
+    expect(due.paid_entry_id).toBe(entryId);
+
+    const log = await pool.query('select * from rpc_log_communication($1,$2,$3,$4,$5,$6)', [
+      C,
+      STU_A1,
+      due.id,
+      'call',
+      'en',
+      STAFF,
+    ]);
+    const logId = log.rows[0].id as string;
+
+    // Normal DELETE stays blocked by immutability (trigger ordering).
+    await expect(
+      pool.query('delete from entries where id = $1 and center_id = $2', [entryId, C]),
+    ).rejects.toThrow(/403 entries_are_immutable/);
+
+    const purged = await pool.query(
+      'select maintenance_purge_entries($1, $2::uuid[], $3, $4) as out',
+      [C, [entryId], 'Regression purge test for CLT-T-123', OWNER],
+    );
+    expect(purged.rows[0].out).toMatchObject({ deleted: 1 });
+
+    const reopened = await dueFor(STU_A1, '2027-08-01');
+    expect(reopened.status).toBe('pending');
+    expect(reopened.paid_entry_id).toBeNull();
+    expect(reopened.paid_at).toBeNull();
+
+    const survivingLog = await pool.query(
+      'select id, due_id from communication_log where id = $1',
+      [logId],
+    );
+    expect(survivingLog.rows).toHaveLength(1);
+    expect(survivingLog.rows[0].due_id).toBe(due.id);
+  });
+
   it('enforces RLS and tenant isolation on the three new tables', async () => {
     await pool.query('select rpc_generate_monthly_dues($1, $2::date, $3)', [
       E,

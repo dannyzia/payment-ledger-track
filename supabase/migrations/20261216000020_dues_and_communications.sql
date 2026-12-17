@@ -38,10 +38,11 @@ create table fee_dues (
     references students (center_id, id),
   constraint fk_fee_dues_head foreign key (center_id, fee_head_id)
     references fee_heads (center_id, id),
-  -- Purge/teardown of a single entry must not strand its due row. Entries are
-  -- immutable in normal operation; only the sanctioned purge deletes one.
+  -- Purge/teardown of a single entry must not delete the due row or fail on the
+  -- append-only communication_log reference. The BEFORE DELETE trigger reopens
+  -- the due before this FK is checked; normal deletes stay blocked by immutability.
   constraint fk_fee_dues_entry foreign key (center_id, paid_entry_id)
-    references entries (center_id, id) on delete cascade,
+    references entries (center_id, id),
   constraint chk_fee_dues_dates check (upcoming_from < due_date and due_date <= last_payment_date),
   constraint chk_fee_dues_paid_consistency check (
     (status = 'paid' and paid_entry_id is not null and paid_at is not null)
@@ -172,6 +173,7 @@ returns trigger language plpgsql security definer set search_path = public, pg_t
 declare
   v_period date;
   v_kind text;
+  v_center_number int;
   v_due fee_dues%rowtype;
   v_replacement uuid;
   v_other_active boolean;
@@ -192,6 +194,14 @@ begin
   end if;
 
   v_period := date_trunc('month', NEW.period_month)::date;
+
+  -- Share the class 1006 lock with rpc_generate_monthly_dues so a payment and a
+  -- generation run for the same centre and month serialize instead of colliding.
+  select center_number into v_center_number from centers where id = NEW.center_id;
+  perform pg_advisory_xact_lock(
+    (1006 << 16) | (coalesce(v_center_number, 0) & 65535),
+    extract(year from v_period)::int * 12 + extract(month from v_period)::int
+  );
 
   if TG_OP = 'INSERT' or (TG_OP = 'UPDATE' and NEW.status = 'active') then
     if NEW.status <> 'active' then
@@ -321,6 +331,43 @@ drop trigger if exists trg_entries_sync_fee_due on entries;
 create trigger trg_entries_sync_fee_due
 after insert or update of status on entries
 for each row execute function fn_entries_sync_fee_due();
+
+-- 7a. Reopen a paid due before a sanctioned entry purge deletes its entry.
+-- `trg_entries_immutability` sorts before this trigger and still blocks normal
+-- DELETE statements; `maintenance_purge_entries` disables only that trigger, so
+-- this BEFORE DELETE trigger clears fee_dues.paid_entry_id before the FK check.
+create or replace function fn_entries_reopen_fee_due_on_delete()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_center_number int;
+  v_period date;
+begin
+  select center_number into v_center_number from centers where id = OLD.center_id;
+  v_period := date_trunc('month', coalesce(OLD.period_month, OLD.entry_date))::date;
+  perform pg_advisory_xact_lock(
+    (1006 << 16) | (coalesce(v_center_number, 0) & 65535),
+    extract(year from v_period)::int * 12 + extract(month from v_period)::int
+  );
+
+  update fee_dues
+  set status = case when status = 'waived' then 'waived' else 'pending' end,
+      paid_entry_id = null,
+      paid_at = null,
+      updated_at = now()
+  where center_id = OLD.center_id
+    and paid_entry_id = OLD.id;
+
+  return OLD;
+end;
+$$;
+
+revoke all on function fn_entries_reopen_fee_due_on_delete() from public, anon, authenticated;
+grant execute on function fn_entries_reopen_fee_due_on_delete() to service_role;
+
+drop trigger if exists trg_entries_reopen_fee_due_on_delete on entries;
+create trigger trg_entries_reopen_fee_due_on_delete
+before delete on entries
+for each row execute function fn_entries_reopen_fee_due_on_delete();
 
 -- 8. Security parity on all three new tables (Plan 025 §4.1):
 -- RLS enabled + forced, write grants revoked, centre-scoped SELECT for

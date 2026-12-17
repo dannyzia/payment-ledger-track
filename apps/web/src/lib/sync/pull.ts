@@ -609,10 +609,15 @@ export async function executeIncrementalPull(): Promise<void> {
           sent_by: log.sent_by ?? undefined,
           sent_at: log.sent_at,
           created_at: log.created_at ?? undefined,
+          sync_status: 'synced',
         }));
         await db.transaction('rw', db.communicationLogs, async () => {
+          const pending = (await db.communicationLogs.toArray()).filter(
+            (row) => row.sync_status === 'pending',
+          );
           await db.communicationLogs.clear();
           if (rows.length > 0) await db.communicationLogs.bulkPut(rows);
+          if (pending.length > 0) await db.communicationLogs.bulkPut(pending);
         });
       }
 

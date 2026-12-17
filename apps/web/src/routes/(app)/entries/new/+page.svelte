@@ -28,6 +28,7 @@
     type LocalStudent,
   } from '$lib/db';
   import { session } from '$lib/auth/session.svelte';
+  import { todayDhakaDate } from '$lib/dues/state';
   import { calculateEntry, DeductionsExceedGrossError, mulBp, type RateSnapshot } from '@clt/calc';
   import { parseBdtToPoisha, formatPoishaToBdt } from '@clt/shared';
 
@@ -250,6 +251,8 @@
       const prefillStudentId = searchParams.get('studentId');
       const prefillHeadId = searchParams.get('feeHeadId');
       const prefillPeriod = searchParams.get('periodMonth');
+      const prefillDueId = searchParams.get('dueId');
+      const prefillHalfParam = searchParams.get('periodHalf');
       if (prefillStudentId) {
         const student = await getLocalStudent(prefillStudentId);
         if (student) {
@@ -262,9 +265,20 @@
           const head = feeHeads.find((item) => item.id === selectedHeadId);
           if (prefillPeriod && /^\d{4}-(0[1-9]|1[0-2])/.test(prefillPeriod)) {
             const month = prefillPeriod.slice(0, 7);
-            const secondHalf = prefillPeriod.endsWith('-16');
             const kind = head?.kind ?? 'tuition';
-            periodHalf = secondHalf ? 'second' : 'first';
+            let half: 'first' | 'second';
+            if (prefillHalfParam === 'first' || prefillHalfParam === 'second') {
+              half = prefillHalfParam;
+            } else if (prefillPeriod.endsWith('-16')) {
+              half = 'second';
+            } else if (kind === 'half' && prefillDueId) {
+              const today = todayDhakaDate();
+              const day = Number(today.slice(8, 10));
+              half = today.slice(0, 7) === month && day >= 16 ? 'second' : 'first';
+            } else {
+              half = 'first';
+            }
+            periodHalf = half;
             periodMonth = periodStartFor(kind, month, periodHalf) ?? periodMonth;
           }
           feeAmountTouched = false;

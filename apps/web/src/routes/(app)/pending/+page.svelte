@@ -19,9 +19,11 @@
     type LocalStudent,
   } from '$lib/db';
   import {
-    addLocalCommunicationLog,
+    flushPendingCommunicationLogs,
     loadCachedSettings,
     loadMonthDues,
+    markCommunicationLogSynced,
+    recordOptimisticCommunicationLog,
     storeMonthDuesFromApi,
     storeTemplatesFromApi,
     type ApiDueRow,
@@ -489,6 +491,7 @@
       language,
       recipient: communicationRecipient(due, channel),
       sent_at: now,
+      sync_status: 'pending',
     };
     const latest = {
       id: logRow.id,
@@ -501,11 +504,11 @@
     if (actionDue?.id === due.id) {
       actionDue = { ...actionDue, latestCommunication: latest };
     }
-    await addLocalCommunicationLog(logRow).catch(() => undefined);
+    await recordOptimisticCommunicationLog(logRow).catch(() => undefined);
 
     if (!session.isOnline) return;
     try {
-      await authFetch('/api/v1/communications/log', {
+      const res = await authFetch('/api/v1/communications/log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -515,8 +518,18 @@
           language,
         }),
       });
+      if (res.ok) {
+        let serverLog: Partial<CachedCommunicationLog> | null = null;
+        try {
+          const body = (await res.json()) as { log?: Partial<CachedCommunicationLog> | null };
+          if (body?.log && typeof body.log === 'object') serverLog = body.log;
+        } catch {
+          serverLog = null;
+        }
+        await markCommunicationLogSynced(logRow.id, serverLog);
+      }
     } catch {
-      // Non-blocking: a failed log must never stop the call/SMS/Mail/WhatsApp hand-off.
+      // Non-blocking: the pending row stays in Dexie and syncs when online.
     }
   }
 
@@ -527,7 +540,10 @@
   }
 
   onMount(() => {
-    void loadAuxiliary();
+    void (async () => {
+      await flushPendingCommunicationLogs(session.user?.centerId ?? undefined).catch(() => 0);
+      await loadAuxiliary();
+    })();
   });
 </script>
 
@@ -802,7 +818,7 @@
           actionDue.studentId,
         )}&feeHeadId=${encodeURIComponent(actionDue.feeHeadId)}&periodMonth=${encodeURIComponent(
           actionDue.periodMonth,
-        )}`}
+        )}${actionDue.id.startsWith('local:') ? '' : `&dueId=${encodeURIComponent(actionDue.id)}`}`}
         class="min-h-[44px] inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold bg-[var(--accent-2)] text-white"
       >
         {labels.takePayment}

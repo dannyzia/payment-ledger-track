@@ -154,9 +154,14 @@ begin
       p_center_id, v_student.student_id, v_student.tuition_fee_head_id, p_period_month,
       v_amount_poisha, v_due_date, v_last_payment_date, v_upcoming_from, false,
       v_status, v_entry_id, v_paid_at, p_actor_id
-    );
+    )
+    on conflict (center_id, student_id, period_month) do nothing;
 
-    v_created := v_created + 1;
+    if found then
+      v_created := v_created + 1;
+    else
+      v_skipped := v_skipped + 1;
+    end if;
   end loop;
 
   perform log_audit_event(

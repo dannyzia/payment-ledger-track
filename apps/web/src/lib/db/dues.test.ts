@@ -45,6 +45,9 @@ const {
   storeMonthDuesFromApi,
   storeTemplatesFromApi,
   addLocalCommunicationLog,
+  recordOptimisticCommunicationLog,
+  markCommunicationLogSynced,
+  flushPendingCommunicationLogs,
   loadCachedSettings,
   normalizePeriodMonth,
 } = await import('./dues');
@@ -310,6 +313,161 @@ describe('sync pull hydration for Plan 025 tables', () => {
       fee_upcoming_notice_day: 25,
       fee_last_payment_day: 15,
     });
+  });
+});
+
+describe('durable communication attempts (CLT-T-123)', () => {
+  it('keeps a pending attempt across pull hydration and marks server rows synced', async () => {
+    await recordOptimisticCommunicationLog({
+      id: 'log-pending-1',
+      center_id: 'center-1',
+      student_id: STUDENT_ID,
+      due_id: DUE_ID,
+      channel: 'call',
+      language: null,
+      recipient: '01711000001',
+      sent_at: '2026-12-05T10:00:00.000Z',
+    });
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          entries: [],
+          hasMore: false,
+          nextCursor: '0',
+          feeDues: [],
+          messageTemplates: [],
+          communicationLogs: [
+            {
+              id: 'log-server-1',
+              center_id: 'center-1',
+              student_id: STUDENT_ID,
+              due_id: DUE_ID,
+              channel: 'sms',
+              language: 'en',
+              recipient: '01711000001',
+              sent_at: '2026-12-04T10:00:00.000Z',
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await executeIncrementalPull();
+
+    const logs = await db.communicationLogs.toArray();
+    const byId = new Map(logs.map((row) => [row.id, row]));
+    expect(byId.get('log-pending-1')?.sync_status).toBe('pending');
+    expect(byId.get('log-server-1')?.sync_status).toBe('synced');
+  });
+
+  it('flushes pending logs online and keeps retryable 503 rows pending', async () => {
+    await recordOptimisticCommunicationLog({
+      id: 'log-pending-ok',
+      center_id: 'center-1',
+      student_id: STUDENT_ID,
+      due_id: DUE_ID,
+      channel: 'sms',
+      language: 'en',
+      recipient: '01711000001',
+      sent_at: '2026-12-06T10:00:00.000Z',
+    });
+    await recordOptimisticCommunicationLog({
+      id: 'log-pending-503',
+      center_id: 'center-1',
+      student_id: STUDENT_ID,
+      due_id: DUE_ID,
+      channel: 'call',
+      language: null,
+      recipient: '01711000001',
+      sent_at: '2026-12-06T11:00:00.000Z',
+    });
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { channel?: string };
+      if (payload.channel === 'sms') {
+        return new Response(
+          JSON.stringify({
+            log: {
+              id: 'server-log-ok',
+              center_id: 'center-1',
+              student_id: STUDENT_ID,
+              due_id: DUE_ID,
+              channel: 'sms',
+              language: 'en',
+              recipient: '01711000001',
+              sent_at: '2026-12-06T10:00:00.000Z',
+            },
+          }),
+          { status: 201 },
+        );
+      }
+      return new Response(JSON.stringify({ error: 'temporary' }), { status: 503 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const synced = await flushPendingCommunicationLogs('center-1');
+
+    expect(synced).toBe(1);
+    const logs = await db.communicationLogs.toArray();
+    const byId = new Map(logs.map((row) => [row.id, row]));
+    expect(byId.has('log-pending-ok')).toBe(false);
+    expect(byId.get('server-log-ok')?.sync_status).toBe('synced');
+    expect(byId.get('log-pending-503')?.sync_status).toBe('pending');
+  });
+
+  it('keeps pending logs on network failure and drops permanent 422 refusals', async () => {
+    await recordOptimisticCommunicationLog({
+      id: 'log-net-fail',
+      center_id: 'center-1',
+      student_id: STUDENT_ID,
+      due_id: DUE_ID,
+      channel: 'call',
+      language: null,
+      recipient: '01711000001',
+      sent_at: '2026-12-07T10:00:00.000Z',
+    });
+    await recordOptimisticCommunicationLog({
+      id: 'log-rejected',
+      center_id: 'center-1',
+      student_id: STUDENT_ID,
+      due_id: DUE_ID,
+      channel: 'sms',
+      language: 'en',
+      recipient: '01711000001',
+      sent_at: '2026-12-07T11:00:00.000Z',
+    });
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { channel?: string };
+      if (payload.channel === 'call') {
+        throw new Error('network_error');
+      }
+      return new Response(JSON.stringify({ error: 'invalid_payload' }), { status: 422 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await flushPendingCommunicationLogs()).toBe(0);
+
+    const logs = await db.communicationLogs.toArray();
+    const byId = new Map(logs.map((row) => [row.id, row]));
+    expect(byId.get('log-net-fail')?.sync_status).toBe('pending');
+    expect(byId.has('log-rejected')).toBe(false);
+  });
+
+  it('marks a local row synced in place when no server row is returned', async () => {
+    await recordOptimisticCommunicationLog({
+      id: 'log-in-place',
+      center_id: 'center-1',
+      student_id: STUDENT_ID,
+      due_id: DUE_ID,
+      channel: 'email',
+      language: 'en',
+      recipient: 'kamal@example.test',
+      sent_at: '2026-12-08T10:00:00.000Z',
+    });
+    await markCommunicationLogSynced('log-in-place');
+    const row = await db.communicationLogs.get('log-in-place');
+    expect(row?.sync_status).toBe('synced');
   });
 });
 

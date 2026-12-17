@@ -27,6 +27,7 @@ type RpcResult = { data: unknown; error: { message: string } | null };
 let callerRole: Role = 'owner';
 let callerCenterId: string | null = CENTER_A;
 let callerActive = true;
+let callerAal: 'aal1' | 'aal2' | null = 'aal2';
 let tables: Record<string, Row[]> = {};
 let rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
 let rpcError: { name: string; message: string } | null = null;
@@ -108,7 +109,7 @@ vi.mock('$lib/server/auth', () => ({
     centerId: callerCenterId,
     active: callerActive,
     capabilities: new Set<string>(),
-    aal: 'aal2',
+    aal: callerAal,
   }),
   requireRole: (caller: { active: boolean; role: Role }, allowed: Role[]): void => {
     if (!caller.active) {
@@ -255,6 +256,7 @@ beforeEach(() => {
   callerRole = 'owner';
   callerCenterId = CENTER_A;
   callerActive = true;
+  callerAal = 'aal2';
   tables = baseTables();
   rpcCalls = [];
   rpcError = null;
@@ -606,6 +608,7 @@ describe('POST /api/v1/dues/half-month', () => {
     expect(result.status).toBe(201);
     const due = result.body?.due as Record<string, unknown>;
     expect(due.amountPoisha).toBe('75000');
+    expect('amount_poisha' in due).toBe(false);
     expect(due.is_one_time_half_month).toBe(true);
     expect(rpcCalls).toEqual([
       {
@@ -691,7 +694,9 @@ describe('POST /api/v1/dues/[id]/waive', () => {
     const result = await call(waiveRoute.POST, waiveEvent({ reason: '  Hardship waiver  ' }));
 
     expect(result.status).toBe(200);
-    expect((result.body?.due as Record<string, unknown>).amountPoisha).toBe('150000');
+    const waivedDue = result.body?.due as Record<string, unknown>;
+    expect(waivedDue.amountPoisha).toBe('150000');
+    expect('amount_poisha' in waivedDue).toBe(false);
     expect(rpcCalls).toEqual([
       {
         name: 'rpc_waive_fee_due',
@@ -1036,6 +1041,116 @@ describe('admin/settings fee schedule extension', () => {
       expect(result.body?.error).toBe('invalid_payload');
     }
     expect(rpcCalls).toEqual([]);
+  });
+});
+
+describe('super_admin aal2 assurance on new handlers', () => {
+  const handlers: Array<{
+    name: string;
+    invoke: () => Promise<{ status: number; body: Record<string, unknown> | null }>;
+  }> = [
+    {
+      name: 'GET /api/v1/dues',
+      invoke: () =>
+        call(
+          duesRoute.GET,
+          apiEvent(`/api/v1/dues?centerId=${CENTER_B}&month=2027-03&autoGenerate=0`, 'GET'),
+        ),
+    },
+    {
+      name: 'POST /api/v1/dues/generate',
+      invoke: () =>
+        call(
+          generateRoute.POST,
+          apiEvent('/api/v1/dues/generate', 'POST', {
+            body: { month: '2027-01', centerId: CENTER_B },
+          }),
+        ),
+    },
+    {
+      name: 'POST /api/v1/dues/half-month',
+      invoke: () =>
+        call(
+          halfMonthRoute.POST,
+          apiEvent('/api/v1/dues/half-month', 'POST', {
+            body: {
+              studentId: STUDENT_A,
+              feeHeadId: HEAD_A,
+              month: '2027-01',
+              centerId: CENTER_B,
+            },
+          }),
+        ),
+    },
+    {
+      name: 'POST /api/v1/dues/[id]/waive',
+      invoke: () =>
+        call(
+          waiveRoute.POST,
+          apiEvent(`/api/v1/dues/${DUE_A}/waive`, 'POST', {
+            body: { reason: 'Hardship waiver', centerId: CENTER_B },
+            params: { id: DUE_A },
+          }),
+        ),
+    },
+    {
+      name: 'GET /api/v1/communications/templates',
+      invoke: () =>
+        call(
+          templatesRoute.GET,
+          apiEvent(`/api/v1/communications/templates?centerId=${CENTER_B}`, 'GET'),
+        ),
+    },
+    {
+      name: 'PUT /api/v1/communications/templates',
+      invoke: () =>
+        call(
+          templatesRoute.PUT,
+          apiEvent('/api/v1/communications/templates', 'PUT', {
+            body: {
+              channel: 'sms',
+              language: 'en',
+              body: 'Hello {guardian}',
+              centerId: CENTER_B,
+            },
+          }),
+        ),
+    },
+    {
+      name: 'POST /api/v1/communications/log',
+      invoke: () =>
+        call(
+          logRoute.POST,
+          apiEvent('/api/v1/communications/log', 'POST', {
+            body: { studentId: STUDENT_A, channel: 'sms', language: 'en', centerId: CENTER_B },
+          }),
+        ),
+    },
+  ];
+
+  for (const entry of handlers) {
+    it(`rejects super_admin without aal2 on ${entry.name}`, async () => {
+      callerRole = 'super_admin';
+      callerCenterId = null;
+      for (const aal of ['aal1', null] as const) {
+        callerAal = aal;
+        rpcCalls = [];
+        const result = await entry.invoke();
+        expect(result.status).toBe(403);
+        expect(result.body).toEqual({ error: 'assurance_required' });
+        expect(rpcCalls).toEqual([]);
+      }
+    });
+  }
+
+  it('allows center-scoped owner/admin/staff without aal2', async () => {
+    callerAal = 'aal1';
+    for (const role of ['owner', 'admin', 'staff'] as const) {
+      callerRole = role;
+      callerCenterId = CENTER_A;
+      const result = await call(duesRoute.GET, apiEvent('/api/v1/dues?autoGenerate=0', 'GET'));
+      expect(result.status).toBe(200);
+    }
   });
 });
 

@@ -8,6 +8,7 @@ import {
   type LocalEntry,
   type LocalStudent,
 } from '$lib/db';
+import { authFetch } from '$lib/api/client';
 import {
   computeDueDisplayState,
   prevMonthOf,
@@ -213,7 +214,110 @@ export async function addLocalCommunicationLog(
   log: CachedCommunicationLog,
   database: typeof db = db,
 ): Promise<void> {
-  await database.communicationLogs.put(log);
+  await database.communicationLogs.put({ ...log, sync_status: log.sync_status ?? 'pending' });
+}
+
+/** Records a new attempt durably as pending until the server accepts it. */
+export async function recordOptimisticCommunicationLog(
+  log: CachedCommunicationLog,
+  database: typeof db = db,
+): Promise<void> {
+  await addLocalCommunicationLog({ ...log, sync_status: 'pending' }, database);
+}
+
+/** Marks a local attempt synced, replacing it with the server row when returned. */
+export async function markCommunicationLogSynced(
+  id: string,
+  serverLog?: Partial<CachedCommunicationLog> | null,
+  database: typeof db = db,
+): Promise<void> {
+  try {
+    const row = await database.communicationLogs.get(id);
+    if (!row) return;
+    const serverId =
+      typeof serverLog?.id === 'string' && serverLog.id.length > 0 ? serverLog.id : row.id;
+    const merged: CachedCommunicationLog = {
+      ...row,
+      ...(serverLog ?? {}),
+      id: serverId,
+      center_id: serverLog?.center_id ?? row.center_id,
+      student_id: serverLog?.student_id ?? row.student_id,
+      due_id: serverLog?.due_id ?? row.due_id,
+      channel: serverLog?.channel ?? row.channel,
+      language: serverLog?.language ?? row.language,
+      recipient: serverLog?.recipient ?? row.recipient,
+      sent_at: serverLog?.sent_at ?? row.sent_at,
+      sync_status: 'synced',
+    };
+    await database.transaction('rw', database.communicationLogs, async () => {
+      if (serverId !== id) await database.communicationLogs.delete(id);
+      await database.communicationLogs.put(merged);
+    });
+  } catch {
+    // The server has the row; a local cache write failure must not undo that.
+  }
+}
+
+/**
+ * Sends every pending communication attempt to the server. Unsynced rows stay in
+ * Dexie on offline, 5xx, 401/403/408/429 and network failures; permanent 400/404/422
+ * refusals are removed so they cannot retry forever. Never throws.
+ */
+export async function flushPendingCommunicationLogs(
+  centerId?: string,
+  database: typeof db = db,
+): Promise<number> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+    const table = database?.communicationLogs;
+    if (!table || typeof table.toArray !== 'function') return 0;
+
+    const all = await table.toArray();
+    const pending = all.filter(
+      (row) =>
+        row.sync_status === 'pending' &&
+        row.student_id !== undefined &&
+        (!centerId || row.center_id === centerId),
+    );
+    if (pending.length === 0) return 0;
+
+    let synced = 0;
+    for (const row of pending) {
+      let res: Response;
+      try {
+        res = await authFetch('/api/v1/communications/log', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            studentId: row.student_id,
+            dueId: row.due_id && !row.due_id.startsWith('local:') ? row.due_id : null,
+            channel: row.channel,
+            language: row.language ?? null,
+            ...(row.center_id ? { centerId: row.center_id } : {}),
+          }),
+        });
+      } catch {
+        continue;
+      }
+
+      if (res.ok) {
+        let serverLog: Partial<CachedCommunicationLog> | null = null;
+        try {
+          const body = (await res.json()) as { log?: Partial<CachedCommunicationLog> | null };
+          if (body?.log && typeof body.log === 'object') serverLog = body.log;
+        } catch {
+          serverLog = null;
+        }
+        await markCommunicationLogSynced(row.id, serverLog, database);
+        synced += 1;
+      } else if (res.status === 400 || res.status === 404 || res.status === 422) {
+        await table.delete(row.id).catch(() => undefined);
+      }
+    }
+    return synced;
+  } catch {
+    return 0;
+  }
 }
 
 /** The cached center settings row, or undefined when no pull has run yet. */

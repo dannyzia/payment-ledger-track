@@ -1,5 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { getCallerContext, requireRole } from '$lib/server/auth';
+import { requireAssurance } from '$lib/server/assurance';
 import { getServiceSupabase } from '$lib/server/supabase';
 import { feesRpc } from '$lib/server/fees-rpc';
 import { looseFrom } from '$lib/server/loose-db';
@@ -86,6 +87,7 @@ function rpcErrorStatus(message: string): number {
 export const GET: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
   requireRole(caller, ['staff', 'admin', 'owner', 'super_admin']);
+  if (caller.role === 'super_admin') requireAssurance(caller, 'aal2');
 
   const requestedCenterId = event.url.searchParams.get('centerId');
   const effectiveCenterId = caller.role === 'super_admin' ? requestedCenterId : caller.centerId;

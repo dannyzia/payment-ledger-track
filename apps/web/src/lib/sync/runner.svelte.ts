@@ -2,6 +2,7 @@ import { flushOutboxPush } from './push';
 import { executeIncrementalPull } from './pull';
 import { session } from '$lib/auth/session.svelte';
 import { flushPendingStudentPhotos } from '$lib/fees/photo-client';
+import { flushPendingCommunicationLogs } from '$lib/db/dues';
 
 export type SyncState = 'synced' | 'syncing' | 'offline' | 'error' | 'signed_out';
 
@@ -183,6 +184,9 @@ export class SyncRunner {
         this.updateStatus('error');
         return;
       }
+
+      // Flush pending communication attempts before pull replaces the log cache.
+      await flushPendingCommunicationLogs().catch(() => 0);
 
       await this.pullAndReport('synced');
       // CLT-T-111: queued student photos upload after the student row is synced.

@@ -286,6 +286,8 @@ export interface CachedCommunicationLog {
   sent_by?: string | undefined;
   sent_at: string;
   created_at?: string | undefined;
+  /** Local delivery state for offline attempts; not indexed (Dexie v4). */
+  sync_status?: 'pending' | 'synced' | undefined;
 }
 
 /**
