@@ -2,12 +2,14 @@ import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
 import { getCallerContext } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
+import { feesRpc } from '$lib/server/fees-rpc';
 
 const updateSettingsSchema = z.object({
   net_label: z.string().min(1).max(100),
   reconcile_tolerance_poisha: z.number().int().min(0),
   fee_upcoming_notice_day: z.number().int().min(1).max(28).optional(),
   fee_last_payment_day: z.number().int().min(1).max(28).optional(),
+  fiscal_year_mode: z.enum(['calendar', 'bd_fiscal']).optional(),
 });
 
 export const GET: RequestHandler = async (event) => {
@@ -26,7 +28,7 @@ export const GET: RequestHandler = async (event) => {
   const { data, error } = await supabase
     .from('app_settings')
     .select(
-      'center_id, timezone, currency, locale, net_label, reconcile_tolerance_poisha, fee_upcoming_notice_day, fee_last_payment_day, updated_at',
+      'center_id, timezone, currency, locale, net_label, reconcile_tolerance_poisha, fee_upcoming_notice_day, fee_last_payment_day, fiscal_year_mode, updated_at',
     )
     .eq('center_id', centerId)
     .single();
@@ -75,13 +77,20 @@ export const PATCH: RequestHandler = async (event) => {
   if (parsed.data.fee_last_payment_day !== undefined) {
     settingsPayload.fee_last_payment_day = parsed.data.fee_last_payment_day;
   }
+  if (parsed.data.fiscal_year_mode !== undefined) {
+    settingsPayload.fiscal_year_mode = parsed.data.fiscal_year_mode;
+  }
 
   const supabase = getServiceSupabase();
-  const { error } = await supabase.rpc('admin_update_settings', {
+  const rpcArgs: Record<string, unknown> = {
     p_center_id: centerId,
     p_settings: settingsPayload,
     p_actor_id: caller.userId,
-  });
+  };
+  if (parsed.data.fiscal_year_mode !== undefined) {
+    rpcArgs.p_fiscal_year_mode = parsed.data.fiscal_year_mode;
+  }
+  const { error } = await feesRpc(supabase)('admin_update_settings', rpcArgs);
 
   if (error) {
     return new Response(JSON.stringify({ error: error.message }), { status: 422 });

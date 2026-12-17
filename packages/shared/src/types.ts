@@ -14,6 +14,9 @@ export type UserRole = 'super_admin' | 'owner' | 'admin' | 'staff';
 
 export type CenterStatus = 'active' | 'suspended' | 'archived';
 
+/** Reporting-year mode for period ranges (Plan 026, CLT-D-053 Q9). */
+export type FiscalYearMode = 'calendar' | 'bd_fiscal';
+
 export interface CenterDto {
   id: string;
   centerNumber: number;
@@ -69,11 +72,51 @@ export interface PayableDto {
   centerId: string;
   code: string;
   name: string;
-  kind: 'vat' | 'method_charge';
+  kind: 'vat' | 'method_charge' | 'commission';
   methodId?: string | null;
   dueDay: number;
   remindDaysBefore: number;
   active: boolean;
+}
+
+/** One center-configurable expense category (table `expense_heads`, Plan 026). */
+export interface ExpenseHeadDto {
+  id: string;
+  centerId: string;
+  code: string;
+  name: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+/** One immutable operating expense entry (table `expense_entries`, Plan 026). */
+export interface ExpenseEntryDto {
+  id: string;
+  centerId: string;
+  expenseNumber: string;
+  expenseHeadId: string;
+  entryDate: string;
+  amountPoisha: string;
+  vatPoisha: string;
+  methodId: string;
+  rateProfileId: string;
+  chargeBp: number;
+  chargePoisha: string;
+  totalOutflowPoisha: string;
+  remark: string;
+  txnRef?: string | null;
+  status: 'active' | 'voided' | 'superseded';
+  voidRequestedBy?: string | null;
+  voidRequestedAt?: string | null;
+  voidRequestReason?: string | null;
+  voidedBy?: string | null;
+  voidedAt?: string | null;
+  voidReason?: string | null;
+  supersedesId?: string | null;
+  supersededAt?: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SettlementDto {

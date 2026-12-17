@@ -158,6 +158,7 @@ export interface EntrySnapshot {
   methodId: string;
   grossPoisha: string;
   vatPoisha: string;
+  commissionPoisha: string;
   businessChargePoisha: string;
   customerChargePoisha: string;
 }
@@ -218,6 +219,7 @@ export async function previewEntryImpact(
             method_id,
             gross_poisha::text     AS gross_poisha,
             vat_poisha::text       AS vat_poisha,
+            commission_poisha::text AS commission_poisha,
             business_charge_poisha::text AS business_charge_poisha,
             customer_charge_poisha::text AS customer_charge_poisha
        FROM entries
@@ -236,6 +238,7 @@ export async function previewEntryImpact(
     methodId: String(row.method_id),
     grossPoisha: String(row.gross_poisha),
     vatPoisha: String(row.vat_poisha),
+    commissionPoisha: String(row.commission_poisha ?? '0'),
     businessChargePoisha: String(row.business_charge_poisha),
     customerChargePoisha: String(row.customer_charge_poisha),
   };
@@ -243,10 +246,10 @@ export async function previewEntryImpact(
   const scope: ImpactScope = { centerId: input.centerId, month: monthOf(entry.entryDate) };
   const { dataVersion, snapshot } = await computeDataVersion(db, scope);
 
-  // Settlement streams the entry feeds: the center's VAT payable for the month, and the
-  // method-charge payable for the entry's own method. `generate_monthly_settlements`
-  // sums `vat_poisha` into the first and `business_charge_poisha` into the second, and
-  // only for entries whose status is active.
+  // Settlement streams the entry feeds: the center's VAT payable, the commission
+  // payable and the method-charge payable for the entry's own method.
+  // `generate_monthly_settlements` sums `vat_poisha`, `commission_poisha` and
+  // `business_charge_poisha` respectively, only for active entries.
   const settlementRows = await db.query(
     `SELECT s.id, s.payable_id, p.kind::text AS kind, p.method_id,
             s.expected_poisha::text AS expected_poisha,
@@ -268,6 +271,7 @@ export async function previewEntryImpact(
   const contributionFor = (kind: string, methodId: string | null): bigint => {
     if (!wasActive) return 0n;
     if (kind === 'vat') return BigInt(entry.vatPoisha);
+    if (kind === 'commission') return BigInt(entry.commissionPoisha);
     if (kind === 'method_charge' && methodId === entry.methodId) {
       return BigInt(entry.businessChargePoisha);
     }

@@ -176,7 +176,11 @@ export const GET: RequestHandler = async (event) => {
     const { data: monthCloses, error: mcErr } = await monthClosesQuery;
     if (mcErr) throw mcErr;
 
-    let settingsQuery = supabase.from('app_settings').select('*');
+    let settingsQuery = supabase
+      .from('app_settings')
+      .select(
+        'center_id, timezone, currency, locale, net_label, reconcile_tolerance_poisha, fee_upcoming_notice_day, fee_last_payment_day, fiscal_year_mode, updated_at',
+      );
     if (effectiveCenterId) {
       settingsQuery = settingsQuery.eq('center_id', effectiveCenterId);
     } else {
@@ -338,6 +342,29 @@ export const GET: RequestHandler = async (event) => {
       .limit(500);
     if (clErr) throw new Error(clErr.message);
     responsePayload.communicationLogs = communicationLogs ?? [];
+
+    // Plan 026: expense heads and entries ride along so the expense ledger works offline.
+    const expenseHeads = await selectRows<Record<string, unknown>>(
+      supabase,
+      'expense_heads',
+      effectiveCenterId,
+      'sort_order',
+    );
+    const rawExpenseEntries = await selectRows<Record<string, unknown>>(
+      supabase,
+      'expense_entries',
+      effectiveCenterId,
+      'entry_date',
+    );
+    responsePayload.expenseHeads = expenseHeads;
+    responsePayload.expenseEntries = rawExpenseEntries.map((row) => ({
+      ...row,
+      expense_number: String(row.expense_number ?? '0'),
+      amount_poisha: String(row.amount_poisha ?? '0'),
+      vat_poisha: String(row.vat_poisha ?? '0'),
+      charge_poisha: String(row.charge_poisha ?? '0'),
+      total_outflow_poisha: String(row.total_outflow_poisha ?? '0'),
+    }));
 
     if (caller.role === 'admin' || caller.role === 'owner' || caller.role === 'super_admin') {
       let profilesQuery = supabase.from('profiles').select('id, full_name, role, active');

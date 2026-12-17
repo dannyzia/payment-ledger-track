@@ -10,6 +10,8 @@ import {
   type CachedFeeDue,
   type CachedMessageTemplate,
   type CachedCommunicationLog,
+  type CachedExpenseHead,
+  type LocalExpenseEntry,
 } from '$lib/db';
 import { studentFromPull, upsertLocalStudent } from '$lib/db/students';
 import { getOrGenerateDeviceId } from '$lib/auth/device';
@@ -155,7 +157,7 @@ export interface PullResponseDto {
   }>;
   payables?: Array<{
     id: string;
-    kind: 'vat' | 'method_charge';
+    kind: 'vat' | 'method_charge' | 'commission';
     code?: string | null;
     method_id?: string | null;
     name: string;
@@ -260,6 +262,45 @@ export interface PullResponseDto {
     sent_by?: string | null;
     sent_at: string;
     created_at?: string | null;
+  }>;
+  /** Plan 026 §4: expense heads and entries for the offline expense ledger. */
+  expenseHeads?: Array<{
+    id: string;
+    center_id?: string | null;
+    code: string;
+    name: string;
+    sort_order: number;
+    active: boolean;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }>;
+  expenseEntries?: Array<{
+    id: string;
+    center_id?: string | null;
+    expense_number?: string | number | null;
+    expense_head_id: string;
+    entry_date: string;
+    amount_poisha?: string | number | null;
+    vat_poisha?: string | number | null;
+    method_id: string;
+    rate_profile_id: string;
+    charge_bp?: number | null;
+    charge_poisha?: string | number | null;
+    total_outflow_poisha?: string | number | null;
+    remark: string;
+    txn_ref?: string | null;
+    status: 'active' | 'voided' | 'superseded';
+    void_requested_by?: string | null;
+    void_requested_at?: string | null;
+    void_request_reason?: string | null;
+    voided_by?: string | null;
+    voided_at?: string | null;
+    void_reason?: string | null;
+    supersedes_id?: string | null;
+    superseded_at?: string | null;
+    created_by: string;
+    created_at: string;
+    updated_at?: string | null;
   }>;
 }
 
@@ -545,7 +586,78 @@ export async function executeIncrementalPull(): Promise<void> {
               : 20,
           fee_last_payment_day:
             Number.isInteger(lastDay) && lastDay >= 1 && lastDay <= 28 ? lastDay : 10,
+          fiscal_year_mode:
+            data.settings.fiscal_year_mode === 'bd_fiscal' ? 'bd_fiscal' : 'calendar',
           updated_at: (data.settings.updated_at as string) ?? new Date().toISOString(),
+        });
+      }
+
+      // Plan 026 §4 (CLT-T-129): cache expense heads and hydrate the expense ledger.
+      if (Array.isArray(data.expenseHeads)) {
+        const rows: CachedExpenseHead[] = data.expenseHeads.map((head) => ({
+          id: head.id,
+          center_id: head.center_id ?? undefined,
+          code: head.code,
+          name: head.name,
+          sort_order: head.sort_order,
+          active: Boolean(head.active),
+          created_at: head.created_at ?? undefined,
+          updated_at: head.updated_at ?? undefined,
+        }));
+        await db.transaction('rw', db.expenseHeads, async () => {
+          await db.expenseHeads.clear();
+          if (rows.length > 0) await db.expenseHeads.bulkPut(rows);
+        });
+      }
+
+      if (Array.isArray(data.expenseEntries)) {
+        const rows: LocalExpenseEntry[] = data.expenseEntries.map((entry) => ({
+          id: entry.id,
+          center_id: entry.center_id ?? undefined,
+          local_id: `#EXP-${entry.id.substring(0, 6).toUpperCase()}`,
+          expense_number:
+            entry.expense_number === undefined || entry.expense_number === null
+              ? undefined
+              : String(entry.expense_number),
+          expense_head_id: entry.expense_head_id,
+          entry_date: entry.entry_date,
+          amount_poisha: String(entry.amount_poisha ?? '0'),
+          vat_poisha: String(entry.vat_poisha ?? '0'),
+          method_id: entry.method_id,
+          rate_profile_id: entry.rate_profile_id,
+          charge_bp:
+            entry.charge_bp === undefined || entry.charge_bp === null ? 0 : entry.charge_bp,
+          charge_poisha: String(entry.charge_poisha ?? '0'),
+          total_outflow_poisha: String(entry.total_outflow_poisha ?? '0'),
+          remark: entry.remark,
+          txn_ref: entry.txn_ref ?? null,
+          status: entry.status,
+          void_requested_by: entry.void_requested_by ?? null,
+          void_requested_at: entry.void_requested_at ?? null,
+          void_request_reason: entry.void_request_reason ?? null,
+          voided_by: entry.voided_by ?? null,
+          voided_at: entry.voided_at ?? null,
+          void_reason: entry.void_reason ?? null,
+          supersedes_id: entry.supersedes_id ?? null,
+          superseded_at: entry.superseded_at ?? null,
+          created_by: entry.created_by,
+          created_at: entry.created_at,
+          updated_at: entry.updated_at ?? undefined,
+          sync_status: 'synced',
+          sync_error: null,
+        }));
+        const serverIds = new Set(rows.map((row) => row.id));
+        await db.transaction('rw', db.expenseEntries, async () => {
+          // Preserve pending/rejected local work unless the server returned that id,
+          // in which case the authoritative server row wins.
+          const preserved = (await db.expenseEntries.toArray()).filter(
+            (row) =>
+              (row.sync_status === 'pending' || row.sync_status === 'rejected') &&
+              !serverIds.has(row.id),
+          );
+          await db.expenseEntries.clear();
+          if (rows.length > 0) await db.expenseEntries.bulkPut(rows);
+          if (preserved.length > 0) await db.expenseEntries.bulkPut(preserved);
         });
       }
 

@@ -103,6 +103,8 @@ async function clearDatabase(database: typeof db): Promise<void> {
     database.feeDues.clear(),
     database.messageTemplates.clear(),
     database.communicationLogs.clear(),
+    database.expenseHeads.clear(),
+    database.expenseEntries.clear(),
   ]);
 }
 
@@ -868,6 +870,34 @@ describe('Cached config pruning and pull consistency (CLT-R-026, CLT-T-079)', ()
         created_at: '2026-12-01T00:00:00.000Z',
       },
     ]);
+    await db.expenseHeads.put({
+      id: 'exp-head-old',
+      center_id: 'center-old',
+      code: 'rent',
+      name: 'Rent',
+      sort_order: 10,
+      active: true,
+    });
+    await db.expenseEntries.put({
+      id: 'exp-old',
+      center_id: 'center-old',
+      local_id: '#EXP-OLD',
+      expense_number: '7',
+      expense_head_id: 'exp-head-old',
+      entry_date: '2026-12-01',
+      amount_poisha: '100000',
+      vat_poisha: '0',
+      method_id: 'm-cash',
+      rate_profile_id: 'rp-old',
+      charge_bp: 0,
+      charge_poisha: '0',
+      total_outflow_poisha: '100000',
+      remark: 'Rent',
+      status: 'active',
+      created_by: 'user-1',
+      created_at: '2026-12-01T00:00:00.000Z',
+      sync_status: 'synced',
+    });
 
     await clearSuperCenterCache();
 
@@ -876,6 +906,8 @@ describe('Cached config pruning and pull consistency (CLT-R-026, CLT-T-079)', ()
     expect(await db.feeDues.toArray()).toHaveLength(0);
     expect(await db.messageTemplates.toArray()).toHaveLength(0);
     expect(await db.communicationLogs.toArray()).toHaveLength(0);
+    expect(await db.expenseHeads.toArray()).toHaveLength(0);
+    expect(await db.expenseEntries.toArray()).toHaveLength(0);
     expect((await db.localStudents.toArray()).map((s) => s.id)).toEqual(['stu-pending']);
   });
 });
