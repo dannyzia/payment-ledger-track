@@ -704,8 +704,13 @@
             class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-[var(--surface)] px-3 text-[var(--ink)]"
             bind:value={editOwnerEmail}
             placeholder="owner@example.com"
-            required
+            required={Boolean(editingCenter?.owner_email)}
           />
+          {#if !editingCenter?.owner_email}
+            <span class="text-xs text-[var(--muted)]"
+              >Optional — this center currently has no owner assigned.</span
+            >
+          {/if}
         </label>
 
         <label class="flex flex-col gap-1 text-sm">

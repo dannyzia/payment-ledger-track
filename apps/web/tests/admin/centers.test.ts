@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import type { RequestEvent } from '@sveltejs/kit';
 
 /**
@@ -495,6 +496,49 @@ describe('PATCH /api/v1/admin/super/centers/[id]', () => {
     expect(audit.center_id).toBe(FIXTURE.MHK);
     expect((audit.before as { status: string }).status).toBe('active');
     expect((audit.after as { status: string }).status).toBe('suspended');
+  });
+
+  it('archives an owner-less centre without an owner payload or GoTrue calls', async () => {
+    const response = await centerRoute.PATCH(
+      requestEvent(
+        {
+          name: 'Rampura',
+          legalEntityName: 'Rampura Learning Centre',
+          address: 'Rampura, Dhaka',
+          phone: '+8801700000002',
+          binNumber: null,
+          tradeLicense: null,
+          status: 'archived',
+        },
+        { id: FIXTURE.RMP },
+      ),
+    );
+    expect(response.status).toBe(200);
+
+    const body = (await response.json()) as {
+      center: { status: string };
+      ownerUpdated: boolean;
+      ownerError: string | null;
+    };
+    expect(body.center.status).toBe('archived');
+    expect(body.ownerUpdated).toBe(false);
+    expect(body.ownerError).toBeNull();
+
+    expect(state.audit).toHaveLength(1);
+    expect(state.audit[0].action).toBe('center.update');
+    expect(state.audit[0].center_id).toBe(FIXTURE.RMP);
+    expect((state.audit[0].after as { status: string }).status).toBe('archived');
+    expect(state.adminCalls).toHaveLength(0);
+  });
+
+  it('keeps the edit modal owner email optional for owner-less centres', () => {
+    const source = readFileSync(
+      new URL('../../src/routes/(app)/admin/super/centers/+page.svelte', import.meta.url),
+      'utf8',
+    );
+    const input = source.match(/bind:value=\{editOwnerEmail\}[\s\S]*?\/>/)?.[0] ?? '';
+    expect(input).toContain('required={Boolean(editingCenter?.owner_email)}');
+    expect(input).not.toMatch(/\srequired(?:\s|\/?>)/);
   });
 
   it('refuses a status change from a role without the platform capability', async () => {
