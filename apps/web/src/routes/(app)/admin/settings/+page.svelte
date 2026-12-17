@@ -6,6 +6,7 @@
   import Chip from '$lib/ui/Chip.svelte';
   import { authFetch } from '$lib/api/client';
   import { adminFetchError } from '$lib/api/offline';
+  import { db } from '$lib/db';
   import { messages } from '$lib/i18n/messages';
   import { MESSAGE_TOKENS, renderMessageTemplate } from '$lib/dues/templates';
 
@@ -18,6 +19,7 @@
     sync_retention_days: number;
     fee_upcoming_notice_day: number;
     fee_last_payment_day: number;
+    fiscal_year_mode: 'calendar' | 'bd_fiscal';
   }
 
   type TemplateChannel = 'sms' | 'email' | 'whatsapp';
@@ -42,6 +44,7 @@
     sync_retention_days: 90,
     fee_upcoming_notice_day: 20,
     fee_last_payment_day: 10,
+    fiscal_year_mode: 'calendar',
   });
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- read in template via svelte compile (CLT-D-013)
   let loading = $state(true);
@@ -112,6 +115,8 @@
             sync_retention_days: 90,
             fee_upcoming_notice_day: Number(data.settings.fee_upcoming_notice_day ?? 20),
             fee_last_payment_day: Number(data.settings.fee_last_payment_day ?? 10),
+            fiscal_year_mode:
+              data.settings.fiscal_year_mode === 'bd_fiscal' ? 'bd_fiscal' : 'calendar',
           };
         }
       } else {
@@ -138,12 +143,34 @@
           reconcile_tolerance_poisha: settings.reconcile_tolerance_poisha,
           fee_upcoming_notice_day: settings.fee_upcoming_notice_day,
           fee_last_payment_day: settings.fee_last_payment_day,
+          fiscal_year_mode: settings.fiscal_year_mode,
         }),
       });
 
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.message || err.error || 'Failed to save settings');
+      }
+
+      // Keep the offline cache in step so the Reports "This Year" preset updates now.
+      try {
+        const cachedRows = await db.appSettings.toArray();
+        const existing = cachedRows[0];
+        const cachePatch = {
+          net_label: settings.net_label.trim(),
+          reconcile_tolerance_poisha: String(settings.reconcile_tolerance_poisha),
+          fee_upcoming_notice_day: settings.fee_upcoming_notice_day,
+          fee_last_payment_day: settings.fee_last_payment_day,
+          fiscal_year_mode: settings.fiscal_year_mode,
+          updated_at: new Date().toISOString(),
+        };
+        if (existing) {
+          await db.appSettings.put({ ...existing, ...cachePatch });
+        } else {
+          await db.appSettings.put({ id: true, ...cachePatch });
+        }
+      } catch {
+        // Cache update is best-effort; the server already saved the setting.
       }
 
       successMessage = 'Application settings updated successfully.';
@@ -299,6 +326,33 @@
         </div>
         <p class="text-[11px] text-[var(--muted)] mt-1">
           Default 100 poisha (৳1.00) tolerance for automated Mode A statement matches.
+        </p>
+      </div>
+    </div>
+
+    <div class="border-t border-black/10 dark:border-white/10 pt-6">
+      <h2 class="text-base font-semibold text-[var(--ink)] mb-1">
+        Fiscal Year ("This Year" Reports)
+      </h2>
+      <p class="text-xs text-[var(--muted)] mb-4">
+        Controls the first month of the "This Year" period preset in Reports.
+      </p>
+      <div class="max-w-md">
+        <label
+          for="fiscal-year-mode"
+          class="block text-xs font-semibold uppercase tracking-wider text-[var(--muted)] mb-1"
+          >Fiscal Year Mode</label
+        >
+        <select
+          id="fiscal-year-mode"
+          bind:value={settings.fiscal_year_mode}
+          class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+        >
+          <option value="calendar">Calendar Year (January–December)</option>
+          <option value="bd_fiscal">Bangladesh Fiscal Year (July–June)</option>
+        </select>
+        <p class="text-[11px] text-[var(--muted)] mt-1">
+          Calendar starts in January. Bangladesh Fiscal Year starts in July and ends in June.
         </p>
       </div>
     </div>

@@ -7,12 +7,13 @@
   import Chip from '$lib/ui/Chip.svelte';
   import { authFetch } from '$lib/api/client';
   import { adminFetchError } from '$lib/api/offline';
+  import { messages } from '$lib/i18n/messages';
 
   interface Payable {
     id: string;
     code: string;
     name: string;
-    kind: 'vat' | 'method_charge';
+    kind: 'vat' | 'method_charge' | 'commission';
     method_id: string | null;
     method_name?: string;
     due_day: number;
@@ -32,7 +33,7 @@
   let currentId = $state<string | null>(null);
   let payableCode = $state('');
   let payableName = $state('');
-  let payableKind = $state<'vat' | 'method_charge'>('vat');
+  let payableKind = $state<'vat' | 'method_charge' | 'commission'>('vat');
   let payableMethodId = $state<string | null>(null);
   let dueDay = $state(15);
   let remindDaysBefore = $state(3);
@@ -79,6 +80,14 @@
     showModal = true;
   }
 
+  function onKindChange() {
+    if (payableKind === 'commission') {
+      if (!payableName.trim()) payableName = messages.payables.commission;
+      if (!payableCode.trim()) payableCode = 'commission_payable';
+    }
+    if (payableKind !== 'method_charge') payableMethodId = null;
+  }
+
   function openEditModal(p: Payable) {
     isEditing = true;
     currentId = p.id;
@@ -111,7 +120,7 @@
         code: payableCode.toLowerCase().trim(),
         name: payableName.trim(),
         kind: payableKind,
-        method_id: payableKind === 'vat' ? null : payableMethodId,
+        method_id: payableKind === 'method_charge' ? payableMethodId : null,
         due_day: dueDay,
         remind_days_before: remindDaysBefore,
         active: payableActive,
@@ -175,8 +184,18 @@
         {#each payables as p (p.id)}
           <tr class="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
             <td class="py-3 px-4">
-              <Chip variant={p.kind === 'vat' ? 'vat' : 'default'}>
-                {p.kind === 'vat' ? 'VAT Authority' : (p.method_name ?? 'Method Charge')}
+              <Chip
+                variant={p.kind === 'vat'
+                  ? 'vat'
+                  : p.kind === 'commission'
+                    ? 'commission'
+                    : 'default'}
+              >
+                {p.kind === 'vat'
+                  ? 'VAT Authority'
+                  : p.kind === 'commission'
+                    ? messages.payables.commission
+                    : (p.method_name ?? 'Method Charge')}
               </Chip>
             </td>
             <td class="py-3 px-4 font-mono text-xs font-medium text-[var(--ink)]">{p.code}</td>
@@ -224,11 +243,13 @@
       <select
         id="payable-kind-select"
         bind:value={payableKind}
+        onchange={onKindChange}
         disabled={isEditing}
         class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm disabled:opacity-50"
       >
         <option value="vat">VAT (National Board of Revenue / Authority)</option>
         <option value="method_charge">Payment Method Charge (Bank / Merchant Gateway)</option>
+        <option value="commission">Commission ({messages.payables.commission})</option>
       </select>
     </div>
 

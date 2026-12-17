@@ -2,7 +2,7 @@
 
 - **Plan Identifier:** `CLT-PLAN-026`
 - **Revision:** 1.0 — 2026-12-17
-- **Status:** `Not Implemented`
+- **Status:** `Implemented — pending Zero-Trust audit (CLT-T-131)`
 - **Dependencies:** `024` (`Implemented` / `382640e`), `025` (`Implemented` / `2e8091d`), Owner Decisions `CLT-D-053` (`Q9=A`, `Q10=A`, `Q11=A`)
 - **Authoritative Sources:** `docs/plans/dp-ledger-track-student-fees-plan.md` (§3.7–§3.8, §4, §7 Phase 3, §9 Q9–Q11), `AGENTS.md`, `docs/orchestration/DECISIONS.md` (`CLT-D-053`)
 
@@ -172,3 +172,11 @@ Lock hierarchy extension:
 2. **Step 2 (`CLT-T-129`, API & Offline Sync):** Expenses/Heads APIs, extended Admin/Sync APIs, Dexie v5 expense cache + pre-pull flush + `clearSuperCenterCache()`, API & client tests.
 3. **Step 3 (`CLT-T-130`, UI, Reports & Demo Seed):** `/expenses`, `/admin/expense-heads`, `/admin/payables`, `/admin/settings`, 5-tab `/reports` + pure TypeScript cashflow/report aggregators + exports + EN/BN i18n + demo seed + gate-parity tests.
 4. **Zero-Trust Audits & Rollout (`CLT-T-131` -> Scratch Prod-Dump Drill -> Staging Live Smoke -> `ZIA-APPROVED:`).**
+
+---
+
+## 7. Implementation Summary
+
+- **Step 1 (`CLT-T-128`, Database & Tests, commit `77cad55`):** Added Plan 026; migrations `20261217000022_expenses_commission_and_fiscal.sql` and `20261217000023_expenses_and_commission_rpcs.sql` (30 base tables, 20 center-write-guarded tables, `expense_heads`, `expense_entries`, `commission` payable seed, `fiscal_year_mode`, re-issued settlement/statement/settings RPCs and new expense RPCs); updated repo table/guard/bootstrap/demo-reset contracts; added DB tests.
+- **Step 2 (`CLT-T-129`, API & Offline Sync, commit `c5cb61d`):** Shared expense/payable types and pure expense/period helpers; API routes `/api/v1/expenses`, `/api/v1/expenses/[id]/{request-void,void,supersede}`, `/api/v1/admin/expense-heads`; extended `/api/v1/admin/payables`, `/api/v1/admin/settings`, `/api/v1/sync/pull` and `impact-preview` for `commission`, `fiscal_year_mode`, expense heads and expenses; Dexie v5 expense tables, offline save/flush, pre-pull flush and cache clearing; API and client tests.
+- **Step 3 (`CLT-T-130`, UI, Reports & Demo Seed, this commit):** Pure `lib/reports/phase3.ts` aggregators (Revenue by Type, Expense by Type, Cash Flow monthly series, Bank & Statement Reconciliation) with `BigInt` money and Phase 3 CSV/XLSX exports; `/expenses` offline-first form + ledger with request-void/void/supersede; `/admin/expense-heads`; `/admin/payables` commission stream; `/admin/settings` fiscal year mode; `/settlements` commission badges/descriptions; upgraded 5-tab `/reports` hub with period presets and fiscal-year-aware `This Year`; nav, EN/BN i18n, gate-parity declarations and Demo seed/reset-safe synthetic expenses with commission settlement.

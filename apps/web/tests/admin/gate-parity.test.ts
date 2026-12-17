@@ -213,6 +213,39 @@ const DECLARED: Declared[] = [
     },
   },
   {
+    file: 'routes/(app)/expenses/+page.svelte',
+    capability: 'entry.create',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/expenses',
+      expected: ['staff', 'admin', 'owner'],
+      strict: false,
+      note: 'route also admits an aal2 super_admin supplying centerId',
+    },
+  },
+  {
+    file: 'routes/(app)/expenses/+page.svelte',
+    capability: 'entry.void',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/expenses/[id]/void',
+      expected: ['admin', 'owner'],
+      strict: false,
+      note: 'void/supersede buttons; void and supersede routes also admit an aal2 super_admin',
+    },
+  },
+  {
+    file: 'routes/(app)/admin/expense-heads/+page.svelte',
+    capability: 'settings.manage',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/admin/expense-heads',
+      expected: ['admin', 'owner'],
+      strict: false,
+      note: 'GET also admits staff for center reads; POST/PATCH are admin/owner and aal2 super_admin',
+    },
+  },
+  {
     file: 'lib/ui/EntryDetailDrawer.svelte',
     capability: 'entry.void',
     coverage: {

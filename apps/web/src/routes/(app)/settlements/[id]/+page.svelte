@@ -16,6 +16,7 @@
     type CachedPaymentMethod,
   } from '$lib/db';
   import { session } from '$lib/auth/session.svelte';
+  import { messages } from '$lib/i18n/messages';
   import { supabase } from '$lib/supabase/client';
   import { formatPoishaToBdt } from '@clt/shared';
   import { liveQuery } from 'dexie';
@@ -44,6 +45,12 @@
     !isMonthClosed ||
       (settlement ? BigInt(settlement.paid_poisha) < BigInt(settlement.expected_poisha) : false),
   );
+
+  function kindDescription(kind: CachedPayable['kind']): string {
+    if (kind === 'vat') return messages.payables.vatDescription;
+    if (kind === 'commission') return messages.payables.commissionDescription;
+    return messages.payables.methodChargeDescription;
+  }
 
   function getChipVariant(
     code?: string,
@@ -212,12 +219,18 @@
           class="tab-caps px-2 py-1 rounded-full text-[10px] bg-[var(--c-vat-bg)] text-[var(--c-vat)] border border-[var(--c-vat)]"
           >VAT</span
         >
+      {:else if payable?.kind === 'commission'}
+        <Chip variant="commission">{messages.payables.commissionShort}</Chip>
       {:else if method}
         <Chip variant={getChipVariant(method.code)}>
           {method.code}
         </Chip>
       {/if}
     </CouponHead>
+
+    {#if payable}
+      <p class="text-xs text-[var(--muted)] mb-4">{kindDescription(payable.kind)}</p>
+    {/if}
 
     <div class="mb-6 flex flex-wrap items-center justify-end gap-2">
       <Button variant="default" onclick={() => goto('/settlements')}>← Back to Settlements</Button>

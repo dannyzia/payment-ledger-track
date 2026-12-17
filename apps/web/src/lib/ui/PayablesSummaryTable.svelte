@@ -4,6 +4,7 @@
   import type { MethodChargeSummary } from '$lib/reports/aggregates';
   import type { CachedPayable, CachedPaymentMethod, CachedSettlement } from '$lib/db';
   import { formatPoishaToBdt } from '@clt/shared';
+  import { messages } from '$lib/i18n/messages';
 
   interface Props {
     selectedMonth: string; // YYYY-MM
@@ -12,6 +13,9 @@
     settlements: CachedSettlement[];
     monthlyVatPoisha: bigint;
     monthlyVatEntryCount: number;
+    /** Plan 026: BRAC Kumon commission accrued on active entries in the month. */
+    monthlyCommissionPoisha?: bigint | undefined;
+    monthlyCommissionEntryCount?: number | undefined;
     methodCharges: MethodChargeSummary[];
     ondrilldown?: (methodId?: string) => void;
   }
@@ -23,6 +27,8 @@
     settlements,
     monthlyVatPoisha,
     monthlyVatEntryCount,
+    monthlyCommissionPoisha = 0n,
+    monthlyCommissionEntryCount = 0,
     methodCharges,
     ondrilldown,
   }: Props = $props();
@@ -32,7 +38,7 @@
   interface PayableDisplayRow {
     id: string;
     name: string;
-    kind: 'vat' | 'method_charge';
+    kind: 'vat' | 'method_charge' | 'commission';
     methodCode?: string | undefined;
     entryCount: number;
     expectedPoisha: bigint;
@@ -88,7 +94,35 @@
       drillDownMethodId: undefined,
     });
 
-    // 2. Method Charge Payables (PRD §8.3, §10)
+    // 2. BRAC Kumon Commission Payable Stream (Plan 026 §1, Q11=A)
+    const commissionPayable = payables.find((p) => p.kind === 'commission');
+    const commissionSettlement = settlements.find(
+      (s) => s.month === monthFirstDay && s.payable_id === (commissionPayable?.id ?? 'commission'),
+    );
+    let commissionStatus =
+      commissionSettlement?.status ?? (monthlyCommissionPoisha === 0n ? 'not_applicable' : 'due');
+    let commissionSubtext: string | undefined;
+    if (
+      commissionSettlement?.status === 'paid' &&
+      monthlyCommissionPoisha > BigInt(commissionSettlement.expected_poisha)
+    ) {
+      commissionStatus = 'partly_paid';
+      const diff = monthlyCommissionPoisha - BigInt(commissionSettlement.expected_poisha);
+      commissionSubtext = `+${formatPoishaToBdt(diff)} unsynced`;
+    }
+
+    rows.push({
+      id: commissionPayable?.id ?? 'commission-system-stream',
+      name: commissionPayable?.name ?? messages.payables.commission,
+      kind: 'commission',
+      entryCount: monthlyCommissionEntryCount,
+      expectedPoisha: monthlyCommissionPoisha,
+      status: commissionStatus,
+      statusSubtext: commissionSubtext,
+      drillDownMethodId: undefined,
+    });
+
+    // 3. Method Charge Payables (PRD §8.3, §10)
     // Iterate over all active method payables first to guarantee complete coverage
     const coveredMethodIds = new Set<string>();
 
@@ -208,6 +242,8 @@
                 <div class="flex items-center gap-2">
                   {#if row.kind === 'vat'}
                     <Chip variant="vat">VAT</Chip>
+                  {:else if row.kind === 'commission'}
+                    <Chip variant="commission">{messages.payables.commissionShort}</Chip>
                   {:else if row.methodCode}
                     <Chip variant={getChipVariant(row.methodCode)}>
                       {row.methodCode}
