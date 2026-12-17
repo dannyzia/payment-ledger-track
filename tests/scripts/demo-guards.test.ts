@@ -10,7 +10,7 @@ import {
   LOCAL_STACK_FLAG,
   type DemoConfig,
 } from '../../scripts/demo/seed.ts';
-import { emptyBuckets, run as runReset } from '../../scripts/demo/reset.ts';
+import { emptyBuckets, run as runReset, WIPE_TABLES } from '../../scripts/demo/reset.ts';
 
 /**
  * The demo reset deletes rows with no center predicate. Two things stand between it
@@ -226,7 +226,27 @@ describe('demo-reset workflow and missing Storage buckets', () => {
     } as unknown as SupabaseClient;
 
     await expect(emptyBuckets(admin)).resolves.toBe(0);
-    expect(list).toHaveBeenCalledTimes(2);
+    expect(list).toHaveBeenCalledTimes(3);
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('demo reset wipes Plan 024/025 child tables in FK-safe order', () => {
+  it('orders communication_log -> fee_dues -> entries -> students -> roll_counters -> message_templates', () => {
+    const index = (table: string): number => WIPE_TABLES.indexOf(table as never);
+    for (const table of [
+      'communication_log',
+      'fee_dues',
+      'entries',
+      'students',
+      'roll_counters',
+      'message_templates',
+    ]) {
+      expect(index(table)).toBeGreaterThanOrEqual(0);
+    }
+    expect(index('communication_log')).toBeLessThan(index('fee_dues'));
+    expect(index('fee_dues')).toBeLessThan(index('entries'));
+    expect(index('entries')).toBeLessThan(index('students'));
+    expect(index('message_templates')).toBeLessThan(index('audit_log'));
   });
 });

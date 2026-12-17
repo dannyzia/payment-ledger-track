@@ -53,6 +53,7 @@ const {
   pruneReplacedProfiles,
   pruneReplacedSettlements,
   pruneReplacedStatements,
+  clearSuperCenterCache,
 } = await import('./prune');
 const { executeIncrementalPull, resetSuperCenterCache, invalidateInFlightPull } =
   await import('$lib/sync/pull');
@@ -96,6 +97,12 @@ async function clearDatabase(database: typeof db): Promise<void> {
     database.statementLines.clear(),
     database.meta.clear(),
     database.appSettings.clear(),
+    database.localStudents.clear(),
+    database.feeHeads.clear(),
+    database.feeHeadRates.clear(),
+    database.feeDues.clear(),
+    database.messageTemplates.clear(),
+    database.communicationLogs.clear(),
   ]);
 }
 
@@ -777,5 +784,98 @@ describe('Cached config pruning and pull consistency (CLT-R-026, CLT-T-079)', ()
     expect(await db.entries.toArray()).toHaveLength(0);
     expect(await db.methods.toArray()).toHaveLength(0);
     expect(memoryLocalStorage.getItem('clt_server_cursor')).toBeNull();
+  });
+
+  it('clearSuperCenterCache clears Plan 025 stores and synced students while keeping pending students', async () => {
+    await db.feeHeads.put({
+      id: 'head-old',
+      code: 'TUITION_1',
+      name: 'Tuition 1',
+      kind: 'tuition',
+      active: true,
+      sort_order: 1,
+    });
+    await db.feeHeadRates.put({
+      id: 'rp-old:head-old',
+      rate_profile_id: 'rp-old',
+      fee_head_id: 'head-old',
+      amount_poisha: '250000',
+      vat_mode: 'manual',
+      vat_bp: 0,
+      vat_poisha: '0',
+      commission_bp: 4200,
+    });
+    await db.feeDues.put({
+      id: 'due-old',
+      center_id: 'center-old',
+      student_id: 'stu-synced',
+      fee_head_id: 'head-old',
+      period_month: '2026-12-01',
+      amount_poisha: '250000',
+      due_date: '2026-12-01',
+      last_payment_date: '2026-12-10',
+      upcoming_from: '2026-11-20',
+      is_one_time_half_month: false,
+      status: 'pending',
+      created_by: 'user-1',
+      created_at: '2026-11-20T00:00:00.000Z',
+      updated_at: '2026-11-20T00:00:00.000Z',
+    });
+    await db.messageTemplates.put({
+      id: 'tmpl-old',
+      center_id: 'center-old',
+      channel: 'sms',
+      language: 'en',
+      body: 'Hello',
+    });
+    await db.communicationLogs.bulkPut([
+      {
+        id: 'log-pending',
+        center_id: 'center-old',
+        channel: 'sms',
+        sent_at: '2026-12-01T00:00:00.000Z',
+        sync_status: 'pending',
+      },
+      {
+        id: 'log-synced',
+        center_id: 'center-old',
+        channel: 'call',
+        sent_at: '2026-12-01T00:00:00.000Z',
+        sync_status: 'synced',
+      },
+    ]);
+    await db.localStudents.bulkPut([
+      {
+        id: 'stu-synced',
+        roll_no: 'DP-S001',
+        name: 'Synced Student',
+        guardian_name: 'Guardian',
+        guardian_phone_1: '01711000001',
+        enrolled_on: '2026-12-01',
+        status: 'active',
+        sync_status: 'synced',
+        created_at: '2026-12-01T00:00:00.000Z',
+      },
+      {
+        id: 'stu-pending',
+        roll_no: null,
+        name: 'Pending Student',
+        guardian_name: 'Guardian',
+        guardian_phone_1: '01711000002',
+        enrolled_on: '2026-12-01',
+        status: 'active',
+        sync_status: 'pending',
+        created_at: '2026-12-01T00:00:00.000Z',
+      },
+    ]);
+
+    await clearSuperCenterCache();
+
+    expect(await db.feeHeads.toArray()).toHaveLength(0);
+    expect(await db.feeHeadRates.toArray()).toHaveLength(0);
+    expect(await db.feeDues.toArray()).toHaveLength(0);
+    expect(await db.messageTemplates.toArray()).toHaveLength(0);
+    expect(await db.communicationLogs.toArray()).toHaveLength(0);
+    expect((await db.localStudents.toArray()).map((s) => s.id)).toEqual(['stu-pending']);
   });
 });

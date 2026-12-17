@@ -46,8 +46,15 @@ import { computeJcsSha256 } from '../../apps/web/src/lib/sync/canonical.ts';
 
 const { Client } = pg;
 
-dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+/**
+ * Loads `.env.local` and `.env` for the CLI entrypoints only. Importing this module
+ * (tests, `reset.ts`) must not mutate `process.env`, because DB tests read
+ * `DATABASE_URL` and an import-time load would point them at a hosted project.
+ */
+export function loadDemoEnv(): void {
+  dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
+  dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+}
 
 /** Same fixed UUID scripts/seed-recon-month.ts uses, so repeat runs share a device. */
 const FIXTURE_DEVICE_ID = '00000000-0000-4000-8000-000000000001';
@@ -267,6 +274,16 @@ function dhakaToday(): string {
 
 function dhakaMonthStart(): string {
   return `${dhakaToday().slice(0, 7)}-01`;
+}
+
+/** First day of the month after the current Asia/Dhaka month. */
+function nextMonthStart(): string {
+  const [yearPart, monthPart] = dhakaToday().slice(0, 7).split('-');
+  const year = Number(yearPart);
+  const month = Number(monthPart);
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  return `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}-01`;
 }
 
 function poisha(decimal: string): bigint {
@@ -971,6 +988,65 @@ async function ensureStatement(
   return { created: true };
 }
 
+/**
+ * Plan 025 §5.4: generate current-month and next-month dues so the demo shows a mix
+ * of Green Done, Red Pending and Upcoming, then log one synthetic parent reminder.
+ * Idempotent: generation skips existing dues and the log is matched by center/channel.
+ */
+async function ensureDuesAndCommunications(
+  client: pg.Client,
+  centerId: string,
+  ownerId: string,
+  students: SeedStudent[],
+): Promise<{ created: number; skipped: number; logged: boolean }> {
+  // A demo reset wipes `message_templates`; recreate the 6 default EN/BN templates
+  // before any reminder is generated or logged. Idempotent on a seeded centre.
+  await client.query('select fn_seed_message_templates($1::uuid)', [centerId]);
+
+  let created = 0;
+  let skipped = 0;
+
+  for (const month of [dhakaMonthStart(), nextMonthStart()]) {
+    const result = await client.query<{
+      result: { createdCount?: number; skippedCount?: number } | null;
+    }>(`select rpc_generate_monthly_dues($1::uuid, $2::date, $3::uuid) as result`, [
+      centerId,
+      month,
+      ownerId,
+    ]);
+    const counts = result.rows[0]?.result;
+    created += Number(counts?.createdCount ?? 0);
+    skipped += Number(counts?.skippedCount ?? 0);
+  }
+
+  let logged = false;
+  const existing = await client.query<{ id: string }>(
+    `select id from communication_log where center_id = $1 and channel = 'sms' limit 1`,
+    [centerId],
+  );
+  if (!existing.rowCount) {
+    const student = students[0];
+    if (student) {
+      const due = await client.query<{ id: string }>(
+        `select id from fee_dues
+         where center_id = $1 and student_id = $2
+         order by period_month asc, created_at asc limit 1`,
+        [centerId, student.id],
+      );
+      const dueId = due.rows[0]?.id;
+      if (dueId) {
+        await client.query(
+          `select rpc_log_communication($1::uuid, $2::uuid, $3::uuid, 'sms', 'en', $4::uuid)`,
+          [centerId, student.id, dueId, ownerId],
+        );
+        logged = true;
+      }
+    }
+  }
+
+  return { created, skipped, logged };
+}
+
 export interface SeedSummary {
   centerId: string;
   ownerId: string;
@@ -978,6 +1054,9 @@ export interface SeedSummary {
   already: number;
   statementCreated: boolean;
   runner: 'deleted' | 'kept';
+  duesCreated: number;
+  duesSkipped: number;
+  communicationLogged: boolean;
 }
 
 export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<SeedSummary> {
@@ -1024,6 +1103,12 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
   count('fee entries filed', feeEntries.filed);
   count('fee entries already present', feeEntries.already);
 
+  step('dues and communications');
+  const dues = await ensureDuesAndCommunications(client, centerId, ownerId, students);
+  count('dues created', dues.created);
+  count('dues already present', dues.skipped);
+  count('communication logged', dues.logged ? 1 : 0);
+
   step('statement');
   const statement = await ensureStatement(client, centerId, ownerId);
   count('statements created', statement.created ? 1 : 0);
@@ -1035,10 +1120,14 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
     already: entries.already,
     statementCreated: statement.created,
     runner,
+    duesCreated: dues.created,
+    duesSkipped: dues.skipped,
+    communicationLogged: dues.logged,
   };
 }
 
 async function main(): Promise<void> {
+  loadDemoEnv();
   const config = readConfig();
   const client = new Client({ connectionString: config.databaseUrl });
   await client.connect();

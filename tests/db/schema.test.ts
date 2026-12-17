@@ -59,6 +59,15 @@ describe('Database Schema, Security, and Invariant Tests', () => {
       );
       await seedClient.query(`ALTER TABLE entries DISABLE TRIGGER trg_entries_immutability`);
       await seedClient.query(`DELETE FROM sync_ops`);
+      await seedClient.query(
+        `ALTER TABLE communication_log DISABLE TRIGGER trg_communication_log_immutable`,
+      );
+      await seedClient.query(`DELETE FROM communication_log`);
+      await seedClient.query(
+        `ALTER TABLE communication_log ENABLE TRIGGER trg_communication_log_immutable`,
+      );
+      await seedClient.query(`DELETE FROM fee_dues`);
+      await seedClient.query(`DELETE FROM message_templates`);
       await seedClient.query(`DELETE FROM entries`);
       await seedClient.query(`DELETE FROM method_rates`);
       await seedClient.query(`DELETE FROM rate_profiles`);
@@ -144,6 +153,11 @@ describe('Database Schema, Security, and Invariant Tests', () => {
       ALTER TABLE settlement_payments ENABLE TRIGGER trg_settlement_payments_immutable;
       DELETE FROM settlements;
       DELETE FROM sync_ops;
+      ALTER TABLE communication_log DISABLE TRIGGER trg_communication_log_immutable;
+      DELETE FROM communication_log;
+      ALTER TABLE communication_log ENABLE TRIGGER trg_communication_log_immutable;
+      DELETE FROM fee_dues;
+      DELETE FROM message_templates;
       DELETE FROM entry_reconciliation_exceptions;
       DELETE FROM month_close_events;
       DELETE FROM month_closes;
@@ -167,11 +181,14 @@ describe('Database Schema, Security, and Invariant Tests', () => {
 
   // --- SECTION 1: Gate 1, RLS & Privileges Proofs ---
 
-  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 25 public tables', async () => {
+  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 28 public tables', async () => {
     const expectedTables = [
       'app_releases',
       'centers',
       'center_counters',
+      'fee_dues',
+      'message_templates',
+      'communication_log',
       'fee_head_rates',
       'fee_heads',
       'roll_counters',
@@ -209,7 +226,7 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 & Test #45 Proof: Direct writes are revoked on all 20 tables from anon and authenticated at runtime', async () => {
+  it('Gate 1 & Test #45 Proof: Direct writes are revoked on all 28 tables from anon and authenticated at runtime', async () => {
     // 1. Catalog privilege check: zero write privileges
     const res = await pool.query(
       `
@@ -244,19 +261,30 @@ describe('Database Schema, Security, and Invariant Tests', () => {
         ),
       ).rejects.toThrow(/permission denied|row-level security/i);
       await wClient.query('RESET ROLE');
+
+      // 4. Runtime execution check: the three Plan 025 tables reject authenticated writes
+      await wClient.query('SET ROLE authenticated');
+      for (const probe of [
+        `INSERT INTO fee_dues (center_id, student_id, fee_head_id, period_month, amount_poisha, due_date, last_payment_date, upcoming_from, created_by) VALUES ('${CENTER_ID}', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', '2026-10-01', 100, '2026-10-01', '2026-10-10', '2026-09-20', '${OWNER_ID}')`,
+        `INSERT INTO message_templates (center_id, channel, language, body) VALUES ('${CENTER_ID}', 'sms', 'en', 'probe')`,
+        `INSERT INTO communication_log (center_id, student_id, channel, recipient, sent_by) VALUES ('${CENTER_ID}', '00000000-0000-0000-0000-000000000001', 'call', '01700000000', '${OWNER_ID}')`,
+      ]) {
+        await expect(wClient.query(probe)).rejects.toThrow(/permission denied|row-level security/i);
+      }
+      await wClient.query('RESET ROLE');
     } finally {
       wClient.release();
     }
   });
 
-  it('Gate 1 Proof: All 25 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
+  it('Gate 1 Proof: All 28 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
     const res = await pool.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname != 'clt_test_schema'
     `);
-    expect(res.rows.length).toBe(25);
+    expect(res.rows.length).toBe(28);
     for (const row of res.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
       expect(row.relforcerowsecurity, `${row.relname} must have FORCE RLS`).toBe(true);

@@ -89,8 +89,8 @@ describe('center suspension', () => {
     db = new Client({ connectionString: testDatabaseUrl() });
     await db.connect();
 
-    await seedCenter(SUSPENDED_ID, 'SUS', 'Suspended Center');
-    await seedCenter(ARCHIVED_ID, 'ARC', 'Archived Center');
+    await seedCenter(SUSPENDED_ID, 'TSUSP1', 'Suspended Center');
+    await seedCenter(ARCHIVED_ID, 'TARCH1', 'Archived Center');
 
     await db.query(
       "insert into auth.users (id, email) values ($1, 'suspension.tester@clt.local') on conflict (id) do nothing",
@@ -195,8 +195,8 @@ describe('center write enforcement', () => {
     wdb = new Client({ connectionString: testDatabaseUrl() });
     await wdb.connect();
 
-    await seedCenter(WRITE_SUSPENDED_ID, 'WSU', 'Withheld Writes', wdb);
-    await seedCenter(WRITE_ARCHIVED_ID, 'WAR', 'Archived Writes', wdb);
+    await seedCenter(WRITE_SUSPENDED_ID, 'TWSUS1', 'Withheld Writes', wdb);
+    await seedCenter(WRITE_ARCHIVED_ID, 'TWARC1', 'Archived Writes', wdb);
 
     // Rows seeded while the centers are still active, so the later refusals are about the
     // status and not about a missing fixture.
@@ -255,8 +255,11 @@ describe('center write enforcement', () => {
     expect(result.rows.map((r) => r.table_name)).toEqual([
       'app_settings',
       'center_counters',
+      'communication_log',
       'entries',
       'entry_reconciliation_exceptions',
+      'fee_dues',
+      'message_templates',
       'method_rates',
       'month_close_events',
       'month_closes',

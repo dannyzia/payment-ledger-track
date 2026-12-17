@@ -26,7 +26,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { assertDemoDatabase, readConfig, safeError, seedDemo, type DemoConfig } from './seed.ts';
+import {
+  assertDemoDatabase,
+  loadDemoEnv,
+  readConfig,
+  safeError,
+  seedDemo,
+  type DemoConfig,
+} from './seed.ts';
 
 const { Client } = pg;
 
@@ -34,9 +41,16 @@ const { Client } = pg;
  * Children first. `center_counters` is the only table that cascades from `centers`,
  * so everything below `centers` has to go in this order. Kept tables: `centers`,
  * `profiles`, `payment_methods`, `method_rates`, `payables`, `rate_profiles`,
- * `app_settings`, `center_counters`.
+ * `app_settings`, `center_counters`, `fee_heads`, `fee_head_rates`, `app_releases`.
+ *
+ * Plan 024/025 children go first so demo students, roll numbers, dues, message
+ * templates and communication rows are re-created clean instead of accumulating:
+ * `communication_log` references `fee_dues` and `students`; `fee_dues` references
+ * `entries` and `students`; `entries` references `students` and `devices`.
  */
-const WIPE_TABLES = [
+export const WIPE_TABLES = [
+  'communication_log',
+  'fee_dues',
   'statement_lines',
   'statement_payables',
   'settlement_payments',
@@ -47,11 +61,14 @@ const WIPE_TABLES = [
   'statements',
   'sync_ops',
   'entries',
+  'students',
+  'roll_counters',
+  'message_templates',
   'devices',
   'audit_log',
 ] as const;
 
-const STORAGE_BUCKETS = ['receipts', 'statements'] as const;
+const STORAGE_BUCKETS = ['receipts', 'statements', 'student-photos'] as const;
 
 function step(name: string): void {
   console.log(`== ${name}`);
@@ -176,7 +193,7 @@ async function assertTriggersEnabled(
   };
 }
 
-async function wipeLedger(client: pg.Client): Promise<Record<string, number>> {
+export async function wipeLedger(client: pg.Client): Promise<Record<string, number>> {
   const deleted: Record<string, number> = {};
   await disableTriggers(client);
   try {
@@ -273,6 +290,7 @@ export async function run(config: DemoConfig, deps?: ResetDeps): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  loadDemoEnv();
   // readConfig owns every target check: the project-ref allowlist, the pooler
   // requirement, and the DEMO_LOCAL_STACK escape hatch that pins a local run to
   // e2e/supabase on loopback and is refused on a CI runner.

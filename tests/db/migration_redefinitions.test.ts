@@ -100,6 +100,16 @@ const REISSUED: Record<
       ["'rate_profile.clone'", 'the clone is audited as rate_profile.clone (20261120000013)'],
     ],
   },
+  admin_update_settings: {
+    requires: [
+      ['fee_upcoming_notice_day', 'the due schedule notice day is editable (20261216000021)'],
+      ['fee_last_payment_day', 'the due schedule last payment day is editable (20261216000021)'],
+      [
+        'reconcile_tolerance_poisha',
+        'existing tolerance setting stays backward compatible (20261029000005)',
+      ],
+    ],
+  },
 };
 
 /** The file whose body must be the one that survives for the seat-aware push RPC. */

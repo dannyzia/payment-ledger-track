@@ -16,7 +16,7 @@ const { Client } = pg;
  * particular file:
  *
  *   - the seat may void through the push RPC and supersede through its own RPC;
- *   - the write guard is installed on all fifteen tenant tables, and it refuses a
+ *   - the write guard is installed on all eighteen tenant tables, and it refuses a
  *     withheld center's insert even when the caller never goes through a route;
  *   - the retention sweep leaves a withheld center's queued rows alone.
  */
@@ -50,12 +50,15 @@ const SNAPSHOT = {
   rateProfileId: RATE,
 };
 
-/** The fifteen tables 20261114000009 installs a write guard on. */
+/** The eighteen guarded tenant tables. */
 const GUARDED_TABLES = [
   'app_settings',
   'center_counters',
+  'communication_log',
   'entries',
   'entry_reconciliation_exceptions',
+  'fee_dues',
+  'message_templates',
   'method_rates',
   'month_close_events',
   'month_closes',
@@ -367,7 +370,7 @@ describe('Late migrations keep their intent on a clean database', () => {
     expect(created.rows[0].created_by).toBe(SEAT);
   });
 
-  it('the write guard is installed on exactly the fifteen tenant tables', async () => {
+  it('the write guard is installed on exactly the eighteen tenant tables', async () => {
     const triggers = await db.query(`
       SELECT c.relname AS table_name
       FROM pg_trigger t

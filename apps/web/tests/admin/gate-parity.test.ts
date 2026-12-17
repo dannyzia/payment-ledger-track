@@ -407,7 +407,26 @@ const DECLARED: Declared[] = [
     coverage: {
       kind: 'shell',
       expected: ['staff', 'admin', 'owner'],
-      reason: '/entries/new, the screen staff use all day',
+      reason: '/entries/new and /pending, the screens staff use all day',
+    },
+  },
+  {
+    file: 'routes/(app)/pending/+page.svelte',
+    capability: 'entry.create',
+    coverage: {
+      kind: 'shell',
+      expected: ['staff', 'admin', 'owner'],
+      reason:
+        'one-time half-month due and payment hand-off, matching the half-month route role set',
+    },
+  },
+  {
+    file: 'routes/(app)/pending/+page.svelte',
+    capability: 'settings.manage',
+    coverage: {
+      kind: 'shell',
+      expected: ['admin', 'owner'],
+      reason: 'generate month dues and waive, matching the admin/owner route guards',
     },
   },
   {

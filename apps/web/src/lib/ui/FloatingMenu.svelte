@@ -149,9 +149,15 @@
       >
         {messages.menu.ledger}
       </a>
-      <!-- Plan 024: the student register is a center destination for every role that
-           may record a fee (the mobile menu keeps its own copy of the links). -->
+      <!-- Plan 024/025: the student register and monthly dues are center destinations
+           for every role that may record a fee (the mobile menu keeps its own copy). -->
       {#if hasCenterCapability(role, 'entry.create')}
+        <a
+          href="/pending"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.pending}
+        </a>
         <a
           href="/students"
           class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"

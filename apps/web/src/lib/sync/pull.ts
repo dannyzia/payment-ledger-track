@@ -7,6 +7,9 @@ import {
   type CachedProfile,
   type CachedSettlement,
   type CachedStatement,
+  type CachedFeeDue,
+  type CachedMessageTemplate,
+  type CachedCommunicationLog,
 } from '$lib/db';
 import { studentFromPull, upsertLocalStudent } from '$lib/db/students';
 import { getOrGenerateDeviceId } from '$lib/auth/device';
@@ -212,6 +215,51 @@ export interface PullResponseDto {
     reason: string;
     resolution_status: 'pending' | 'resolved' | 'discarded';
     created_at: string;
+  }>;
+  /** Plan 025 §5.3: dues, templates and recent communication attempts for offline use. */
+  feeDues?: Array<{
+    id: string;
+    center_id?: string | null;
+    student_id: string;
+    fee_head_id: string;
+    period_month: string;
+    amount_poisha: string | number;
+    due_date: string;
+    last_payment_date: string;
+    upcoming_from: string;
+    is_one_time_half_month: boolean;
+    status: 'pending' | 'paid' | 'waived';
+    paid_entry_id?: string | null;
+    paid_at?: string | null;
+    waived_by?: string | null;
+    waive_reason?: string | null;
+    waived_at?: string | null;
+    created_by?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }>;
+  messageTemplates?: Array<{
+    id: string;
+    center_id?: string | null;
+    channel: 'sms' | 'email' | 'whatsapp';
+    language: 'en' | 'bn';
+    subject?: string | null;
+    body: string;
+    updated_by?: string | null;
+    created_at?: string | null;
+    updated_at?: string | null;
+  }>;
+  communicationLogs?: Array<{
+    id: string;
+    center_id?: string | null;
+    student_id?: string | null;
+    due_id?: string | null;
+    channel: 'call' | 'sms' | 'email' | 'whatsapp';
+    language?: 'en' | 'bn' | null;
+    recipient?: string | null;
+    sent_by?: string | null;
+    sent_at: string;
+    created_at?: string | null;
   }>;
 }
 
@@ -484,12 +532,92 @@ export async function executeIncrementalPull(): Promise<void> {
       }
 
       if (data.settings) {
+        const upcomingDay = Number(data.settings.fee_upcoming_notice_day);
+        const lastDay = Number(data.settings.fee_last_payment_day);
         // String key 'true' conforms strictly to W3C IndexedDB spec key requirements
         await db.appSettings.put({
           id: 'true',
           net_label: (data.settings.net_label as string) ?? 'Net after deductions',
           reconcile_tolerance_poisha: (data.settings.reconcile_tolerance_poisha as string) ?? '100',
+          fee_upcoming_notice_day:
+            Number.isInteger(upcomingDay) && upcomingDay >= 1 && upcomingDay <= 28
+              ? upcomingDay
+              : 20,
+          fee_last_payment_day:
+            Number.isInteger(lastDay) && lastDay >= 1 && lastDay <= 28 ? lastDay : 10,
           updated_at: (data.settings.updated_at as string) ?? new Date().toISOString(),
+        });
+      }
+
+      // Plan 025 (CLT-T-121): offline cache for /pending and parent communication.
+      // Each delivered list replaces its table so deleted or stale rows do not linger.
+      if (Array.isArray(data.feeDues)) {
+        const rows: CachedFeeDue[] = data.feeDues.map((due) => ({
+          id: due.id,
+          center_id: due.center_id ?? undefined,
+          student_id: due.student_id,
+          fee_head_id: due.fee_head_id,
+          period_month: due.period_month,
+          amount_poisha: String(due.amount_poisha ?? '0'),
+          due_date: due.due_date,
+          last_payment_date: due.last_payment_date,
+          upcoming_from: due.upcoming_from,
+          is_one_time_half_month: Boolean(due.is_one_time_half_month),
+          status: due.status,
+          paid_entry_id: due.paid_entry_id ?? null,
+          paid_at: due.paid_at ?? null,
+          waived_by: due.waived_by ?? null,
+          waive_reason: due.waive_reason ?? null,
+          waived_at: due.waived_at ?? null,
+          created_by: due.created_by ?? null,
+          created_at: due.created_at ?? undefined,
+          updated_at: due.updated_at ?? undefined,
+        }));
+        await db.transaction('rw', db.feeDues, async () => {
+          await db.feeDues.clear();
+          if (rows.length > 0) await db.feeDues.bulkPut(rows);
+        });
+      }
+
+      if (Array.isArray(data.messageTemplates)) {
+        const rows: CachedMessageTemplate[] = data.messageTemplates.map((template) => ({
+          id: template.id,
+          center_id: template.center_id ?? undefined,
+          channel: template.channel,
+          language: template.language,
+          subject: template.subject ?? null,
+          body: template.body,
+          updated_by: template.updated_by ?? null,
+          created_at: template.created_at ?? undefined,
+          updated_at: template.updated_at ?? undefined,
+        }));
+        await db.transaction('rw', db.messageTemplates, async () => {
+          await db.messageTemplates.clear();
+          if (rows.length > 0) await db.messageTemplates.bulkPut(rows);
+        });
+      }
+
+      if (Array.isArray(data.communicationLogs)) {
+        const rows: CachedCommunicationLog[] = data.communicationLogs.map((log) => ({
+          id: log.id,
+          center_id: log.center_id ?? undefined,
+          student_id: log.student_id ?? undefined,
+          due_id: log.due_id ?? null,
+          channel: log.channel,
+          language: log.language ?? null,
+          recipient: log.recipient ?? undefined,
+          sent_by: log.sent_by ?? undefined,
+          sent_at: log.sent_at,
+          created_at: log.created_at ?? undefined,
+          sync_status: 'synced',
+        }));
+        await db.transaction('rw', db.communicationLogs, async () => {
+          const pending = (await db.communicationLogs.toArray()).filter(
+            (row) => row.sync_status === 'pending',
+          );
+          await db.communicationLogs.clear();
+          if (rows.length > 0) await db.communicationLogs.bulkPut(rows);
+          if (pending.length > 0) await db.communicationLogs.bulkPut(pending);
         });
       }
 

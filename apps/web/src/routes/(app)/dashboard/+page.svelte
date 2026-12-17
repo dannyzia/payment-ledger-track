@@ -5,6 +5,7 @@
   import StaffDashboard from '$lib/ui/dashboards/StaffDashboard.svelte';
   import AdminDashboard from '$lib/ui/dashboards/AdminDashboard.svelte';
   import OwnerDashboard from '$lib/ui/dashboards/OwnerDashboard.svelte';
+  import DuesSummaryCard from '$lib/ui/DuesSummaryCard.svelte';
 
   const userDisplayName = $derived(session.user?.fullName ?? 'Counter Staff');
 
@@ -33,5 +34,12 @@
     <AdminDashboard />
   {:else}
     <StaffDashboard userId={session.user.id} userName={userDisplayName} />
+  {/if}
+
+  <!-- Plan 025 §5.4: a center-scoped session gets the upcoming & pending dues card. -->
+  {#if session.user?.centerId}
+    <div class="mt-6">
+      <DuesSummaryCard />
+    </div>
   {/if}
 </div>

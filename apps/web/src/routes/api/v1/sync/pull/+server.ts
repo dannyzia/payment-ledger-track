@@ -4,6 +4,7 @@ import { getServiceSupabase } from '$lib/server/supabase';
 import { getDbPool } from '$lib/server/db';
 import { checkRateLimit, getSafeClientIp } from '$lib/server/ratelimit';
 import { PULL_ENTRIES_SQL } from '$lib/server/pull-query';
+import { looseFrom } from '$lib/server/loose-db';
 
 /**
  * Plan 024 tables (`fee_heads`, `fee_head_rates`, `students`) are not in the
@@ -312,6 +313,31 @@ export const GET: RequestHandler = async (event) => {
     responsePayload.monthCloses = monthCloses;
     responsePayload.feeHeads = feeHeads;
     responsePayload.students = students;
+
+    // Plan 025: dues, message templates and recent communication attempts ride
+    // along with the metadata so `/pending` and the communication drawer work offline.
+    let feeDuesQuery = looseFrom(supabase, 'fee_dues').select('*');
+    if (effectiveCenterId) feeDuesQuery = feeDuesQuery.eq('center_id', effectiveCenterId);
+    const { data: rawFeeDues, error: fdErr } = await feeDuesQuery;
+    if (fdErr) throw new Error(fdErr.message);
+    responsePayload.feeDues = ((rawFeeDues ?? []) as Array<Record<string, unknown>>).map((row) => ({
+      ...row,
+      amount_poisha: String(row.amount_poisha ?? '0'),
+    }));
+
+    let templatesQuery = looseFrom(supabase, 'message_templates').select('*');
+    if (effectiveCenterId) templatesQuery = templatesQuery.eq('center_id', effectiveCenterId);
+    const { data: messageTemplates, error: mtErr } = await templatesQuery.order('channel');
+    if (mtErr) throw new Error(mtErr.message);
+    responsePayload.messageTemplates = messageTemplates ?? [];
+
+    let logsQuery = looseFrom(supabase, 'communication_log').select('*');
+    if (effectiveCenterId) logsQuery = logsQuery.eq('center_id', effectiveCenterId);
+    const { data: communicationLogs, error: clErr } = await logsQuery
+      .order('sent_at', { ascending: false })
+      .limit(500);
+    if (clErr) throw new Error(clErr.message);
+    responsePayload.communicationLogs = communicationLogs ?? [];
 
     if (caller.role === 'admin' || caller.role === 'owner' || caller.role === 'super_admin') {
       let profilesQuery = supabase.from('profiles').select('id, full_name, role, active');
