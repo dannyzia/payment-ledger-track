@@ -46,8 +46,15 @@ import { computeJcsSha256 } from '../../apps/web/src/lib/sync/canonical.ts';
 
 const { Client } = pg;
 
-dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+/**
+ * Loads `.env.local` and `.env` for the CLI entrypoints only. Importing this module
+ * (tests, `reset.ts`) must not mutate `process.env`, because DB tests read
+ * `DATABASE_URL` and an import-time load would point them at a hosted project.
+ */
+export function loadDemoEnv(): void {
+  dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
+  dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+}
 
 /** Same fixed UUID scripts/seed-recon-month.ts uses, so repeat runs share a device. */
 const FIXTURE_DEVICE_ID = '00000000-0000-4000-8000-000000000001';
@@ -992,6 +999,10 @@ async function ensureDuesAndCommunications(
   ownerId: string,
   students: SeedStudent[],
 ): Promise<{ created: number; skipped: number; logged: boolean }> {
+  // A demo reset wipes `message_templates`; recreate the 6 default EN/BN templates
+  // before any reminder is generated or logged. Idempotent on a seeded centre.
+  await client.query('select fn_seed_message_templates($1::uuid)', [centerId]);
+
   let created = 0;
   let skipped = 0;
 
@@ -1116,6 +1127,7 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
 }
 
 async function main(): Promise<void> {
+  loadDemoEnv();
   const config = readConfig();
   const client = new Client({ connectionString: config.databaseUrl });
   await client.connect();

@@ -34,6 +34,8 @@ create table fee_dues (
   updated_at timestamptz not null default now(),
   unique (center_id, id),
   unique (center_id, student_id, period_month),
+  -- Test-teardown only: app routes never delete students (withdrawn via status); direct DELETE is revoked/RLS-blocked
+  -- and communication_log FKs still block deletion whenever communication rows exist.
   constraint fk_fee_dues_student foreign key (center_id, student_id)
     references students (center_id, id) on delete cascade,
   constraint fk_fee_dues_head foreign key (center_id, fee_head_id)

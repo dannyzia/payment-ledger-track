@@ -205,6 +205,18 @@ export async function clearSuperCenterCache(database: CosmoDatabase = db): Promi
     database.settlementPayments.clear(),
     database.statements.clear(),
     database.statementLines.clear(),
+    database.feeHeads.clear(),
+    database.feeHeadRates.clear(),
+    database.feeDues.clear(),
+    database.messageTemplates.clear(),
+    database.communicationLogs.clear(),
+    pruneStaleRows(
+      database.localStudents,
+      (s) => s.id,
+      [],
+      undefined,
+      (s) => s.sync_status === 'synced',
+    ),
   ]);
 
   await database.meta.put({

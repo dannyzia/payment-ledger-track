@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import pg from 'pg';
 import { ensureTestDatabase, testDatabaseUrl } from './helpers/test-db';
+import { wipeLedger } from '../../scripts/demo/reset.ts';
 
 const { Pool } = pg;
 
@@ -1138,6 +1139,138 @@ describe('Dues, message templates and communication log', () => {
     } finally {
       await verifyClient.query('ROLLBACK').catch(() => undefined);
       verifyClient.release();
+    }
+  });
+
+  it('wipeLedger deletes Plan 024/025 child tables in FK-safe order, re-enables triggers, and allows template reseed', async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      // Dues for C, then a paid fee entry so fee_dues references entries.
+      await client.query('select rpc_generate_monthly_dues($1, $2::date, $3)', [
+        C,
+        '2027-09-01',
+        OWNER,
+      ]);
+      const headRow = await client.query(
+        `select id from fee_heads where center_id = $1 and code = 'TUITION_1'`,
+        [C],
+      );
+      const headId = headRow.rows[0].id as string;
+      const rateRow = await client.query(
+        `select amount_poisha from fee_head_rates
+         where center_id = $1 and rate_profile_id = $2 and fee_head_id = $3`,
+        [C, PROFILE, headId],
+      );
+      const gross = BigInt(rateRow.rows[0].amount_poisha);
+      const payload = entryPayload({
+        headId,
+        studentId: STU_A1,
+        periodMonth: '2027-09-01',
+        txnRef: 'DUE-WIPE-1',
+        entryDate: '2027-09-05',
+        gross,
+      });
+      const pushed = await client.query(
+        'select rpc_push_sync_op($1, $2, $3, $4, $5::jsonb) as out',
+        [C, DEVICE, OWNER, 'owner', JSON.stringify([op('create_entry', payload)])],
+      );
+      expect(pushed.rows[0].out.results[0]).toMatchObject({ status: 'ok' });
+
+      const dueRow = await client.query(
+        `select id from fee_dues
+         where center_id = $1 and student_id = $2 and period_month = '2027-09-01'`,
+        [C, STU_A1],
+      );
+      const dueId = dueRow.rows[0].id as string;
+      await client.query('select * from rpc_log_communication($1,$2,$3,$4,$5,$6)', [
+        C,
+        STU_A1,
+        dueId,
+        'sms',
+        'en',
+        OWNER,
+      ]);
+      await client.query(
+        `insert into roll_counters (center_id, day, next_seq) values ($1, '2027-09-01', 5)`,
+        [C],
+      );
+
+      const before = await client.query(`
+        select
+          (select count(*)::int from communication_log) as logs,
+          (select count(*)::int from fee_dues) as dues,
+          (select count(*)::int from entries) as entries,
+          (select count(*)::int from students) as students,
+          (select count(*)::int from roll_counters) as roll_counters,
+          (select count(*)::int from message_templates) as templates
+      `);
+      for (const [key, value] of Object.entries(before.rows[0])) {
+        expect(Number(value), `expected non-zero ${key} before wipe`).toBeGreaterThan(0);
+      }
+
+      const deleted = await wipeLedger(client);
+      for (const table of [
+        'communication_log',
+        'fee_dues',
+        'entries',
+        'students',
+        'roll_counters',
+        'message_templates',
+      ]) {
+        expect(deleted[table]).toBeGreaterThan(0);
+      }
+
+      const after = await client.query(`
+        select
+          (select count(*)::int from communication_log) as logs,
+          (select count(*)::int from fee_dues) as dues,
+          (select count(*)::int from entries) as entries,
+          (select count(*)::int from students) as students,
+          (select count(*)::int from roll_counters) as roll_counters,
+          (select count(*)::int from message_templates) as templates
+      `);
+      expect(after.rows[0]).toEqual({
+        logs: 0,
+        dues: 0,
+        entries: 0,
+        students: 0,
+        roll_counters: 0,
+        templates: 0,
+      });
+
+      // All user triggers are back on (wipeLedger asserted it internally too).
+      const triggers = await client.query(
+        `
+        select c.relname, coalesce(bool_and(t.tgenabled = 'O'), true) as enabled
+        from pg_class c
+        left join pg_trigger t on t.tgrelid = c.oid and not t.tgisinternal
+        where c.relname = any($1::text[]) and c.relkind = 'r'
+        group by c.relname
+      `,
+        [
+          [
+            'communication_log',
+            'fee_dues',
+            'entries',
+            'students',
+            'roll_counters',
+            'message_templates',
+          ],
+        ],
+      );
+      expect(triggers.rows.every((row) => row.enabled === true)).toBe(true);
+
+      await client.query('select fn_seed_message_templates($1)', [C]);
+      const reseeded = await client.query(
+        'select count(*)::int as n from message_templates where center_id = $1',
+        [C],
+      );
+      expect(reseeded.rows[0].n).toBe(6);
+    } finally {
+      await client.query('ROLLBACK').catch(() => undefined);
+      client.release();
     }
   });
 });
