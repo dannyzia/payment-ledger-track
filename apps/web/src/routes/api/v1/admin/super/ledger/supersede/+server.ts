@@ -47,6 +47,10 @@ const RPC_REASONS: Record<string, number> = {
   missing_txn_ref: 422,
   inactive_payment_method: 422,
   no_rate_profile_for_date: 422,
+  fee_head_rate_missing: 422,
+  fee_amount_override_reason_required: 422,
+  invalid_fee_shape: 422,
+  calc_mismatch: 422,
 };
 
 export const POST: RequestHandler = async (event) => {

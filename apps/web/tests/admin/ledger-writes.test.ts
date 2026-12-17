@@ -398,6 +398,29 @@ describe('POST /api/v1/admin/super/ledger/supersede (plan 023 step 11)', () => {
     expect(state.rollbacks).toBe(1);
   });
 
+  it.each([
+    'fee_head_rate_missing',
+    'fee_amount_override_reason_required',
+    'invalid_fee_shape',
+    'calc_mismatch',
+  ])('maps 422 %s from rpc_supersede_entry to HTTP 422 and rolls back', async (reason) => {
+    state.rpcThrows = `422 ${reason}`;
+
+    const response = await supersedeRoute.POST(
+      post({
+        centerId: FIXTURE.CENTER,
+        entryId: FIXTURE.ENTRY,
+        dataVersion: currentVersion(),
+        replacement,
+      }),
+    );
+
+    expect(response.status).toBe(422);
+    expect(((await response.json()) as { error: string }).error).toBe(reason);
+    expect(state.rollbacks).toBe(1);
+    expect(state.commits).toBe(0);
+  });
+
   it('refuses a replacement that moves the entry to another month', async () => {
     const response = await supersedeRoute.POST(
       post({
