@@ -32,6 +32,9 @@ let accessLogRows: Row[] = [];
 let accessLogReads = 0;
 let poolAccounts: Row[] = [];
 let poolGrants: Row[] = [];
+let mfaFactors: Array<{ id: string; factor_type: string; status: string }> = [];
+let mfaMetadata: Record<string, Record<string, unknown>> = {};
+let mfaDeletedFactorIds: string[] = [];
 
 function centerFor(role: Role, override?: string | null): string | null {
   if (override !== undefined) return override;
@@ -128,6 +131,24 @@ const fakeClient = {
         return { data: { user: null }, error: { message: 'invalid token' } };
       }
     },
+    admin: {
+      mfa: {
+        listFactors: async () => ({ data: { factors: mfaFactors }, error: null }),
+        deleteFactor: async ({ id }: { userId: string; id: string }) => {
+          mfaDeletedFactorIds.push(id);
+          mfaFactors = mfaFactors.filter((factor) => factor.id !== id);
+          return { data: null, error: null };
+        },
+      },
+      getUserById: async (id: string) => ({
+        data: { user: { id, app_metadata: mfaMetadata[id] ?? {} } },
+        error: null,
+      }),
+      updateUserById: async (id: string, payload: { app_metadata?: Record<string, unknown> }) => {
+        mfaMetadata[id] = { ...(payload.app_metadata ?? {}) };
+        return { data: { user: { id } }, error: null };
+      },
+    },
   },
   from: (table: string) => {
     if (table === 'profiles') {
@@ -181,6 +202,7 @@ const exportRoute = await import('../../src/routes/api/v1/franchisor/export/+ser
 const accountsRoute =
   await import('../../src/routes/api/v1/admin/super/franchisor/accounts/+server');
 const grantsRoute = await import('../../src/routes/api/v1/admin/super/franchisor/grants/+server');
+const securityRoute = await import('../../src/routes/api/v1/admin/super/security/+server');
 
 function apiEvent(
   path: string,
@@ -372,6 +394,9 @@ beforeEach(() => {
   ];
   poolAccounts = [];
   poolGrants = [];
+  mfaFactors = [];
+  mfaMetadata = {};
+  mfaDeletedFactorIds = [];
 });
 
 describe('franchisor read routes', () => {
@@ -692,6 +717,79 @@ describe('franchisor auth context (R6)', () => {
     const caller = await getCallerContext(apiEvent('/api/v1/auth/session'));
     expect(caller.role).toBe('super_admin');
     expect(caller.centerId).toBeNull();
+  });
+});
+
+describe('CLT-T-138r2 self-service security route', () => {
+  function securityCall(method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown) {
+    return outcome(() => {
+      const handler = (securityRoute as Record<string, unknown>)[method] as
+        ((event: RequestEvent) => Promise<Response> | Response) | undefined;
+      if (!handler) throw Object.assign(new Error('method missing'), { status: 405, body: {} });
+      return handler(
+        apiEvent('/api/v1/admin/super/security', method, body === undefined ? {} : { body }),
+      );
+    });
+  }
+
+  it('admits a franchisor to read its factor state and issue/consume recovery codes', async () => {
+    setCaller('franchisor', { centerId: null, aal: 'aal1' });
+
+    const initial = await securityCall('GET');
+    expect(initial.status).toBe(200);
+    expect(initial.body).toEqual({ factors: false, recoveryCodesRemaining: 0 });
+
+    // The browser enrols/challenges/verifies through GoTrue's own-session MFA calls;
+    // once a verified factor exists the route's POST is the server-side step.
+    mfaFactors = [{ id: 'factor-1', factor_type: 'totp', status: 'verified' }];
+    const listed = await securityCall('GET');
+    expect(listed.status).toBe(200);
+    expect(listed.body?.factors).toBe(true);
+
+    const issued = await securityCall('POST');
+    expect(issued.status).toBe(200);
+    const codes = issued.body?.codes as string[];
+    expect(codes).toHaveLength(10);
+    expect(mfaMetadata[FRANCHISOR_USER]?.mfa_recovery).toBeDefined();
+    expect(rpcCalls.map((call) => call.name)).toContain('log_audit_event');
+    const auditCall = rpcCalls.find((call) => call.name === 'log_audit_event');
+    expect(auditCall?.args.p_actor_id).toBe(FRANCHISOR_USER);
+
+    const recovered = await securityCall('PUT', { code: codes[0] });
+    expect(recovered.status).toBe(200);
+    expect(recovered.body).toEqual({ recovered: true, factorsCleared: 1 });
+    expect(mfaDeletedFactorIds).toEqual(['factor-1']);
+  });
+
+  it('still refuses owner, admin and staff on the security route', async () => {
+    for (const role of ['owner', 'admin', 'staff'] as const) {
+      setCaller(role);
+      for (const method of ['GET', 'POST', 'PUT'] as const) {
+        const result = await securityCall(
+          method,
+          method === 'PUT' ? { code: 'ABCD-EFGH-JKMN' } : undefined,
+        );
+        expect(result.status, `${role} reached ${method} security`).toBe(403);
+      }
+    }
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('keeps the seat security behavior unchanged', async () => {
+    setCaller('super_admin', { centerId: null, aal: 'aal2' });
+
+    const initial = await securityCall('GET');
+    expect(initial.status).toBe(200);
+    expect(initial.body).toEqual({ factors: false, recoveryCodesRemaining: 0 });
+
+    const withoutFactor = await securityCall('POST');
+    expect(withoutFactor.status).toBe(403);
+    expect(withoutFactor.message).toBe('factor_required');
+
+    mfaFactors = [{ id: 'factor-1', factor_type: 'totp', status: 'verified' }];
+    const issued = await securityCall('POST');
+    expect(issued.status).toBe(200);
+    expect((issued.body?.codes as string[]).length).toBe(10);
   });
 });
 

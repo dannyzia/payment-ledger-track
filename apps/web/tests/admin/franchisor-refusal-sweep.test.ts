@@ -183,7 +183,17 @@ const FRANCHISOR_GET_ROUTES = new Set([
   '/api/v1/franchisor/commission',
   '/api/v1/franchisor/access-log',
   '/api/v1/franchisor/export',
+  // CLT-T-138r2: the self-service security route now admits the franchisor so it can
+  // enrol its own TOTP factor and satisfy every franchisor route's aal2 gate.
+  '/api/v1/admin/super/security',
 ]);
+
+/**
+ * Mutating methods that are now franchisor-permitted (CLT-T-138r2). The security
+ * route is self-service for the caller's own factor/recovery state; every other
+ * mutating /api/v1 handler stays refused for a franchisor.
+ */
+const FRANCHISOR_MUTATING_EXEMPT = new Set(['/api/v1/admin/super/security']);
 
 let loaded: Array<{ file: string; path: string; module: Record<string, unknown> }> = [];
 
@@ -273,6 +283,7 @@ describe('franchisor refusal sweep (Plan 027 §4)', () => {
     let handlers = 0;
 
     for (const { path, module } of loaded) {
+      if (FRANCHISOR_MUTATING_EXEMPT.has(path)) continue;
       for (const [method, handler] of handlersOf(module, MUTATING_METHODS)) {
         handlers += 1;
         rpcCalls = [];

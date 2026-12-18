@@ -5,10 +5,16 @@
   import { securityReturnTarget } from '$lib/auth/security-return';
   import { supabase } from '$lib/supabase/client';
   import { session } from '$lib/auth/session.svelte';
+  import { isCenterScoped } from '$lib/capabilities';
+  import { messages } from '$lib/i18n/messages';
   import CouponHead from '$lib/ui/CouponHead.svelte';
 
   /**
    * Plan 023 step 6 — mandatory TOTP for the platform seat.
+   *
+   * CLT-T-138r2: the same screen is the franchisor's self-service enrolment path.
+   * Both roles enrol their own factor through GoTrue's own-session MFA calls; the
+   * server route is the only authority on what they may read and change.
    *
    * The browser side is convenience, not authority: a missing factor blocks the
    * panel here, and the token's `aal` claim blocks every `/api/v1/admin/super` route
@@ -16,6 +22,13 @@
    * stored only as hashes.
    */
   type Phase = 'loading' | 'enrol' | 'challenge' | 'codes' | 'done' | 'recover';
+
+  const labels = messages.security;
+  const role = $derived(session.user?.role ?? 'staff');
+  // Admitted callers are the platform seat and the head office (franchisor). The
+  // existing helper separates the platform seat from every other role; on this page
+  // that non-seat branch is the franchisor.
+  const isSeat = $derived(!isCenterScoped(role));
 
   let phase = $state<Phase>('loading');
   let busy = $state(false);
@@ -41,7 +54,7 @@
     errorMessage = '';
     const token = await accessToken();
     if (!token) {
-      errorMessage = 'No active session. Sign in again.';
+      errorMessage = labels.noSession;
       return;
     }
 
@@ -50,9 +63,7 @@
     });
     if (!res.ok) {
       errorMessage =
-        res.status === 403
-          ? 'This screen belongs to the platform seat only.'
-          : 'Could not read your 2FA state.';
+        res.status === 403 ? (isSeat ? labels.seatOnly : labels.accessDenied) : labels.loadFailed;
       phase = 'loading';
       return;
     }
@@ -113,7 +124,7 @@
 
       const { data, error } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
-        friendlyName: 'Super Admin',
+        friendlyName: isSeat ? labels.seatFriendlyName : labels.headOfficeFriendlyName,
         issuer: 'dp Ledger Track',
       });
       if (error) throw new Error(error.message);
@@ -122,7 +133,7 @@
       secret = data.totp.secret;
       phase = 'enrol';
     } catch (err: unknown) {
-      errorMessage = err instanceof Error ? err.message : 'Enrolment failed.';
+      errorMessage = err instanceof Error ? err.message : labels.enrolmentFailed;
     } finally {
       busy = false;
     }
@@ -130,7 +141,7 @@
 
   async function verifyCode(): Promise<void> {
     if (!factorId) {
-      errorMessage = 'No verified authenticator was found for this account. Use a recovery code.';
+      errorMessage = labels.noFactor;
       return;
     }
     busy = true;
@@ -152,7 +163,7 @@
       await session.refreshAssurance();
       await generateCodes();
     } catch (err: unknown) {
-      errorMessage = err instanceof Error ? err.message : 'That code was not accepted.';
+      errorMessage = err instanceof Error ? err.message : labels.codeRejected;
     } finally {
       busy = false;
     }
@@ -168,13 +179,13 @@
         headers: { Authorization: `Bearer ${token ?? ''}` },
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error((data.message as string) || 'Could not issue recovery codes.');
+      if (!res.ok) throw new Error((data.message as string) || labels.codesIssueFailed);
       recoveryCodes = (data.codes as string[]) ?? [];
       codesRemaining = recoveryCodes.length;
       savedConfirmed = false;
       phase = 'codes';
     } catch (err: unknown) {
-      errorMessage = err instanceof Error ? err.message : 'Could not issue recovery codes.';
+      errorMessage = err instanceof Error ? err.message : labels.codesIssueFailed;
       phase = 'done';
     } finally {
       busy = false;
@@ -199,20 +210,20 @@
       if (!res.ok) {
         throw new Error(
           res.status === 403
-            ? 'That recovery code is not valid or has already been used.'
-            : ((data.message as string) ?? 'Recovery failed.'),
+            ? labels.recoveryInvalid
+            : ((data.message as string) ?? labels.recoveryFailed),
         );
       }
       recoveryInput = '';
       codesRemaining = 0;
-      notice = 'Your authenticator was cleared. Enrol a new one now.';
+      notice = labels.recoveryCleared;
       await session.refreshAssurance();
       phase = 'enrol';
       factorId = null;
       qrCode = null;
       secret = null;
     } catch (err: unknown) {
-      errorMessage = err instanceof Error ? err.message : 'Recovery failed.';
+      errorMessage = err instanceof Error ? err.message : labels.recoveryFailed;
     } finally {
       busy = false;
     }
@@ -220,8 +231,12 @@
 
   function finish(): void {
     // Return to the screen the guard refused, when it named one (same-app platform
-    // paths only). Otherwise the seat lands where it always did.
-    goto(securityReturnTarget(page.url.searchParams.get('from')) ?? '/dashboard');
+    // paths only). Otherwise the seat lands where it always did, and the franchisor
+    // returns to its own overview.
+    goto(
+      securityReturnTarget(page.url.searchParams.get('from')) ??
+        (isSeat ? '/dashboard' : '/franchisor'),
+    );
   }
 
   onMount(() => {
@@ -229,13 +244,25 @@
   });
 </script>
 
-<div class="max-w-2xl mx-auto p-6">
-  <CouponHead
-    tab="Security"
-    title="Two-factor authentication"
-    subtitle="The platform seat requires an authenticator app. No platform route opens until it is enrolled and this session has proven it."
-  />
+{#if isSeat}
+  <CouponHead tab={labels.tab} title={labels.title} subtitle={labels.seatSubtitle} />
+{:else}
+  <!-- CLT-T-138r2: no SyncIndicator for a franchisor, consistent with the role having
+       no sync surface. Same band styling as CouponHead without the sync dock. -->
+  <div class="on-navy relative -mx-6 px-6 pt-2.5 pb-3.5 mb-6">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="coupon-tab shrink-0">{labels.tab}</span>
+        <div class="min-w-0">
+          <h1 class="text-xl font-bold tracking-tight text-[var(--ink)]">{labels.title}</h1>
+          <p class="hidden sm:block text-xs text-[var(--muted)]">{labels.headOfficeSubtitle}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
 
+<div class="max-w-2xl mx-auto p-6">
   {#if errorMessage}
     <div
       role="alert"
@@ -255,13 +282,13 @@
   {/if}
 
   {#if phase === 'loading'}
-    <p class="text-sm text-[var(--muted)]">Checking your factor…</p>
+    <p class="text-sm text-[var(--muted)]">{labels.checking}</p>
   {/if}
 
   {#if phase === 'enrol'}
     <div class="glass p-6 rounded-2xl border border-[var(--pearl-border)]">
       <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">
-        1. Add the seat to your authenticator
+        {isSeat ? labels.enrolTitle : labels.enrolTitleHeadOffice}
       </h2>
 
       {#if !qrCode}
@@ -271,7 +298,7 @@
           disabled={busy}
           class="min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-sm font-semibold hover:opacity-90 disabled:opacity-50"
         >
-          {busy ? 'Starting…' : 'Start enrolment'}
+          {busy ? labels.starting : labels.start}
         </button>
       {:else}
         <div class="flex flex-col items-center gap-4 my-4">
@@ -282,13 +309,13 @@
           <div class="bg-white p-2 rounded-xl">{@html qrCode}</div>
           <!-- eslint-enable svelte/no-at-html-tags -->
           <p class="text-xs text-[var(--muted)]">
-            Cannot scan? Enter this key:
+            {labels.cannotScan}
             <code class="font-mono text-[var(--ink)] break-all">{secret}</code>
           </p>
         </div>
 
         <label for="totp-code" class="block text-xs font-semibold text-[var(--muted)] mb-1">
-          2. Enter the 6-digit code from the app
+          {labels.codeLabel}
         </label>
         <input
           id="totp-code"
@@ -305,7 +332,7 @@
           disabled={busy || codeInput.trim().length < 6}
           class="mt-3 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-sm font-semibold hover:opacity-90 disabled:opacity-50"
         >
-          {busy ? 'Verifying…' : 'Verify and enable'}
+          {busy ? labels.verifying : labels.verify}
         </button>
       {/if}
     </div>
@@ -313,9 +340,9 @@
 
   {#if phase === 'challenge'}
     <div class="glass p-6 rounded-2xl border border-[var(--pearl-border)]">
-      <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">Enter a code from your app</h2>
+      <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">{labels.challengeTitle}</h2>
       <p class="text-xs text-[var(--muted)] mb-4">
-        You are signed in with your password, but the seat needs its second factor for this session.
+        {isSeat ? labels.challengeBody : labels.challengeBodyHeadOffice}
       </p>
       <input
         id="totp-challenge"
@@ -332,7 +359,7 @@
         disabled={busy || codeInput.trim().length < 6}
         class="mt-3 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-sm font-semibold hover:opacity-90 disabled:opacity-50"
       >
-        {busy ? 'Verifying…' : 'Continue'}
+        {busy ? labels.verifying : labels.continueLabel}
       </button>
       <button
         type="button"
@@ -343,17 +370,16 @@
         }}
         class="mt-3 w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[var(--pearl-border)] text-sm font-semibold text-[var(--ink)]"
       >
-        I lost my authenticator
+        {labels.lostAuthenticator}
       </button>
     </div>
   {/if}
 
   {#if phase === 'recover'}
     <div class="glass p-6 rounded-2xl border border-[var(--pearl-border)]">
-      <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">Use a recovery code</h2>
+      <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">{labels.recoveryTitle}</h2>
       <p class="text-xs text-[var(--muted)] mb-4">
-        Each code works once. Using one clears your authenticator so you can enrol a new one
-        immediately; if you have no codes left, an operator must reset the factor.
+        {labels.recoveryBody}
       </p>
       <input
         id="recovery-code"
@@ -368,17 +394,16 @@
         disabled={busy || recoveryInput.trim().length < 4}
         class="mt-3 w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-sm font-semibold hover:opacity-90 disabled:opacity-50"
       >
-        {busy ? 'Checking…' : 'Use this code'}
+        {busy ? labels.checkingCode : labels.useCode}
       </button>
     </div>
   {/if}
 
   {#if phase === 'codes'}
     <div class="glass p-6 rounded-2xl border border-[var(--pearl-border)]">
-      <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">Save your recovery codes</h2>
+      <h2 class="text-sm font-semibold text-[var(--ink)] mb-2">{labels.codesTitle}</h2>
       <p class="text-xs text-[var(--muted)] mb-4">
-        Shown once. They are stored hashed and cannot be displayed again. Keep them somewhere
-        offline.
+        {labels.codesBody}
       </p>
       <ol class="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono text-sm text-[var(--ink)] mb-4">
         {#each recoveryCodes as code}
@@ -387,7 +412,7 @@
       </ol>
       <label class="flex items-start gap-2 text-xs text-[var(--muted)] mb-3">
         <input type="checkbox" bind:checked={savedConfirmed} class="mt-0.5" />
-        I have saved these codes somewhere safe.
+        {labels.codesConfirm}
       </label>
       <button
         type="button"
@@ -395,7 +420,7 @@
         disabled={!savedConfirmed}
         class="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-sm font-semibold hover:opacity-90 disabled:opacity-50"
       >
-        Continue to the dashboard
+        {isSeat ? labels.continueToDashboard : labels.continueToOverview}
       </button>
     </div>
   {/if}
@@ -403,14 +428,16 @@
   {#if phase === 'done'}
     <div class="glass p-6 rounded-2xl border border-[var(--pearl-border)]">
       <p class="text-sm text-[var(--ink)] mb-2">
-        This session has proven your second factor. {codesRemaining} recovery code(s) remain.
+        {labels.donePrefix}
+        {codesRemaining}
+        {labels.doneSuffix}
       </p>
       <button
         type="button"
         onclick={finish}
         class="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] text-sm font-semibold hover:opacity-90"
       >
-        Continue to the dashboard
+        {isSeat ? labels.continueToDashboard : labels.continueToOverview}
       </button>
     </div>
   {/if}
