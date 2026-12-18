@@ -65,7 +65,9 @@ export type Capability =
   | 'user.read_all'
   | 'device.read_all'
   | 'backup.read'
-  | 'security.manage';
+  | 'security.manage'
+  // Head-office (franchisor) read-only surface
+  | 'franchisor.view';
 
 const STAFF_CAPABILITIES: readonly Capability[] = [
   'entry.create',
@@ -147,7 +149,7 @@ export const PERMISSIONS: Record<UserRole, ReadonlySet<Capability>> = {
     OWNER_EXTRA_CAPABILITIES,
     SUPER_ADMIN_EXTRA_CAPABILITIES,
   ),
-  franchisor: new Set(),
+  franchisor: new Set<Capability>(['franchisor.view']),
 };
 
 /** Capabilities no center-scoped role holds. Used by the Owner ⊆ SuperAdmin test. */

@@ -62,6 +62,9 @@ const FIXTURE_DEVICE_ID = '00000000-0000-4000-8000-000000000001';
 const CENTER_CODE = 'DEMO';
 const CENTER_NAME = 'Demo Center';
 const RUNNER_EMAIL = 'demo-runner@cosmoledger.demo';
+/** Plan 027 §5: fixed demo franchisor account (head office) for the DEMO center. */
+export const DEMO_FRANCHISOR_EMAIL = 'franchisor@cosmoledger.demo';
+const DEMO_FRANCHISOR_NAME = 'Demo Franchisor';
 
 /** The hand-run escape hatch. Named after what it targets, not after what it skips. */
 export const LOCAL_STACK_FLAG = 'DEMO_LOCAL_STACK';
@@ -1164,9 +1167,77 @@ async function ensureExpenses(
   return { filed, already, commissionSettlement: Boolean(commission.rowCount) };
 }
 
+/**
+ * Plan 027 §5: one fixed franchisor (head-office) login with an active grant for the
+ * DEMO center. Idempotent on the fixed email and the active-grant check, so repeat
+ * resets reuse the same account and never insert a second active grant.
+ */
+async function ensureFranchisor(
+  client: pg.Client,
+  admin: SupabaseClient,
+  centerId: string,
+  ownerId: string,
+  config: DemoConfig,
+): Promise<{ profileId: string; grantCreated: boolean }> {
+  const existingUser = await findAuthUserByEmail(admin, DEMO_FRANCHISOR_EMAIL);
+  let userId = existingUser?.id;
+
+  if (userId) {
+    const { error } = await admin.auth.admin.updateUserById(userId, {
+      password: config.ownerPassword,
+      email_confirm: true,
+      app_metadata: { role: 'franchisor', full_name: DEMO_FRANCHISOR_NAME },
+    });
+    if (error) throw error;
+  } else {
+    const { data, error } = await admin.auth.admin.createUser({
+      email: DEMO_FRANCHISOR_EMAIL,
+      password: config.ownerPassword,
+      email_confirm: true,
+      app_metadata: { role: 'franchisor', full_name: DEMO_FRANCHISOR_NAME },
+    });
+    if (error || !data?.user) throw error ?? new Error('demo franchisor was not created');
+    userId = data.user.id;
+  }
+
+  await client.query(
+    `insert into profiles (id, center_id, full_name, role, active)
+     values ($1, null, $2, 'franchisor', true)
+     on conflict (id) do update
+     set center_id = null, full_name = excluded.full_name, role = 'franchisor', active = true, updated_at = now()`,
+    [userId, DEMO_FRANCHISOR_NAME],
+  );
+
+  const profile = await client.query<{ id: string }>(
+    `select id from profiles where id = $1 and role = 'franchisor' and center_id is null limit 1`,
+    [userId],
+  );
+  const profileId = profile.rows[0]?.id;
+  if (!profileId) throw new Error('demo franchisor profile is missing');
+
+  const existingGrant = await client.query<{ id: string }>(
+    `select id from franchisor_grants
+     where franchisor_profile_id = $1 and center_id = $2 and revoked_at is null limit 1`,
+    [profileId, centerId],
+  );
+  let grantCreated = false;
+  if (!existingGrant.rowCount) {
+    await client.query(
+      `insert into franchisor_grants (franchisor_profile_id, center_id, granted_by)
+       values ($1, $2, $3)`,
+      [profileId, centerId, ownerId],
+    );
+    grantCreated = true;
+  }
+
+  return { profileId, grantCreated };
+}
+
 export interface SeedSummary {
   centerId: string;
   ownerId: string;
+  franchisorEmail: string;
+  franchisorGrantCreated: boolean;
   filed: number;
   already: number;
   statementCreated: boolean;
@@ -1205,6 +1276,11 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
   step('owner');
   const ownerId = await ensureOwner(client, admin, centerId, config);
 
+  step('franchisor');
+  const franchisor = await ensureFranchisor(client, admin, centerId, ownerId, config);
+  count('franchisor account ready', franchisor.profileId ? 1 : 0);
+  count('franchisor grant created', franchisor.grantCreated ? 1 : 0);
+
   step('rates');
   const profile = await ensureRates(client, centerId, ownerId);
   count('rate profile version', profile.version);
@@ -1242,6 +1318,8 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
   return {
     centerId,
     ownerId,
+    franchisorEmail: DEMO_FRANCHISOR_EMAIL,
+    franchisorGrantCreated: franchisor.grantCreated,
     filed: entries.filed,
     already: entries.already,
     statementCreated: statement.created,

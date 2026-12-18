@@ -663,12 +663,14 @@ describe('GET /api/v1/franchisor/export', () => {
 });
 
 describe('franchisor auth context (R6)', () => {
-  it('lets a franchisor with NULL center through getCallerContext with no capabilities', async () => {
+  it('lets a franchisor with NULL center through getCallerContext with only the franchisor capability', async () => {
     setCaller('franchisor', { centerId: null });
     const caller = await getCallerContext(apiEvent('/api/v1/auth/session'));
     expect(caller.role).toBe('franchisor');
     expect(caller.centerId).toBeNull();
-    expect(caller.capabilities.size).toBe(0);
+    // CLT-T-138: Step 3 adds the franchisor-only read capability; no seat or center
+    // capability is licensed to the role.
+    expect([...caller.capabilities]).toEqual(['franchisor.view']);
   });
 
   it('still refuses a NULL-center non-seat role with 403 no center assigned', async () => {

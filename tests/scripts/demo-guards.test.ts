@@ -5,6 +5,7 @@ import type pg from 'pg';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   assertDemoDatabase,
+  DEMO_FRANCHISOR_EMAIL,
   readConfig,
   seedDemo,
   LOCAL_STACK_FLAG,
@@ -228,6 +229,22 @@ describe('demo-reset workflow and missing Storage buckets', () => {
     await expect(emptyBuckets(admin)).resolves.toBe(0);
     expect(list).toHaveBeenCalledTimes(3);
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('demo seed carries the Plan 027 franchisor account and grant', () => {
+  it('uses the fixed demo franchisor email', () => {
+    expect(DEMO_FRANCHISOR_EMAIL).toBe('franchisor@cosmoledger.demo');
+  });
+
+  it('creates a franchisor account and an idempotent active grant for the demo center', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/demo/seed.ts'), 'utf8');
+    expect(source).toMatch(/export const DEMO_FRANCHISOR_EMAIL = 'franchisor@cosmoledger\.demo'/);
+    expect(source).toMatch(/app_metadata: \{ role: 'franchisor'/);
+    expect(source).toContain('ensureFranchisor(client, admin, centerId, ownerId, config)');
+    expect(source).toContain('insert into franchisor_grants');
+    expect(source).toMatch(/revoked_at is null limit 1/);
+    expect(source).toContain('if (!existingGrant.rowCount)');
   });
 });
 

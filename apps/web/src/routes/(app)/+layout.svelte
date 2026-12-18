@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { beforeNavigate, goto } from '$app/navigation';
   import Sidebar from '$lib/ui/Sidebar.svelte';
   import FloatingMenu from '$lib/ui/FloatingMenu.svelte';
   import { MOBILE_DOCK_HEIGHT } from '$lib/ui/mobile-dock';
@@ -41,7 +42,34 @@
   let switcherCenters = $state<SwitchableCenter[]>([]);
   let activeCenter = $state('all');
 
+  // Plan 027 §5 client guard: the franchisor may stand only on `/franchisor/*` and its
+  // own security screen; every other `(app)` route sends it back to `/franchisor`. Center
+  // roles are kept out of `/franchisor/*` (the API routes refuse them too). Decided by
+  // the franchisor capability, never by comparing the role string (§6.1).
+  beforeNavigate(({ to, cancel }) => {
+    if (!to || !session.user) return;
+    const callerRole = session.user.role;
+    const path = to.url.pathname;
+    const onFranchisor = path === '/franchisor' || path.startsWith('/franchisor/');
+    const onSecurity = path.startsWith('/admin/super/security');
+    if (hasCapability(callerRole, 'franchisor.view')) {
+      if (!onFranchisor && !onSecurity) {
+        cancel();
+        goto('/franchisor');
+      }
+      return;
+    }
+    if (onFranchisor) {
+      cancel();
+      goto('/dashboard');
+    }
+  });
+
   onMount(() => {
+    // The franchisor never syncs: the role has no sync surface (Plan 027 §4, R4).
+    if (hasCapability(session.user?.role ?? 'staff', 'franchisor.view')) {
+      return () => syncRunner.stop();
+    }
     syncRunner.start();
     try {
       activeCenter = sessionStorage.getItem('clt_super_center') || 'all';
