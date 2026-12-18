@@ -50,6 +50,8 @@ const { Client } = pg;
  * `entries` and `students`; `entries` references `students` and `devices`.
  */
 export const WIPE_TABLES = [
+  'franchisor_access_log',
+  'franchisor_grants',
   'communication_log',
   'fee_dues',
   'statement_lines',

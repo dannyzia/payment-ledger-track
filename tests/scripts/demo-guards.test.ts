@@ -256,4 +256,17 @@ describe('demo reset wipes Plan 024/025 child tables in FK-safe order', () => {
     expect(index('expense_entries')).toBeLessThan(index('devices'));
     expect(index('expense_heads')).toBe(-1);
   });
+
+  it('wipes franchisor_access_log before franchisor_grants and keeps both tables (Plan 027)', () => {
+    const index = (table: string): number => WIPE_TABLES.indexOf(table as never);
+    expect(index('franchisor_access_log')).toBeGreaterThanOrEqual(0);
+    expect(index('franchisor_grants')).toBeGreaterThanOrEqual(0);
+    expect(index('franchisor_access_log')).toBeLessThan(index('franchisor_grants'));
+    // Both tables stay in the schema; reset clears rows only, never drops tables.
+    const resetSource = fs.readFileSync(
+      path.resolve(__dirname, '../../scripts/demo/reset.ts'),
+      'utf8',
+    );
+    expect(resetSource).not.toMatch(/drop\s+table\s+(if\s+exists\s+)?franchisor_/i);
+  });
 });

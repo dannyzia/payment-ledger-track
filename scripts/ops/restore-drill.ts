@@ -36,6 +36,8 @@ export const EXPECTED_PUBLIC_TABLES = [
   'communication_log',
   'expense_heads',
   'expense_entries',
+  'franchisor_grants',
+  'franchisor_access_log',
 ];
 
 if (process.argv.includes('--help') || process.argv.includes('-h')) {
@@ -47,7 +49,7 @@ Executes quarterly restore drill:
 2. Downloads and decrypts the ledger and auth snapshots (gpg --passphrase-fd 0).
 3. Pre-populates prerequisite roles and auth stub schema in isolated scratch drill DB.
 4. Restores schema into drill DB with ON_ERROR_STOP=1.
-5. Re-applies security grants and verifies all 30 public tables and zero write privileges.
+5. Re-applies security grants and verifies all 32 public tables and zero write privileges.
 6. Downloads, decrypts and extracts the encrypted Storage bundle, and counts the
    receipts/statements objects inside it.
 
@@ -224,8 +226,8 @@ export async function executeRestoreDrill(): Promise<void> {
       GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
     `);
 
-    // 6. Verify all 30 mandatory tables and collect row counts
-    console.log('Verifying all 30 public tables and data integrity...');
+    // 6. Verify all 32 mandatory tables and collect row counts
+    console.log('Verifying all 32 public tables and data integrity...');
     const tablesRes = await pg.query(
       `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'`,
     );
