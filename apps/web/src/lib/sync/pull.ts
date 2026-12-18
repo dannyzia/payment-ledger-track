@@ -811,8 +811,7 @@ export async function executeIncrementalPull(): Promise<void> {
           reference: payment.reference ?? undefined,
           is_reversal: Boolean(payment.is_reversal),
           reverses_payment_id: payment.reverses_payment_id ?? undefined,
-          reverses_id:
-            payment.reverses_id ?? payment.reverses_payment_id ?? undefined,
+          reverses_id: payment.reverses_id ?? payment.reverses_payment_id ?? undefined,
           receipt_storage_path: payment.receipt_storage_path ?? undefined,
           receipt_path: payment.receipt_path ?? payment.receipt_storage_path ?? undefined,
           note: payment.note ?? undefined,

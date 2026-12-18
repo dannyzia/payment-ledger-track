@@ -376,7 +376,9 @@ describe('Phase 3 Cash Flow series', () => {
       }),
     ];
 
-    const series = computeCashFlowSeries([], [], settlements, payments, payables, methods, ['2026-10']);
+    const series = computeCashFlowSeries([], [], settlements, payments, payables, methods, [
+      '2026-10',
+    ]);
     const october = series.months[0]!;
     expect(october.vatPaidPoisha).toBe(50000n);
     expect(october.commissionPaidPoisha).toBe(120000n);
