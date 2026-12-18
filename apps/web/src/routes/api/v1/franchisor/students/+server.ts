@@ -65,6 +65,7 @@ export const GET: RequestHandler = async (event) => {
 
   const supabase = getServiceSupabase();
   const result = await feesRpc(supabase)('franchisor_student_history', {
+    p_actor_id: caller.userId,
     p_center_id: parsed.data.center_id,
     p_from_month: parsed.data.from_month,
     p_to_month: parsed.data.to_month,

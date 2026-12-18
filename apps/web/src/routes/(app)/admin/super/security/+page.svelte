@@ -302,12 +302,12 @@
         </button>
       {:else}
         <div class="flex flex-col items-center gap-4 my-4">
-          <!-- qrCode is the SVG Supabase's own MFA enrolment endpoint returns for this
-               factor's secret; no user input reaches it, and the manual key below is the
+          <!-- qrCode is the data URI Supabase's own MFA enrolment endpoint returns for this
+               factor's secret; bind it as an image source, and the manual key below is the
                fallback when it cannot be rendered. -->
-          <!-- eslint-disable svelte/no-at-html-tags -->
-          <div class="bg-white p-2 rounded-xl">{@html qrCode}</div>
-          <!-- eslint-enable svelte/no-at-html-tags -->
+          <div class="bg-white p-2 rounded-xl">
+            <img src={qrCode} alt="" class="block w-48 h-48" />
+          </div>
           <p class="text-xs text-[var(--muted)]">
             {labels.cannotScan}
             <code class="font-mono text-[var(--ink)] break-all">{secret}</code>

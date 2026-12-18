@@ -7,9 +7,10 @@ const { Client } = pg;
 /**
  * Plan 027 Step 1 (CLT-T-136): franchisor role, grants, access log, RPCs and RLS.
  *
- * Runs on the throwaway `clt_test_136` database built from supabase/migrations.
- * The actor is resolved from the JWT (auth.uid()) as Plan 027 §3 requires, so the
- * suite sets request.jwt.claims before each RPC call.
+ * Runs on the throwaway database built from supabase/migrations.
+ * CLT-T-142: the franchisor RPCs take an explicit leading `p_actor_id uuid`
+ * parameter validated in-RPC from profiles. request.jwt.claims is still set for
+ * RLS checks and for the older RPCs that resolve the actor from auth.uid().
  */
 describe('Franchisor role, grants, access log and read RPCs', () => {
   let db: pg.Client;
@@ -233,7 +234,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         OWNER_1,
         'owner',
         CENTER_1,
-        "select admin_manage_franchisor('create', 'x@y.test', 'X')",
+        "select admin_manage_franchisor($1::uuid, 'create', 'x@y.test', 'X')",
+        [OWNER_1],
       ),
     ).rejects.toThrow(/403 unauthorized/);
 
@@ -242,7 +244,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor('create', 'franchise.one@cosmo.local', 'Franchisor One') as out",
+      "select admin_manage_franchisor($1::uuid, 'create', 'franchise.one@cosmo.local', 'Franchisor One') as out",
+      [SEAT],
     );
     FRANCHISOR_1 = created.rows[0].out.profile_id as string;
     expect(FRANCHISOR_1).toMatch(/^[0-9a-f-]{36}$/);
@@ -265,7 +268,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         SEAT,
         'super_admin',
         null,
-        "select admin_manage_franchisor('create', 'franchise.one@cosmo.local', 'Franchisor One')",
+        "select admin_manage_franchisor($1::uuid, 'create', 'franchise.one@cosmo.local', 'Franchisor One')",
+        [SEAT],
       ),
     ).rejects.toThrow(/409 franchisor_account_exists/);
 
@@ -274,7 +278,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor('create', 'franchise.two@cosmo.local', 'Franchisor Two') as out",
+      "select admin_manage_franchisor($1::uuid, 'create', 'franchise.two@cosmo.local', 'Franchisor Two') as out",
+      [SEAT],
     );
     FRANCHISOR_2 = created2.rows[0].out.profile_id as string;
     expect(FRANCHISOR_2).not.toBe(FRANCHISOR_1);
@@ -285,8 +290,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         SEAT,
         'super_admin',
         null,
-        "select admin_manage_franchisor('deactivate', null, null, $1::uuid)",
-        [SEAT],
+        "select admin_manage_franchisor($1::uuid, 'deactivate', null, null, $2::uuid)",
+        [SEAT, SEAT],
       ),
     ).rejects.toThrow(/403 cannot_target_self/);
 
@@ -295,8 +300,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor('deactivate', null, null, $1::uuid) as out",
-      [FRANCHISOR_2],
+      "select admin_manage_franchisor($1::uuid, 'deactivate', null, null, $2::uuid) as out",
+      [SEAT, FRANCHISOR_2],
     );
     expect(deactivated.rows[0].out.active).toBe(false);
     const after = await db.query('select active from profiles where id = $1', [FRANCHISOR_2]);
@@ -308,7 +313,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor('create', 'franchise.two@cosmo.local', 'Franchisor Two') as out",
+      "select admin_manage_franchisor($1::uuid, 'create', 'franchise.two@cosmo.local', 'Franchisor Two') as out",
+      [SEAT],
     );
     expect(reactivated.rows[0].out.profile_id).toBe(FRANCHISOR_2);
     const activeAgain = await db.query('select active from profiles where id = $1', [FRANCHISOR_2]);
@@ -322,8 +328,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         OWNER_1,
         'owner',
         CENTER_1,
-        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant')",
-        [FRANCHISOR_1, CENTER_1],
+        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant')",
+        [OWNER_1, FRANCHISOR_1, CENTER_1],
       ),
     ).rejects.toThrow(/403 unauthorized/);
 
@@ -333,8 +339,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         SEAT,
         'super_admin',
         null,
-        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant')",
-        [OWNER_1, CENTER_1],
+        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant')",
+        [SEAT, OWNER_1, CENTER_1],
       ),
     ).rejects.toThrow(/404 franchisor_not_found/);
     await expect(
@@ -342,8 +348,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         SEAT,
         'super_admin',
         null,
-        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant')",
-        [FRANCHISOR_1, UNKNOWN_CENTER],
+        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant')",
+        [SEAT, FRANCHISOR_1, UNKNOWN_CENTER],
       ),
     ).rejects.toThrow(/404 center_not_found/);
 
@@ -352,8 +358,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant') as out",
-      [FRANCHISOR_1, CENTER_1],
+      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant') as out",
+      [SEAT, FRANCHISOR_1, CENTER_1],
     );
     const firstGrantId = first.rows[0].out.id as string;
     expect(firstGrantId).toMatch(/^[0-9a-f-]{36}$/);
@@ -364,8 +370,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant') as out",
-      [FRANCHISOR_1, CENTER_1],
+      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant') as out",
+      [SEAT, FRANCHISOR_1, CENTER_1],
     );
     expect(repeat.rows[0].out.id).toBe(firstGrantId);
     expect(await auditCount('franchisor.grant.grant', firstGrantId)).toBe(1);
@@ -375,8 +381,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant')",
-      [FRANCHISOR_1, CENTER_2],
+      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant')",
+      [SEAT, FRANCHISOR_1, CENTER_2],
     );
     expect(
       (
@@ -391,8 +397,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'revoke') as out",
-      [FRANCHISOR_1, CENTER_2],
+      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'revoke') as out",
+      [SEAT, FRANCHISOR_1, CENTER_2],
     );
     expect(revoked.rows[0].out.revoked_at).not.toBeNull();
     expect(await auditCount('franchisor.grant.revoke', revoked.rows[0].out.id as string)).toBe(1);
@@ -411,8 +417,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         SEAT,
         'super_admin',
         null,
-        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'revoke')",
-        [FRANCHISOR_1, CENTER_2],
+        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'revoke')",
+        [SEAT, FRANCHISOR_1, CENTER_2],
       ),
     ).rejects.toThrow(/404 franchisor_grant_not_found/);
 
@@ -421,8 +427,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       SEAT,
       'super_admin',
       null,
-      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant') as out",
-      [FRANCHISOR_1, CENTER_2],
+      "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant') as out",
+      [SEAT, FRANCHISOR_1, CENTER_2],
     );
     expect(regrant.rows[0].out.id).not.toBe(revoked.rows[0].out.id);
 
@@ -432,8 +438,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         SEAT,
         'super_admin',
         null,
-        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, 'grant')",
-        [FRANCHISOR_1, center],
+        "select admin_manage_franchisor_grant($1::uuid, $2::uuid, $3::uuid, 'grant')",
+        [SEAT, FRANCHISOR_1, center],
       );
       const check = await db.query('select fn_franchisor_grant_check($1::uuid, $2::uuid) as ok', [
         FRANCHISOR_1,
@@ -453,15 +459,40 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
   });
 
   it('read RPCs return masked payloads with decimal-string poisha and write access-log rows', async () => {
-    // Non-franchisor caller refused.
+    // Wrong-role actor (owner profile id) refused even when passed explicitly.
     await expect(
       rpcAs(
         OWNER_1,
         'owner',
         CENTER_1,
-        "select franchisor_revenue_by_center('2026-10', '2026-10')",
+        "select franchisor_revenue_by_center($1::uuid, '2026-10', '2026-10')",
+        [OWNER_1],
       ),
     ).rejects.toThrow(/403 unauthorized/);
+
+    // Seat actor refused on the franchisor read RPCs.
+    await expect(
+      rpcAs(
+        SEAT,
+        'super_admin',
+        null,
+        "select franchisor_revenue_by_center($1::uuid, '2026-10', '2026-10')",
+        [SEAT],
+      ),
+    ).rejects.toThrow(/403 unauthorized/);
+
+    // Deactivated franchisor actor refused.
+    await db.query('update profiles set active = false where id = $1', [FRANCHISOR_2]);
+    await expect(
+      rpcAs(
+        FRANCHISOR_2,
+        'franchisor',
+        null,
+        "select franchisor_revenue_by_center($1::uuid, '2026-10', '2026-10')",
+        [FRANCHISOR_2],
+      ),
+    ).rejects.toThrow(/403 unauthorized/);
+    await db.query('update profiles set active = true where id = $1', [FRANCHISOR_2]);
 
     // Invalid month range refused.
     await expect(
@@ -469,7 +500,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
         FRANCHISOR_1,
         'franchisor',
         null,
-        "select franchisor_revenue_by_center('2026-11', '2026-10')",
+        "select franchisor_revenue_by_center($1::uuid, '2026-11', '2026-10')",
+        [FRANCHISOR_1],
       ),
     ).rejects.toThrow(/422 invalid_month_range/);
 
@@ -479,7 +511,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       FRANCHISOR_1,
       'franchisor',
       null,
-      "select franchisor_revenue_by_center('2026-10', '2026-10') as out",
+      "select franchisor_revenue_by_center($1::uuid, '2026-10', '2026-10') as out",
+      [FRANCHISOR_1],
     );
     const revenueRows = revenue.rows[0].out as Array<Record<string, unknown>>;
     expect(revenueRows.map((row) => row.center_id)).toEqual([CENTER_1, CENTER_2]);
@@ -526,8 +559,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       FRANCHISOR_1,
       'franchisor',
       null,
-      "select franchisor_center_detail($1::uuid, '2026-10', '2026-10') as out",
-      [CENTER_1],
+      "select franchisor_center_detail($1::uuid, $2::uuid, '2026-10', '2026-10') as out",
+      [FRANCHISOR_1, CENTER_1],
     );
     const detailOut = detail.rows[0].out as {
       center_id: string;
@@ -578,8 +611,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       FRANCHISOR_1,
       'franchisor',
       null,
-      "select franchisor_student_history($1::uuid, '2026-10', '2026-10') as out",
-      [CENTER_1],
+      "select franchisor_student_history($1::uuid, $2::uuid, '2026-10', '2026-10') as out",
+      [FRANCHISOR_1, CENTER_1],
     );
     const historyRows = history.rows[0].out as Array<Record<string, unknown>>;
     expect(historyRows).toHaveLength(1);
@@ -617,7 +650,8 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
       FRANCHISOR_1,
       'franchisor',
       null,
-      "select franchisor_commission('2026-10', '2026-10') as out",
+      "select franchisor_commission($1::uuid, '2026-10', '2026-10') as out",
+      [FRANCHISOR_1],
     );
     const commissionRows = commission.rows[0].out as Array<Record<string, unknown>>;
     expect(commissionRows).toHaveLength(1);
@@ -640,11 +674,26 @@ describe('Franchisor role, grants, access log and read RPCs', () => {
     // Withheld and ungranted centers are refused with 422 and log nothing.
     const beforeSuspended = await accessLogCount(FRANCHISOR_1, 'center_detail', CENTER_SUSPENDED);
     for (const [sql, params] of [
-      ["select franchisor_center_detail($1::uuid, '2026-10', '2026-10')", [CENTER_SUSPENDED]],
-      ["select franchisor_center_detail($1::uuid, '2026-10', '2026-10')", [CENTER_ARCHIVED]],
-      ["select franchisor_center_detail($1::uuid, '2026-10', '2026-10')", [UNKNOWN_CENTER]],
-      ["select franchisor_student_history($1::uuid, '2026-10', '2026-10')", [CENTER_SUSPENDED]],
-      ["select franchisor_student_history($1::uuid, '2026-10', '2026-10')", [UNKNOWN_CENTER]],
+      [
+        "select franchisor_center_detail($1::uuid, $2::uuid, '2026-10', '2026-10')",
+        [FRANCHISOR_1, CENTER_SUSPENDED],
+      ],
+      [
+        "select franchisor_center_detail($1::uuid, $2::uuid, '2026-10', '2026-10')",
+        [FRANCHISOR_1, CENTER_ARCHIVED],
+      ],
+      [
+        "select franchisor_center_detail($1::uuid, $2::uuid, '2026-10', '2026-10')",
+        [FRANCHISOR_1, UNKNOWN_CENTER],
+      ],
+      [
+        "select franchisor_student_history($1::uuid, $2::uuid, '2026-10', '2026-10')",
+        [FRANCHISOR_1, CENTER_SUSPENDED],
+      ],
+      [
+        "select franchisor_student_history($1::uuid, $2::uuid, '2026-10', '2026-10')",
+        [FRANCHISOR_1, UNKNOWN_CENTER],
+      ],
     ] as Array<[string, unknown[]]>) {
       await expect(rpcAs(FRANCHISOR_1, 'franchisor', null, sql, params)).rejects.toThrow(
         /422 franchisor_center_not_granted/,

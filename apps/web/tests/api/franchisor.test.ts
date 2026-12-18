@@ -407,7 +407,11 @@ describe('franchisor read routes', () => {
     expect(rpcCalls).toEqual([
       {
         name: 'franchisor_revenue_by_center',
-        args: { p_from_month: '2026-01', p_to_month: '2026-12' },
+        args: {
+          p_actor_id: FRANCHISOR_USER,
+          p_from_month: '2026-01',
+          p_to_month: '2026-12',
+        },
       },
     ]);
     const rows = result.body?.rows as Array<Record<string, unknown>>;
@@ -436,7 +440,12 @@ describe('franchisor read routes', () => {
     expect(rpcCalls).toEqual([
       {
         name: 'franchisor_center_detail',
-        args: { p_center_id: CENTER_A, p_from_month: '2026-01', p_to_month: '2026-12' },
+        args: {
+          p_actor_id: FRANCHISOR_USER,
+          p_center_id: CENTER_A,
+          p_from_month: '2026-01',
+          p_to_month: '2026-12',
+        },
       },
     ]);
     const detail = result.body?.detail as {
@@ -472,7 +481,12 @@ describe('franchisor read routes', () => {
     expect(result.status).toBe(200);
     expect(rpcCalls[0]).toEqual({
       name: 'franchisor_student_history',
-      args: { p_center_id: CENTER_A, p_from_month: '2026-01', p_to_month: '2026-12' },
+      args: {
+        p_actor_id: FRANCHISOR_USER,
+        p_center_id: CENTER_A,
+        p_from_month: '2026-01',
+        p_to_month: '2026-12',
+      },
     });
     const rows = result.body?.rows as Array<Record<string, unknown>>;
     expect(rows).toHaveLength(1);
@@ -500,7 +514,11 @@ describe('franchisor read routes', () => {
     expect(rpcCalls).toEqual([
       {
         name: 'franchisor_commission',
-        args: { p_from_month: '2026-01', p_to_month: '2026-12' },
+        args: {
+          p_actor_id: FRANCHISOR_USER,
+          p_from_month: '2026-01',
+          p_to_month: '2026-12',
+        },
       },
     ]);
     const rows = result.body?.rows as Array<Record<string, unknown>>;
@@ -665,6 +683,12 @@ describe('GET /api/v1/franchisor/export', () => {
       'franchisor_student_history',
       'fn_franchisor_log_access',
     ]);
+    expect(rpcCalls[0]!.args).toEqual({
+      p_actor_id: FRANCHISOR_USER,
+      p_center_id: CENTER_A,
+      p_from_month: '2026-01',
+      p_to_month: '2026-12',
+    });
     expect(rpcCalls[1]!.args).toEqual({
       p_franchisor_profile_id: FRANCHISOR_USER,
       p_center_id: CENTER_A,
@@ -850,6 +874,7 @@ describe('seat-only franchisor accounts and grants routes', () => {
       {
         name: 'admin_manage_franchisor',
         args: {
+          p_actor_id: 'user-super_admin',
           p_action: 'create',
           p_email: 'head@example.com',
           p_name: 'Head Office',
@@ -873,6 +898,7 @@ describe('seat-only franchisor accounts and grants routes', () => {
       {
         name: 'admin_manage_franchisor',
         args: {
+          p_actor_id: 'user-super_admin',
           p_action: 'deactivate',
           p_email: '',
           p_name: '',
@@ -940,6 +966,7 @@ describe('seat-only franchisor accounts and grants routes', () => {
       {
         name: 'admin_manage_franchisor_grant',
         args: {
+          p_actor_id: 'user-super_admin',
           p_franchisor_profile_id: PROFILE_ID,
           p_center_id: CENTER_A,
           p_action: 'grant',
@@ -964,6 +991,7 @@ describe('seat-only franchisor accounts and grants routes', () => {
       {
         name: 'admin_manage_franchisor_grant',
         args: {
+          p_actor_id: 'user-super_admin',
           p_franchisor_profile_id: PROFILE_ID,
           p_center_id: CENTER_A,
           p_action: 'revoke',

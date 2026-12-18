@@ -88,6 +88,7 @@ export const POST: RequestHandler = async (event) => {
 
   const supabase = getServiceSupabase();
   const result = await feesRpc(supabase)('admin_manage_franchisor_grant', {
+    p_actor_id: caller.userId,
     p_franchisor_profile_id: parsed.data.profile_id,
     p_center_id: parsed.data.center_id,
     p_action: parsed.data.action,

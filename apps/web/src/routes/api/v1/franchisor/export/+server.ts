@@ -213,23 +213,27 @@ export const GET: RequestHandler = async (event) => {
   let result: { data: unknown; error: { message: string } | null };
   if (query.report === 'revenue_by_center') {
     result = await rpc('franchisor_revenue_by_center', {
+      p_actor_id: caller.userId,
       p_from_month: query.from_month,
       p_to_month: query.to_month,
     });
   } else if (query.report === 'center_detail') {
     result = await rpc('franchisor_center_detail', {
+      p_actor_id: caller.userId,
       p_center_id: query.center_id,
       p_from_month: query.from_month,
       p_to_month: query.to_month,
     });
   } else if (query.report === 'student_history') {
     result = await rpc('franchisor_student_history', {
+      p_actor_id: caller.userId,
       p_center_id: query.center_id,
       p_from_month: query.from_month,
       p_to_month: query.to_month,
     });
   } else {
     result = await rpc('franchisor_commission', {
+      p_actor_id: caller.userId,
       p_from_month: query.from_month,
       p_to_month: query.to_month,
     });

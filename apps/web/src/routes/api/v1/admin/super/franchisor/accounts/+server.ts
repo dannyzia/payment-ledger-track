@@ -114,12 +114,14 @@ export const POST: RequestHandler = async (event) => {
   const args =
     data.action === 'create'
       ? {
+          p_actor_id: caller.userId,
           p_action: 'create',
           p_email: data.email,
           p_name: data.name,
           p_profile_id: null,
         }
       : {
+          p_actor_id: caller.userId,
           p_action: 'deactivate',
           p_email: '',
           p_name: '',

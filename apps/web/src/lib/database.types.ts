@@ -1572,6 +1572,7 @@ export type Database = {
       };
       admin_manage_franchisor: {
         Args: {
+          p_actor_id: string;
           p_action: string;
           p_email: string;
           p_name: string;
@@ -1581,6 +1582,7 @@ export type Database = {
       };
       admin_manage_franchisor_grant: {
         Args: {
+          p_actor_id: string;
           p_franchisor_profile_id: string;
           p_center_id: string;
           p_action: string;
@@ -1728,6 +1730,7 @@ export type Database = {
       };
       franchisor_center_detail: {
         Args: {
+          p_actor_id: string;
           p_center_id: string;
           p_from_month: string;
           p_to_month: string;
@@ -1736,6 +1739,7 @@ export type Database = {
       };
       franchisor_commission: {
         Args: {
+          p_actor_id: string;
           p_from_month: string;
           p_to_month: string;
         };
@@ -1743,6 +1747,7 @@ export type Database = {
       };
       franchisor_revenue_by_center: {
         Args: {
+          p_actor_id: string;
           p_from_month: string;
           p_to_month: string;
         };
@@ -1750,6 +1755,7 @@ export type Database = {
       };
       franchisor_student_history: {
         Args: {
+          p_actor_id: string;
           p_center_id: string;
           p_from_month: string;
           p_to_month: string;
