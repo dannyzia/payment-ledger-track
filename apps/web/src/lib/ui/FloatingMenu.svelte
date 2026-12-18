@@ -15,6 +15,8 @@
   let { role = 'staff', positionMode = 'free' }: Props = $props();
 
   let expanded = $state(false);
+  // Head-office (franchisor) mobile links are gated on the franchisor-only capability.
+  const isFranchisor = $derived(hasCapability(role, 'franchisor.view'));
 
   function toggleMenu() {
     expanded = !expanded;
@@ -96,15 +98,17 @@
            link drag, which fires dragstart and then pointercancel, so the pill's drag
            gesture was cancelled after one move and the release snapped it back
            (CLT-T-050 g: it moved 6px instead of snapping to the far edge). -->
-      <a
-        href="/entries/new"
-        draggable="false"
-        class="btn-glass btn-stamp rounded-full px-4 py-2 flex items-center gap-1.5 text-sm font-semibold"
-        aria-label={messages.menu.newEntry}
-      >
-        <span aria-hidden="true">+</span>
-        <span class="btn-label text-white">{messages.menu.newEntry}</span>
-      </a>
+      {#if !isFranchisor}
+        <a
+          href="/entries/new"
+          draggable="false"
+          class="btn-glass btn-stamp rounded-full px-4 py-2 flex items-center gap-1.5 text-sm font-semibold"
+          aria-label={messages.menu.newEntry}
+        >
+          <span aria-hidden="true">+</span>
+          <span class="btn-label text-white">{messages.menu.newEntry}</span>
+        </a>
+      {/if}
 
       <button
         type="button"
@@ -137,21 +141,50 @@
       style:bottom="{MOBILE_DOCK_HEIGHT}px"
       class="glass on-navy rounded-2xl p-3 fixed left-3 right-3 flex flex-col gap-1 shadow-2xl max-h-[60vh] overflow-y-auto"
     >
-      <a
-        href="/dashboard"
-        class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
-      >
-        {messages.menu.dashboard}
-      </a>
-      <a
-        href="/ledger"
-        class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
-      >
-        {messages.menu.ledger}
-      </a>
+      <!-- Plan 027 §5: the franchisor keeps its own read-only mobile links; center
+           destinations are hidden because the role has no sync or center surface. -->
+      {#if isFranchisor}
+        <a
+          href="/franchisor"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.franchisorOverview}
+        </a>
+        <a
+          href="/franchisor/students"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.franchisorStudents}
+        </a>
+        <a
+          href="/franchisor/commission"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.franchisorCommission}
+        </a>
+        <a
+          href="/franchisor/access-log"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.franchisorAccessLog}
+        </a>
+      {:else}
+        <a
+          href="/dashboard"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.dashboard}
+        </a>
+        <a
+          href="/ledger"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.ledger}
+        </a>
+      {/if}
       <!-- Plan 024/025: the student register and monthly dues are center destinations
            for every role that may record a fee (the mobile menu keeps its own copy). -->
-      {#if hasCenterCapability(role, 'entry.create')}
+      {#if !isFranchisor && hasCenterCapability(role, 'entry.create')}
         <a
           href="/pending"
           class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"

@@ -516,6 +516,105 @@ const DECLARED: Declared[] = [
       reason: 'admin and admin settings, matching the settings screen gate',
     },
   },
+
+  // ---- Plan 027 §5: head-office (franchisor) surface and center visibility -------------
+  {
+    file: 'lib/ui/nav.ts',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'shell',
+      expected: [],
+      reason: 'franchisor-only read-only navigation; no other role in the roster holds it',
+    },
+  },
+  {
+    file: 'lib/ui/FloatingMenu.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'shell',
+      expected: [],
+      reason: 'mobile franchisor navigation block replaces the center links',
+    },
+  },
+  {
+    file: 'routes/(app)/+layout.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'shell',
+      expected: [],
+      reason: 'franchisor client guard redirect and sync suppression',
+    },
+  },
+  {
+    file: 'routes/(app)/franchisor/+page.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/franchisor/overview',
+      expected: [],
+      strict: true,
+    },
+  },
+  {
+    file: 'routes/(app)/franchisor/center/[id]/+page.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/franchisor/center/[id]',
+      expected: [],
+      strict: true,
+    },
+  },
+  {
+    file: 'routes/(app)/franchisor/students/+page.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/franchisor/students',
+      expected: [],
+      strict: true,
+    },
+  },
+  {
+    file: 'routes/(app)/franchisor/commission/+page.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/franchisor/commission',
+      expected: [],
+      strict: true,
+    },
+  },
+  {
+    file: 'routes/(app)/franchisor/access-log/+page.svelte',
+    capability: 'franchisor.view',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/franchisor/access-log',
+      expected: [],
+      strict: true,
+    },
+  },
+  {
+    file: 'routes/(app)/admin/super/franchisor/+page.svelte',
+    capability: 'user.read_all',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/admin/super/franchisor/accounts',
+      expected: ['super_admin'],
+      strict: true,
+    },
+  },
+  {
+    file: 'routes/(app)/admin/audit/+page.svelte',
+    capability: 'audit.read_center',
+    coverage: {
+      kind: 'route',
+      apiPath: '/api/v1/admin/franchisor-access',
+      expected: ['admin', 'owner'],
+      strict: true,
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------------

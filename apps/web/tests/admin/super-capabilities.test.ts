@@ -58,8 +58,17 @@ describe('capability registry', () => {
     expect(PERMISSIONS.staff.size).toBeLessThan(PERMISSIONS.admin.size);
     expect(PERMISSIONS.admin.size).toBeLessThan(PERMISSIONS.owner.size);
     expect(PERMISSIONS.owner.size).toBeLessThan(PERMISSIONS.super_admin.size);
-    // A capability nobody holds would be dead weight in the union.
+    // A capability nobody holds would be dead weight in the union. The one
+    // exception is the franchisor-only read capability (Plan 027 §5), which the
+    // seat deliberately does not hold: the head-office surface is not the seat's.
     for (const capability of ALL_CAPABILITIES) {
+      if (capability === 'franchisor.view') {
+        expect(PERMISSIONS.franchisor.has(capability)).toBe(true);
+        for (const role of ['staff', 'admin', 'owner', 'super_admin'] as const) {
+          expect(PERMISSIONS[role].has(capability)).toBe(false);
+        }
+        continue;
+      }
       expect(PERMISSIONS.super_admin.has(capability)).toBe(true);
     }
   });

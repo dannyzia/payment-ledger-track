@@ -181,11 +181,13 @@ describe('Database Schema, Security, and Invariant Tests', () => {
 
   // --- SECTION 1: Gate 1, RLS & Privileges Proofs ---
 
-  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 30 public tables', async () => {
+  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 32 public tables', async () => {
     const expectedTables = [
       'app_releases',
       'expense_entries',
       'expense_heads',
+      'franchisor_grants',
+      'franchisor_access_log',
       'centers',
       'center_counters',
       'fee_dues',
@@ -228,7 +230,7 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 & Test #45 Proof: Direct writes are revoked on all 30 tables from anon and authenticated at runtime', async () => {
+  it('Gate 1 & Test #45 Proof: Direct writes are revoked on all 32 tables from anon and authenticated at runtime', async () => {
     // 1. Catalog privilege check: zero write privileges
     const res = await pool.query(
       `
@@ -281,14 +283,14 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 Proof: All 30 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
+  it('Gate 1 Proof: All 32 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
     const res = await pool.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname != 'clt_test_schema'
     `);
-    expect(res.rows.length).toBe(30);
+    expect(res.rows.length).toBe(32);
     for (const row of res.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
       expect(row.relforcerowsecurity, `${row.relname} must have FORCE RLS`).toBe(true);

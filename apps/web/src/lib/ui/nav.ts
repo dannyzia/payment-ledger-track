@@ -1,5 +1,5 @@
 import type { UserRole } from '@clt/shared';
-import { hasCenterCapability } from '$lib/capabilities';
+import { hasCapability, hasCenterCapability } from '$lib/capabilities';
 import { messages } from '../i18n/messages';
 
 /**
@@ -125,6 +125,40 @@ export const CENTER_NAV: NavItem[] = [
     emphasis: 'section',
     inPalette: true,
     canUse: (callerRole) => hasCenterCapability(callerRole, 'settings.manage'),
+  },
+  // Head-office (franchisor) read-only destinations. The capability is held only by
+  // the franchisor role, so no center role or the seat sees these links (Plan 027 §5).
+  {
+    id: 'franchisor-overview',
+    route: '/franchisor',
+    label: messages.menu.franchisorOverview,
+    title: messages.menu.franchisorOverview,
+    inPalette: true,
+    canUse: (callerRole) => hasCapability(callerRole, 'franchisor.view'),
+  },
+  {
+    id: 'franchisor-students',
+    route: '/franchisor/students',
+    label: messages.menu.franchisorStudents,
+    title: messages.menu.franchisorStudents,
+    inPalette: true,
+    canUse: (callerRole) => hasCapability(callerRole, 'franchisor.view'),
+  },
+  {
+    id: 'franchisor-commission',
+    route: '/franchisor/commission',
+    label: messages.menu.franchisorCommission,
+    title: messages.menu.franchisorCommission,
+    inPalette: true,
+    canUse: (callerRole) => hasCapability(callerRole, 'franchisor.view'),
+  },
+  {
+    id: 'franchisor-access-log',
+    route: '/franchisor/access-log',
+    label: messages.menu.franchisorAccessLog,
+    title: messages.menu.franchisorAccessLog,
+    inPalette: true,
+    canUse: (callerRole) => hasCapability(callerRole, 'franchisor.view'),
   },
 ];
 

@@ -555,6 +555,80 @@ export type Database = {
           },
         ];
       };
+      franchisor_access_log: {
+        Row: {
+          at: string;
+          center_id: string;
+          filters: Json;
+          franchisor_profile_id: string;
+          id: string;
+          report: string;
+        };
+        Insert: {
+          at?: string;
+          center_id: string;
+          filters?: Json;
+          franchisor_profile_id: string;
+          id?: string;
+          report: string;
+        };
+        Update: {
+          at?: string;
+          center_id?: string;
+          filters?: Json;
+          franchisor_profile_id?: string;
+          id?: string;
+          report?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'franchisor_access_log_center_id_fkey';
+            columns: ['center_id'];
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      franchisor_grants: {
+        Row: {
+          center_id: string;
+          franchisor_profile_id: string;
+          granted_at: string;
+          granted_by: string;
+          id: string;
+          revoked_at: string | null;
+        };
+        Insert: {
+          center_id: string;
+          franchisor_profile_id: string;
+          granted_at?: string;
+          granted_by: string;
+          id?: string;
+          revoked_at?: string | null;
+        };
+        Update: {
+          center_id?: string;
+          franchisor_profile_id?: string;
+          granted_at?: string;
+          granted_by?: string;
+          id?: string;
+          revoked_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'franchisor_grants_center_id_fkey';
+            columns: ['center_id'];
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'franchisor_grants_franchisor_profile_id_fkey';
+            columns: ['franchisor_profile_id'];
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       method_rates: {
         Row: {
           center_id: string;
@@ -1496,6 +1570,25 @@ export type Database = {
         };
         Returns: undefined;
       };
+      admin_manage_franchisor: {
+        Args: {
+          p_actor_id: string;
+          p_action: string;
+          p_email: string;
+          p_name: string;
+          p_profile_id?: string;
+        };
+        Returns: Json;
+      };
+      admin_manage_franchisor_grant: {
+        Args: {
+          p_actor_id: string;
+          p_franchisor_profile_id: string;
+          p_center_id: string;
+          p_action: string;
+        };
+        Returns: Json;
+      };
       admin_manage_payable: {
         Args: {
           p_center_id: string;
@@ -1618,6 +1711,56 @@ export type Database = {
           p_actor_id: string;
         };
         Returns: string;
+      };
+      fn_franchisor_grant_check: {
+        Args: {
+          p_profile_id: string;
+          p_center_id: string;
+        };
+        Returns: boolean;
+      };
+      fn_franchisor_log_access: {
+        Args: {
+          p_franchisor_profile_id: string;
+          p_center_id: string;
+          p_report: string;
+          p_filters?: Json;
+        };
+        Returns: undefined;
+      };
+      franchisor_center_detail: {
+        Args: {
+          p_actor_id: string;
+          p_center_id: string;
+          p_from_month: string;
+          p_to_month: string;
+        };
+        Returns: Json;
+      };
+      franchisor_commission: {
+        Args: {
+          p_actor_id: string;
+          p_from_month: string;
+          p_to_month: string;
+        };
+        Returns: Json;
+      };
+      franchisor_revenue_by_center: {
+        Args: {
+          p_actor_id: string;
+          p_from_month: string;
+          p_to_month: string;
+        };
+        Returns: Json;
+      };
+      franchisor_student_history: {
+        Args: {
+          p_actor_id: string;
+          p_center_id: string;
+          p_from_month: string;
+          p_to_month: string;
+        };
+        Returns: Json;
       };
       generate_monthly_settlements: {
         Args: {
@@ -1820,7 +1963,7 @@ export type Database = {
     };
     Enums: {
       entry_status: 'active' | 'voided' | 'superseded';
-      user_role: 'super_admin' | 'owner' | 'admin' | 'staff';
+      user_role: 'super_admin' | 'owner' | 'admin' | 'staff' | 'franchisor';
     };
     CompositeTypes: {
       [_ in never]: never;

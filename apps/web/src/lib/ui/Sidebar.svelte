@@ -24,6 +24,8 @@
     <!--
       Same list, same capabilities as the command palette (`./nav.ts`). Reports and
       everything past it is Admin/Owner only; staff must not see those links (CLT-R-031).
+      The head-office (franchisor) links also arrive through `visibleNav` and are gated
+      on `franchisor.view`, so they render only for the franchisor role (Plan 027 §5).
     -->
     {#each visibleNav(role) as item (item.id)}
       {#if item.emphasis === 'primary'}

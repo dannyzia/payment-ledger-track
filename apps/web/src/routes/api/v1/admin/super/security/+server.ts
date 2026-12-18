@@ -29,14 +29,23 @@ const consumeBody = z.object({
   code: z.string().min(4).max(64),
 });
 
-async function requireSeat(caller: Awaited<ReturnType<typeof getCallerContext>>) {
-  requireRole(caller, ['super_admin']);
-  requireCapability(caller, 'security.manage');
+/**
+ * CLT-T-138r2: the security route stays self-service for the caller's own account.
+ * The platform seat keeps its `security.manage` capability gate; the franchisor is
+ * admitted to enrol its own factor so the aal2-gated franchisor routes become usable.
+ * No seat-only platform state is written here — the route only reads and updates the
+ * caller's own MFA factor/recovery state.
+ */
+async function requireSecurityCaller(caller: Awaited<ReturnType<typeof getCallerContext>>) {
+  requireRole(caller, ['super_admin', 'franchisor']);
+  if (caller.role === 'super_admin') {
+    requireCapability(caller, 'security.manage');
+  }
 }
 
 export const GET: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  await requireSeat(caller);
+  await requireSecurityCaller(caller);
 
   return json(
     {
@@ -49,7 +58,7 @@ export const GET: RequestHandler = async (event) => {
 
 export const POST: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  await requireSeat(caller);
+  await requireSecurityCaller(caller);
 
   // Codes replace the account's previous batch, so issuing them without a factor
   // would hand a password-only session a way back in. Step 7 adds the token's
@@ -65,7 +74,7 @@ export const POST: RequestHandler = async (event) => {
 
 export const PUT: RequestHandler = async (event) => {
   const caller = await getCallerContext(event);
-  await requireSeat(caller);
+  await requireSecurityCaller(caller);
 
   const parsed = consumeBody.safeParse(await event.request.json().catch(() => ({})));
   if (!parsed.success) {

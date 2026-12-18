@@ -6,6 +6,10 @@
   import Chip from '$lib/ui/Chip.svelte';
   import { authFetch } from '$lib/api/client';
   import { adminFetchError } from '$lib/api/offline';
+  import { hasCenterCapability } from '$lib/capabilities';
+  import { session } from '$lib/auth/session.svelte';
+  import { messages } from '$lib/i18n/messages';
+  import type { FranchisorAccessLogRow } from '@clt/shared';
 
   interface AuditEvent {
     id: number;
@@ -26,6 +30,38 @@
   let filterActor = $state('');
   let filterStartDate = $state('');
   let filterEndDate = $state('');
+
+  // Head-office access visibility card (Plan 027 §5): Owner/Admin see their own
+  // center's rows only; the route refuses every other role.
+  const hoLabels = messages.headOfficeAccess;
+  const role = $derived(session.user?.role ?? 'staff');
+  const canSeeHeadOffice = $derived(hasCenterCapability(role, 'audit.read_center'));
+  let headOfficeRows = $state<FranchisorAccessLogRow[]>([]);
+  let headOfficeLoading = $state(true);
+  let headOfficeError = $state('');
+
+  async function loadHeadOfficeAccess() {
+    headOfficeLoading = true;
+    headOfficeError = '';
+    try {
+      const res = await authFetch('/api/v1/admin/franchisor-access');
+      if (res.ok) {
+        const data = await res.json();
+        headOfficeRows = data.rows ?? [];
+      } else {
+        headOfficeError = hoLabels.errorLoad;
+      }
+    } catch (e) {
+      headOfficeRows = [];
+      headOfficeError = adminFetchError(e);
+    } finally {
+      headOfficeLoading = false;
+    }
+  }
+
+  function headOfficeFilters(filters: Record<string, unknown>): string {
+    return JSON.stringify(filters ?? {});
+  }
 
   async function loadAuditLog() {
     loading = true;
@@ -62,7 +98,10 @@
     loadAuditLog();
   }
 
-  onMount(loadAuditLog);
+  onMount(() => {
+    loadAuditLog();
+    if (canSeeHeadOffice) void loadHeadOfficeAccess();
+  });
 </script>
 
 <div class="p-6 max-w-6xl mx-auto w-full">
@@ -199,4 +238,43 @@
       </table>
     </div>
   </Card>
+
+  {#if canSeeHeadOffice}
+    <Card class="p-4 mt-6">
+      <h2 class="text-base font-bold text-[var(--ink)]">{hoLabels.title}</h2>
+      <p class="text-xs text-[var(--muted)] mt-1 mb-3">{hoLabels.subtitle}</p>
+      {#if headOfficeError}
+        <p class="text-sm text-red-600">{headOfficeError}</p>
+      {:else if headOfficeLoading}
+        <p class="text-sm text-[var(--muted)]">{hoLabels.loading}</p>
+      {:else if headOfficeRows.length === 0}
+        <p class="text-sm text-[var(--muted)]">{hoLabels.empty}</p>
+      {:else}
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="border-b border-black/10 dark:border-white/10 text-[var(--muted)]">
+              <tr>
+                <th class="py-2 px-3 font-semibold">{hoLabels.time}</th>
+                <th class="py-2 px-3 font-semibold">{hoLabels.report}</th>
+                <th class="py-2 px-3 font-semibold">{hoLabels.filters}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-black/5 dark:divide-white/5 font-mono">
+              {#each headOfficeRows as row (row.id)}
+                <tr class="hover:bg-black/[0.02] dark:hover:bg-white/[0.02]">
+                  <td class="py-2.5 px-3 text-[var(--muted)] whitespace-nowrap">
+                    {new Date(row.at).toLocaleString()}
+                  </td>
+                  <td class="py-2.5 px-3">{row.report}</td>
+                  <td class="py-2.5 px-3 text-[var(--muted)] truncate max-w-xs">
+                    {headOfficeFilters(row.filters)}
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </Card>
+  {/if}
 </div>

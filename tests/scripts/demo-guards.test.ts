@@ -5,6 +5,7 @@ import type pg from 'pg';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   assertDemoDatabase,
+  DEMO_FRANCHISOR_EMAIL,
   readConfig,
   seedDemo,
   LOCAL_STACK_FLAG,
@@ -231,6 +232,22 @@ describe('demo-reset workflow and missing Storage buckets', () => {
   });
 });
 
+describe('demo seed carries the Plan 027 franchisor account and grant', () => {
+  it('uses the fixed demo franchisor email', () => {
+    expect(DEMO_FRANCHISOR_EMAIL).toBe('franchisor@cosmoledger.demo');
+  });
+
+  it('creates a franchisor account and an idempotent active grant for the demo center', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/demo/seed.ts'), 'utf8');
+    expect(source).toMatch(/export const DEMO_FRANCHISOR_EMAIL = 'franchisor@cosmoledger\.demo'/);
+    expect(source).toMatch(/app_metadata: \{ role: 'franchisor'/);
+    expect(source).toContain('ensureFranchisor(client, admin, centerId, ownerId, config)');
+    expect(source).toContain('insert into franchisor_grants');
+    expect(source).toMatch(/revoked_at is null limit 1/);
+    expect(source).toContain('if (!existingGrant.rowCount)');
+  });
+});
+
 describe('demo reset wipes Plan 024/025 child tables in FK-safe order', () => {
   it('orders communication_log -> fee_dues -> entries -> students -> roll_counters -> message_templates', () => {
     const index = (table: string): number => WIPE_TABLES.indexOf(table as never);
@@ -255,5 +272,18 @@ describe('demo reset wipes Plan 024/025 child tables in FK-safe order', () => {
     expect(index('expense_entries')).toBeGreaterThanOrEqual(0);
     expect(index('expense_entries')).toBeLessThan(index('devices'));
     expect(index('expense_heads')).toBe(-1);
+  });
+
+  it('wipes franchisor_access_log before franchisor_grants and keeps both tables (Plan 027)', () => {
+    const index = (table: string): number => WIPE_TABLES.indexOf(table as never);
+    expect(index('franchisor_access_log')).toBeGreaterThanOrEqual(0);
+    expect(index('franchisor_grants')).toBeGreaterThanOrEqual(0);
+    expect(index('franchisor_access_log')).toBeLessThan(index('franchisor_grants'));
+    // Both tables stay in the schema; reset clears rows only, never drops tables.
+    const resetSource = fs.readFileSync(
+      path.resolve(__dirname, '../../scripts/demo/reset.ts'),
+      'utf8',
+    );
+    expect(resetSource).not.toMatch(/drop\s+table\s+(if\s+exists\s+)?franchisor_/i);
   });
 });

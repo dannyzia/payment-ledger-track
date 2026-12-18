@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import Sidebar from '$lib/ui/Sidebar.svelte';
   import FloatingMenu from '$lib/ui/FloatingMenu.svelte';
   import { MOBILE_DOCK_HEIGHT } from '$lib/ui/mobile-dock';
@@ -41,7 +42,64 @@
   let switcherCenters = $state<SwitchableCenter[]>([]);
   let activeCenter = $state('all');
 
+  // Plan 027 §5 client guard: the franchisor may stand only on `/franchisor/*` and its
+  // own security screen; every other `(app)` route sends it back to `/franchisor`. Center
+  // roles are kept out of `/franchisor/*` (the API routes refuse them too). Decided by
+  // the franchisor capability, never by comparing the role string (§6.1).
+  function confineFranchisor(pathname: string): boolean {
+    if (!session.user) return false;
+    const callerRole = session.user.role;
+    const onFranchisor = pathname === '/franchisor' || pathname.startsWith('/franchisor/');
+    const onSecurity = pathname.startsWith('/admin/super/security');
+    if (hasCapability(callerRole, 'franchisor.view')) {
+      if (!onFranchisor && !onSecurity) {
+        goto('/franchisor');
+        return true;
+      }
+      return false;
+    }
+    if (onFranchisor) {
+      goto('/dashboard');
+      return true;
+    }
+    return false;
+  }
+
+  beforeNavigate(({ to, cancel }) => {
+    if (!to || !session.user) return;
+    const onFranchisor =
+      to.url.pathname === '/franchisor' || to.url.pathname.startsWith('/franchisor/');
+    const onSecurity = to.url.pathname.startsWith('/admin/super/security');
+    if (hasCapability(session.user.role, 'franchisor.view')) {
+      if (!onFranchisor && !onSecurity) {
+        cancel();
+        confineFranchisor(to.url.pathname);
+      }
+      return;
+    }
+    if (onFranchisor) {
+      cancel();
+      confineFranchisor(to.url.pathname);
+    }
+  });
+
+  // Hard loads skip beforeNavigate: run the same confinement once the first navigation
+  // settles and again when the cached session resolves (Plan 027 §5, CLT-T-142 R3).
+  afterNavigate(() => {
+    if (typeof window !== 'undefined') confineFranchisor(new URL(window.location.href).pathname);
+  });
+
+  $effect(() => {
+    if (!session.loading && session.user && typeof window !== 'undefined') {
+      confineFranchisor(new URL(window.location.href).pathname);
+    }
+  });
+
   onMount(() => {
+    // The franchisor never syncs: the role has no sync surface (Plan 027 §4, R4).
+    if (hasCapability(session.user?.role ?? 'staff', 'franchisor.view')) {
+      return () => syncRunner.stop();
+    }
     syncRunner.start();
     try {
       activeCenter = sessionStorage.getItem('clt_super_center') || 'all';
