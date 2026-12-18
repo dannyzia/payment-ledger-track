@@ -1,5 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { getCallerContext } from '$lib/server/auth';
+import { requireAssurance } from '$lib/server/assurance';
 import { getServiceSupabase } from '$lib/server/supabase';
 import { getDbPool } from '$lib/server/db';
 import { checkRateLimit, getSafeClientIp } from '$lib/server/ratelimit';
@@ -39,6 +40,7 @@ export const GET: RequestHandler = async (event) => {
   if (!caller.active) {
     return new Response(JSON.stringify({ error: 'user_deactivated' }), { status: 403 });
   }
+  if (caller.role === 'super_admin') requireAssurance(caller, 'aal2');
 
   const url = event.url;
   const sinceStr = url.searchParams.get('since');
@@ -375,6 +377,14 @@ export const GET: RequestHandler = async (event) => {
       if (effectiveCenterId) settlementsQuery = settlementsQuery.eq('center_id', effectiveCenterId);
       const { data: settlements, error: setErr } = await settlementsQuery;
       if (setErr) throw setErr;
+      // Plan 026: settlement payments ride along so the Cash Flow report can
+      // compute actual paid outflows offline on every device.
+      let settlementPaymentsQuery = supabase.from('settlement_payments').select('*');
+      if (effectiveCenterId) {
+        settlementPaymentsQuery = settlementPaymentsQuery.eq('center_id', effectiveCenterId);
+      }
+      const { data: settlementPayments, error: spayErr } = await settlementPaymentsQuery;
+      if (spayErr) throw spayErr;
       let statementsQuery = supabase.from('statements').select('*');
       if (effectiveCenterId) statementsQuery = statementsQuery.eq('center_id', effectiveCenterId);
       const { data: statements, error: stErr } = await statementsQuery;
@@ -399,6 +409,10 @@ export const GET: RequestHandler = async (event) => {
 
       responsePayload.profiles = profiles;
       responsePayload.settlements = settlements;
+      responsePayload.settlementPayments = (settlementPayments ?? []).map((row) => ({
+        ...row,
+        amount_poisha: String(row.amount_poisha ?? '0'),
+      }));
       responsePayload.statements = statements;
       responsePayload.statementPayables = statementPayables ?? [];
       responsePayload.rejectedOps = rejectedOps ?? [];

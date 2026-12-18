@@ -257,6 +257,12 @@ describe('offline expense persistence (Plan 026 v5)', () => {
   });
 
   it('survives a pull refresh and lets a server row win when the id matches', async () => {
+    await database.settlementPayments.put({
+      id: 'stale-pay',
+      settlement_id: 'set-old',
+      amount_poisha: '1',
+      paid_on: '2026-01-01',
+    });
     const kept = await saveExpenseOffline(
       {
         id: 'local-kept',
@@ -294,6 +300,21 @@ describe('offline expense persistence (Plan 026 v5)', () => {
             fiscal_year_mode: 'bd_fiscal',
             updated_at: '2026-12-01T00:00:00.000Z',
           },
+          settlementPayments: [
+            {
+              id: 'sp-1',
+              settlement_id: 'set-1',
+              amount_poisha: '9007199254740993',
+              paid_on: '2026-10-15',
+              reference: 'BANK-1',
+              is_reversal: false,
+              reverses_payment_id: null,
+              receipt_storage_path: null,
+              note: 'Paid in full',
+              recorded_by: 'user-1',
+              created_at: '2026-10-15T00:00:00.000Z',
+            },
+          ],
           expenseHeads: [
             {
               id: 'head-rent',
@@ -396,6 +417,19 @@ describe('offline expense persistence (Plan 026 v5)', () => {
     const heads = await database.expenseHeads.toArray();
     expect(heads.map((head) => head.name).sort()).toEqual(['Rent Updated', 'WASA Bill']);
     expect((await database.appSettings.get('true'))?.fiscal_year_mode).toBe('bd_fiscal');
+
+    const payments = await database.settlementPayments.toArray();
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({
+      id: 'sp-1',
+      settlement_id: 'set-1',
+      amount_poisha: '9007199254740993',
+      paid_on: '2026-10-15',
+      reference: 'BANK-1',
+      is_reversal: false,
+      note: 'Paid in full',
+    });
+    expect(typeof payments[0]?.amount_poisha).toBe('string');
   });
 
   it('flushes pending rows oldest first and stores authoritative server fields on 201', async () => {

@@ -60,7 +60,12 @@ export const POST: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
   }
 
-  const body = await event.request.json();
+  let body: unknown;
+  try {
+    body = await event.request.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400 });
+  }
   const parsed = managePayableSchema.safeParse(body);
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'invalid_payload', issues: parsed.error.issues }), {

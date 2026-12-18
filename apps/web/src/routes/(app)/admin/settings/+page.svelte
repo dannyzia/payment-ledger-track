@@ -167,7 +167,7 @@
         if (existing) {
           await db.appSettings.put({ ...existing, ...cachePatch });
         } else {
-          await db.appSettings.put({ id: true, ...cachePatch });
+          await db.appSettings.put({ id: 'true', ...cachePatch });
         }
       } catch {
         // Cache update is best-effort; the server already saved the setting.

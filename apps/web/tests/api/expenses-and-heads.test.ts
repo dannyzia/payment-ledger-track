@@ -273,6 +273,7 @@ function baseTables(): Record<string, Row[]> {
     communication_log: [],
     profiles: [],
     settlements: [],
+    settlement_payments: [],
     statements: [],
     statement_payables: [],
     month_closes: [],
@@ -1390,6 +1391,19 @@ describe('extended admin payables, admin settings and sync pull', () => {
     expect(rpcCalls[0]?.args.p_method_id).toBe(METHOD_ID);
   });
 
+  it('POST /api/v1/admin/payables returns 400 for malformed JSON without calling the RPC', async () => {
+    callerRole = 'admin';
+
+    const result = await call(
+      payablesRoute.POST,
+      apiEvent('/api/v1/admin/payables', 'POST', { rawBody: '{"name":' }),
+    );
+
+    expect(result.status).toBe(400);
+    expect(result.body?.error).toBe('invalid_json');
+    expect(rpcCalls).toEqual([]);
+  });
+
   it('GET/PATCH /api/v1/admin/settings carries fiscal_year_mode', async () => {
     tables.app_settings = [
       {
@@ -1523,5 +1537,83 @@ describe('extended admin payables, admin settings and sync pull', () => {
     expect(typeof entries[0]?.amount_poisha).toBe('string');
     expect(JSON.stringify(body)).not.toContain('exp-b');
     expect(JSON.stringify(body)).not.toContain(HEAD_B);
+  });
+
+  it('GET /api/v1/sync/pull delivers settlement_payments scoped to the center with string poisha', async () => {
+    tables.settlement_payments = [
+      {
+        id: 'sp-1',
+        center_id: CENTER_A,
+        settlement_id: 'set-1',
+        amount_poisha: '9007199254740993',
+        paid_on: '2026-10-15',
+        reference: 'BANK-1',
+        is_reversal: false,
+        reverses_payment_id: null,
+        receipt_storage_path: null,
+        note: 'Paid in full',
+        recorded_by: USER_ID,
+        created_at: '2026-10-15T00:00:00.000Z',
+      },
+      {
+        id: 'sp-2',
+        center_id: CENTER_B,
+        settlement_id: 'set-2',
+        amount_poisha: '100',
+        paid_on: '2026-10-15',
+        is_reversal: false,
+      },
+    ];
+
+    const response = await pullRoute.GET(
+      apiEvent(`/api/v1/sync/pull?since=0&deviceId=${DEVICE_ID}&includeMeta=true`, 'GET'),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as Record<string, unknown>;
+
+    const payments = body.settlementPayments as Array<Record<string, unknown>>;
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({
+      id: 'sp-1',
+      settlement_id: 'set-1',
+      amount_poisha: '9007199254740993',
+      paid_on: '2026-10-15',
+      reference: 'BANK-1',
+      is_reversal: false,
+    });
+    expect(typeof payments[0]?.amount_poisha).toBe('string');
+    expect(JSON.stringify(body)).not.toContain('sp-2');
+    expect(JSON.stringify(body)).not.toContain('set-2');
+  });
+});
+
+describe('sync pull super_admin assurance (CLT-T-132)', () => {
+  it('rejects super_admin without aal2 on GET /api/v1/sync/pull with 403 assurance_required', async () => {
+    callerRole = 'super_admin';
+    callerCenterId = null;
+    for (const aal of ['aal1', null] as const) {
+      callerAal = aal;
+      dbCalls = 0;
+      const result = await call(
+        pullRoute.GET,
+        apiEvent(`/api/v1/sync/pull?since=0&deviceId=${DEVICE_ID}`, 'GET'),
+      );
+      expect(result.status).toBe(403);
+      expect(result.body).toEqual({ error: 'assurance_required' });
+      expect(dbCalls).toBe(0);
+    }
+  });
+
+  it('allows center-scoped roles without aal2 on GET /api/v1/sync/pull', async () => {
+    for (const role of ['staff', 'admin', 'owner'] as const) {
+      callerRole = role;
+      callerCenterId = CENTER_A;
+      callerAal = 'aal1';
+      const result = await call(
+        pullRoute.GET,
+        apiEvent(`/api/v1/sync/pull?since=0&deviceId=${DEVICE_ID}`, 'GET'),
+      );
+      expect(result.status).toBe(200);
+    }
   });
 });

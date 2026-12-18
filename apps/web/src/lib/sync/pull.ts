@@ -6,6 +6,7 @@ import {
   type CachedPayable,
   type CachedProfile,
   type CachedSettlement,
+  type CachedSettlementPayment,
   type CachedStatement,
   type CachedFeeDue,
   type CachedMessageTemplate,
@@ -189,6 +190,23 @@ export interface PullResponseDto {
     overpayment_reason?: string | null;
     overpayment_approved_by?: string | null;
     overpayment_approved_at?: string | null;
+  }>;
+  /** Plan 026: settlement payments so Cash Flow outflows work offline. */
+  settlementPayments?: Array<{
+    id: string;
+    center_id?: string | null;
+    settlement_id: string;
+    amount_poisha?: string | number | null;
+    paid_on: string;
+    reference?: string | null;
+    receipt_storage_path?: string | null;
+    receipt_path?: string | null;
+    note?: string | null;
+    is_reversal?: boolean | null;
+    reverses_payment_id?: string | null;
+    reverses_id?: string | null;
+    recorded_by?: string | null;
+    created_at?: string | null;
   }>;
   statements?: Array<{
     id: string;
@@ -780,6 +798,31 @@ export async function executeIncrementalPull(): Promise<void> {
           mappedSettlements.map((s) => s.id),
           db,
         );
+      }
+
+      // Plan 026: each delivered payment list replaces the table so stale rows
+      // cannot linger; settlement payments are append-only on the server.
+      if (Array.isArray(data.settlementPayments)) {
+        const rows: CachedSettlementPayment[] = data.settlementPayments.map((payment) => ({
+          id: payment.id,
+          settlement_id: payment.settlement_id,
+          amount_poisha: String(payment.amount_poisha ?? '0'),
+          paid_on: payment.paid_on,
+          reference: payment.reference ?? undefined,
+          is_reversal: Boolean(payment.is_reversal),
+          reverses_payment_id: payment.reverses_payment_id ?? undefined,
+          reverses_id:
+            payment.reverses_id ?? payment.reverses_payment_id ?? undefined,
+          receipt_storage_path: payment.receipt_storage_path ?? undefined,
+          receipt_path: payment.receipt_path ?? payment.receipt_storage_path ?? undefined,
+          note: payment.note ?? undefined,
+          recorded_by: payment.recorded_by ?? undefined,
+          created_at: payment.created_at ?? undefined,
+        }));
+        await db.transaction('rw', db.settlementPayments, async () => {
+          await db.settlementPayments.clear();
+          if (rows.length > 0) await db.settlementPayments.bulkPut(rows);
+        });
       }
 
       if (Array.isArray(data.statements)) {

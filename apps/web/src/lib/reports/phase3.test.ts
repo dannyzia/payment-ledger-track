@@ -348,6 +348,42 @@ describe('Phase 3 Cash Flow series', () => {
     expect(series.totals.netCashFlowPoisha).toBe(-40000n);
     expect(series.months[0]?.netCashFlowPoisha).toBe(-40000n);
   });
+
+  it('resolves payments for earlier-month settlements and never drops an unknown settlement', () => {
+    // September settlements, October payments: only October is selected.
+    const settlements: CachedSettlement[] = [
+      settlement({ id: 'st-sept-vat', month: '2026-09-01', payable_id: 'p-vat' }),
+      settlement({ id: 'st-sept-comm', month: '2026-09-01', payable_id: 'p-commission' }),
+    ];
+    const payments: CachedSettlementPayment[] = [
+      payment({
+        id: 'pay-oct-vat',
+        settlement_id: 'st-sept-vat',
+        amount_poisha: '50000',
+        paid_on: '2026-10-05',
+      }),
+      payment({
+        id: 'pay-oct-comm',
+        settlement_id: 'st-sept-comm',
+        amount_poisha: '120000',
+        paid_on: '2026-10-06',
+      }),
+      payment({
+        id: 'pay-unknown',
+        settlement_id: 'st-missing',
+        amount_poisha: '7000',
+        paid_on: '2026-10-07',
+      }),
+    ];
+
+    const series = computeCashFlowSeries([], [], settlements, payments, payables, methods, ['2026-10']);
+    const october = series.months[0]!;
+    expect(october.vatPaidPoisha).toBe(50000n);
+    expect(october.commissionPaidPoisha).toBe(120000n);
+    expect(october.otherPaidPoisha).toBe(7000n);
+    expect(october.totalOutflowPoisha).toBe(177000n);
+    expect(series.totals.totalOutflowPoisha).toBe(177000n);
+  });
 });
 
 describe('Phase 3 Bank & Statement Reconciliation summary', () => {

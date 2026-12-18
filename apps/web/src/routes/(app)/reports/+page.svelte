@@ -110,6 +110,7 @@
   let priorMonthEntries = $state<LocalEntry[]>([]);
   let rangeExpenses = $state<LocalExpenseEntry[]>([]);
   let rangeSettlements = $state<CachedSettlement[]>([]);
+  let allSettlements = $state<CachedSettlement[]>([]);
   let rangeSettlementPayments = $state<CachedSettlementPayment[]>([]);
   let rangeStatements = $state<CachedStatement[]>([]);
   let referenceMonthDues = $state<CachedFeeDue[]>([]);
@@ -218,6 +219,11 @@
       ).subscribe((rows) => {
         rangeSettlementPayments = rows;
       }),
+      // Cash Flow can include a payment for an earlier month's settlement, so it
+      // resolves payable kind against the full settlement cache, not the range.
+      liveQuery(() => db.settlements.toArray()).subscribe((rows) => {
+        allSettlements = rows;
+      }),
       liveQuery(() =>
         db.statements.where('month').between(monthStart, monthEnd, true, true).toArray(),
       ).subscribe((rows) => {
@@ -275,7 +281,7 @@
     computeCashFlowSeries(
       rangeEntries,
       rangeExpenses,
-      rangeSettlements,
+      allSettlements,
       rangeSettlementPayments,
       payablesMap,
       methodsMap,

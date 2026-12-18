@@ -946,7 +946,7 @@
               bind:value={supHeadId}
               class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
             >
-              {#each expenseHeads as head (head.id)}
+              {#each activeHeads as head (head.id)}
                 <option value={head.id}>{head.name}</option>
               {/each}
             </select>
@@ -1003,7 +1003,7 @@
               bind:value={supMethodId}
               class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
             >
-              {#each methods as method (method.id)}
+              {#each activeMethods as method (method.id)}
                 <option value={method.id}>{method.name}</option>
               {/each}
             </select>

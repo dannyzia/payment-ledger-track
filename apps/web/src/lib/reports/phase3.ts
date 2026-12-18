@@ -485,8 +485,10 @@ export function computeCashFlowSeries(
     if (!acc) continue;
 
     const settlement = settlementById.get(payment.settlement_id);
-    if (!settlement) continue;
-    const payable = payablesMap[settlement.payable_id];
+    // A payment in this month can settle an earlier month's liability, so the
+    // caller must pass settlements beyond the report months. If the settlement
+    // is still missing, count the outflow as other instead of dropping it.
+    const payable = settlement ? payablesMap[settlement.payable_id] : undefined;
     const raw = BigInt(payment.amount_poisha);
     const abs = raw < 0n ? -raw : raw;
     const signed = payment.is_reversal ? -abs : raw;
