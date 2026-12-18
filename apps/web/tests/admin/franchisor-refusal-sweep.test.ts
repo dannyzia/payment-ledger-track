@@ -45,7 +45,6 @@ function claimsOf(token: string): { sub: string; role: Role } {
 }
 
 let rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
-let poolCalls = 0;
 
 interface FakeQuery {
   select(columns?: string): FakeQuery;
@@ -162,7 +161,6 @@ vi.mock('$lib/server/supabase', () => ({
 vi.mock('$lib/server/db', () => ({
   getDbPool: () => ({
     query: async () => {
-      poolCalls += 1;
       return { rows: [], rowCount: 0 };
     },
   }),
@@ -172,7 +170,6 @@ type Handler = (event: RequestEvent) => Promise<Response> | Response;
 
 const routeModules = import.meta.glob<Record<string, unknown>>('/src/routes/api/v1/**/+server.ts');
 
-const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 const MUTATING_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 /** Public and session-bootstrap GET routes that do not gate on a center role. */
@@ -260,7 +257,6 @@ async function outcome(run: () => Promise<Response> | Response): Promise<{
 
 beforeEach(() => {
   rpcCalls = [];
-  poolCalls = 0;
 });
 
 describe('franchisor refusal sweep (Plan 027 §4)', () => {
