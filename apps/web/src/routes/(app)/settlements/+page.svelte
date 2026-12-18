@@ -12,6 +12,7 @@
   } from '$lib/db';
   import { session } from '$lib/auth/session.svelte';
   import { hasCenterCapability } from '$lib/capabilities';
+  import { messages } from '$lib/i18n/messages';
   import { computeSettlementReminder, type SettlementStatus } from '$lib/settlements/reminders';
   import {
     requestNotificationPermissions,
@@ -131,6 +132,8 @@
       } else {
         if (p.kind === 'vat') {
           expected = monthEntries.reduce((acc, e) => acc + BigInt(e.vat_poisha), 0n);
+        } else if (p.kind === 'commission') {
+          expected = monthEntries.reduce((acc, e) => acc + BigInt(e.commission_poisha), 0n);
         } else if (p.method_id) {
           expected = monthEntries
             .filter((e) => e.method_id === p.method_id)
@@ -203,6 +206,12 @@
     return statusBadges[status];
   }
 
+  function kindDescription(kind: CachedPayable['kind']): string {
+    if (kind === 'vat') return messages.payables.vatDescription;
+    if (kind === 'commission') return messages.payables.commissionDescription;
+    return messages.payables.methodChargeDescription;
+  }
+
   function handlePrevMonth() {
     const [y, m] = selectedMonth.split('-').map(Number);
     const d = new Date(Date.UTC(y, m - 2, 1));
@@ -265,14 +274,21 @@
                         class="px-1.5 py-0.5 rounded text-[10px] bg-[var(--c-vat)]/10 text-[var(--c-vat)] font-bold"
                         >VAT</span
                       >
+                    {:else if item.payable.kind === 'commission'}
+                      <Chip variant="commission">{messages.payables.commissionShort}</Chip>
                     {:else if item.method}
                       <Chip variant={getChipVariant(item.method.code)}>
                         {item.method.code}
                       </Chip>
                     {/if}
                     <div class="font-bold text-base text-[var(--ink)]">
-                      {item.payable.name}
+                      {item.payable.kind === 'commission'
+                        ? messages.payables.commission
+                        : item.payable.name}
                     </div>
+                  </div>
+                  <div class="text-[11px] text-[var(--muted)] mt-0.5">
+                    {kindDescription(item.payable.kind)}
                   </div>
 
                   <div class="text-xs text-[var(--muted)] mt-1 flex items-center gap-2">

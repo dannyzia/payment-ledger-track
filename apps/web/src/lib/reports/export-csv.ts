@@ -1,4 +1,10 @@
 import type { LocalEntry, CachedPaymentMethod } from '$lib/db';
+import type {
+  RevenueByTypeReport,
+  ExpenseByTypeReport,
+  CashFlowSeries,
+  BankReconSummary,
+} from './phase3';
 
 /**
  * Escapes CSV field per RFC 4180 and protects against CSV formula injection.
@@ -164,5 +170,265 @@ export function exportMonthlyReportCsv(
   document.body.removeChild(link);
 
   // Delayed revocation ensures Safari and WebKit complete download before memory release
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Plan 026 Step 3 (CLT-T-130): data needed by the multi-section report exports. */
+export interface Phase3ReportExportData {
+  periodLabel: string;
+  revenue: RevenueByTypeReport;
+  expenses: ExpenseByTypeReport;
+  cashFlow: CashFlowSeries;
+  bankRecon: BankReconSummary;
+}
+
+function row(cells: string[]): string {
+  return cells.map((cell) => escapeCsvField(cell)).join(',');
+}
+
+function money(value: bigint): string {
+  return formatPoishaForCsv(value.toString());
+}
+
+/**
+ * Generates a multi-section Phase 3 CSV with the same UTF-8 BOM and CSV
+ * formula-injection neutralization as the monthly report export.
+ */
+export function formatPhase3ReportCsv(data: Phase3ReportExportData): string {
+  const lines: string[] = [];
+
+  lines.push(row(['Period', data.periodLabel]));
+  lines.push('');
+
+  lines.push('REVENUE BY TYPE');
+  lines.push(
+    row([
+      'Fee Head',
+      'Code',
+      'Txn Count',
+      'Gross (BDT)',
+      'VAT (BDT)',
+      'Commission (BDT)',
+      'Business Charge (BDT)',
+      'Customer Charge (BDT)',
+      'Net (BDT)',
+      'Overrides',
+    ]),
+  );
+  for (const item of data.revenue.rows) {
+    lines.push(
+      row([
+        item.name,
+        item.code,
+        item.count.toString(),
+        money(item.grossPoisha),
+        money(item.vatPoisha),
+        money(item.commissionPoisha),
+        money(item.businessChargePoisha),
+        money(item.customerChargePoisha),
+        money(item.netPoisha),
+        item.overrideCount.toString(),
+      ]),
+    );
+  }
+  lines.push(
+    row([
+      'TOTALS',
+      '',
+      data.revenue.totals.count.toString(),
+      money(data.revenue.totals.grossPoisha),
+      money(data.revenue.totals.vatPoisha),
+      money(data.revenue.totals.commissionPoisha),
+      money(data.revenue.totals.businessChargePoisha),
+      money(data.revenue.totals.customerChargePoisha),
+      money(data.revenue.totals.netPoisha),
+      data.revenue.totals.overrideCount.toString(),
+    ]),
+  );
+  lines.push('');
+
+  lines.push('EXPENSE BY TYPE');
+  lines.push(
+    row([
+      'Expense Head',
+      'Code',
+      'Count',
+      'Amount (BDT)',
+      'VAT Memo (BDT)',
+      'Method Charge (BDT)',
+      'Total Outflow (BDT)',
+    ]),
+  );
+  for (const item of data.expenses.rows) {
+    lines.push(
+      row([
+        item.name,
+        item.code,
+        item.count.toString(),
+        money(item.amountPoisha),
+        money(item.vatPoisha),
+        money(item.chargePoisha),
+        money(item.totalOutflowPoisha),
+      ]),
+    );
+  }
+  lines.push(
+    row([
+      'TOTALS',
+      '',
+      data.expenses.totals.count.toString(),
+      money(data.expenses.totals.amountPoisha),
+      money(data.expenses.totals.vatPoisha),
+      money(data.expenses.totals.chargePoisha),
+      money(data.expenses.totals.totalOutflowPoisha),
+    ]),
+  );
+  lines.push('');
+  lines.push('STATUTORY & FRANCHISE DEDUCTIONS (ACCRUED)');
+  lines.push(row(['Deduction', 'Amount (BDT)']));
+  lines.push(row(['VAT Accrued', money(data.expenses.deductions.vatAccruedPoisha)]));
+  lines.push(row(['Commission Accrued', money(data.expenses.deductions.commissionAccruedPoisha)]));
+  lines.push(
+    row(['Method Charges Accrued', money(data.expenses.deductions.businessChargeAccruedPoisha)]),
+  );
+  lines.push('');
+
+  lines.push('CASH FLOW SERIES');
+  lines.push(
+    row([
+      'Month',
+      'Total Inflow (BDT)',
+      'Expense Outflow (BDT)',
+      'VAT Paid (BDT)',
+      'Method Charges Paid (BDT)',
+      'Commission Paid (BDT)',
+      'Total Outflow (BDT)',
+      'Net Cash Flow (BDT)',
+    ]),
+  );
+  for (const item of data.cashFlow.months) {
+    lines.push(
+      row([
+        item.month,
+        money(item.totalInflowPoisha),
+        money(item.expenseOutflowPoisha),
+        money(item.vatPaidPoisha),
+        money(item.methodChargePaidPoisha),
+        money(item.commissionPaidPoisha),
+        money(item.totalOutflowPoisha),
+        money(item.netCashFlowPoisha),
+      ]),
+    );
+  }
+  lines.push(
+    row([
+      'TOTALS',
+      money(data.cashFlow.totals.totalInflowPoisha),
+      money(data.cashFlow.totals.expenseOutflowPoisha),
+      money(data.cashFlow.totals.vatPaidPoisha),
+      money(data.cashFlow.totals.methodChargePaidPoisha),
+      money(data.cashFlow.totals.commissionPaidPoisha),
+      money(data.cashFlow.totals.totalOutflowPoisha),
+      money(data.cashFlow.totals.netCashFlowPoisha),
+    ]),
+  );
+  lines.push('');
+  lines.push('CASH FLOW INFLOWS BY METHOD');
+  lines.push(row(['Month', 'Method Code', 'Method Name', 'Inflow (BDT)']));
+  for (const monthRow of data.cashFlow.months) {
+    for (const methodRow of monthRow.byMethod) {
+      lines.push(
+        row([
+          monthRow.month,
+          methodRow.methodCode,
+          methodRow.methodName,
+          money(methodRow.amountPoisha),
+        ]),
+      );
+    }
+  }
+  for (const methodRow of data.cashFlow.totals.byMethod) {
+    lines.push(
+      row(['TOTAL', methodRow.methodCode, methodRow.methodName, money(methodRow.amountPoisha)]),
+    );
+  }
+  lines.push('');
+
+  lines.push('BANK & STATEMENT RECONCILIATION');
+  lines.push(
+    row([
+      'Method',
+      'Code',
+      'Collected (BDT)',
+      'Method Charges (BDT)',
+      'Expected Net Deposit (BDT)',
+    ]),
+  );
+  for (const item of data.bankRecon.byMethod) {
+    lines.push(
+      row([
+        item.methodName,
+        item.methodCode,
+        money(item.collectedPoisha),
+        money(item.methodChargesPoisha),
+        money(item.expectedNetDepositPoisha),
+      ]),
+    );
+  }
+  lines.push(
+    row([
+      'TOTALS',
+      '',
+      money(data.bankRecon.totals.collectedPoisha),
+      money(data.bankRecon.totals.methodChargesPoisha),
+      money(data.bankRecon.totals.expectedNetDepositPoisha),
+    ]),
+  );
+  lines.push('');
+  lines.push('STATEMENT RECONCILIATION STATUS');
+  lines.push(row(['Status', 'Count']));
+  lines.push(row(['Open', data.bankRecon.statements.open.toString()]));
+  lines.push(row(['Reconciled', data.bankRecon.statements.reconciled.toString()]));
+  lines.push(row(['Superseded', data.bankRecon.statements.superseded.toString()]));
+  lines.push(row(['Total', data.bankRecon.statements.total.toString()]));
+  lines.push('');
+  lines.push('PAYABLE SETTLEMENT STATUS');
+  lines.push(row(['Status', 'Count']));
+  lines.push(row(['Due', data.bankRecon.settlements.due.toString()]));
+  lines.push(row(['Partly Paid', data.bankRecon.settlements.partly_paid.toString()]));
+  lines.push(row(['Paid', data.bankRecon.settlements.paid.toString()]));
+  lines.push(row(['Overpaid', data.bankRecon.settlements.overpaid.toString()]));
+  lines.push(row(['Not Applicable', data.bankRecon.settlements.not_applicable.toString()]));
+  lines.push(row(['Total', data.bankRecon.settlements.total.toString()]));
+
+  return '\uFEFF' + lines.join('\r\n');
+}
+
+function fileSlug(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return slug || 'period';
+}
+
+/** Downloads the Phase 3 multi-section CSV report. */
+export function exportPhase3ReportCsv(data: Phase3ReportExportData): void {
+  if (
+    typeof window !== 'undefined' &&
+    (window as unknown as CapacitorWindow).Capacitor?.isNativePlatform?.()
+  ) {
+    console.info('[Export CSV] Delegating to Capacitor Filesystem/Share plugin in Plan 019');
+  }
+
+  const csvContent = formatPhase3ReportCsv(data);
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', `financial-report-${fileSlug(data.periodLabel)}.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

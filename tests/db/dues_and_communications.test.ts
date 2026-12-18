@@ -469,7 +469,11 @@ describe('Dues, message templates and communication log', () => {
       [N],
     );
     expect(newTemplates.rows[0].n).toBe(6);
+    // The centers AFTER INSERT triggers seed Plan 026 default rows too, so they
+    // are removed before the fixture center can be deleted.
     await pool.query('delete from message_templates where center_id = $1', [N]);
+    await pool.query('delete from expense_heads where center_id = $1', [N]);
+    await pool.query('delete from payables where center_id = $1', [N]);
     await pool.query('delete from centers where id = $1', [N]);
 
     await expect(

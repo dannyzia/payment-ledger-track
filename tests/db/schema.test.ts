@@ -181,9 +181,11 @@ describe('Database Schema, Security, and Invariant Tests', () => {
 
   // --- SECTION 1: Gate 1, RLS & Privileges Proofs ---
 
-  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 28 public tables', async () => {
+  it('Gate 1 Proof: Confirms Row Level Security is ENABLED on all 30 public tables', async () => {
     const expectedTables = [
       'app_releases',
+      'expense_entries',
+      'expense_heads',
       'centers',
       'center_counters',
       'fee_dues',
@@ -226,7 +228,7 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 & Test #45 Proof: Direct writes are revoked on all 28 tables from anon and authenticated at runtime', async () => {
+  it('Gate 1 & Test #45 Proof: Direct writes are revoked on all 30 tables from anon and authenticated at runtime', async () => {
     // 1. Catalog privilege check: zero write privileges
     const res = await pool.query(
       `
@@ -268,6 +270,8 @@ describe('Database Schema, Security, and Invariant Tests', () => {
         `INSERT INTO fee_dues (center_id, student_id, fee_head_id, period_month, amount_poisha, due_date, last_payment_date, upcoming_from, created_by) VALUES ('${CENTER_ID}', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', '2026-10-01', 100, '2026-10-01', '2026-10-10', '2026-09-20', '${OWNER_ID}')`,
         `INSERT INTO message_templates (center_id, channel, language, body) VALUES ('${CENTER_ID}', 'sms', 'en', 'probe')`,
         `INSERT INTO communication_log (center_id, student_id, channel, recipient, sent_by) VALUES ('${CENTER_ID}', '00000000-0000-0000-0000-000000000001', 'call', '01700000000', '${OWNER_ID}')`,
+        `INSERT INTO expense_heads (center_id, code, name) VALUES ('${CENTER_ID}', 'probe', 'Probe')`,
+        `INSERT INTO expense_entries (id, center_id, expense_number, expense_head_id, entry_date, amount_poisha, method_id, rate_profile_id, charge_poisha, total_outflow_poisha, remark, created_by) VALUES ('00000000-0000-0000-0000-0000000000f1', '${CENTER_ID}', 1, '00000000-0000-0000-0000-000000000001', '2026-10-01', 100, '${METHOD_BKASH_ID}', '${RATE_PROFILE_V1_ID}', 0, 100, 'probe', '${OWNER_ID}')`,
       ]) {
         await expect(wClient.query(probe)).rejects.toThrow(/permission denied|row-level security/i);
       }
@@ -277,14 +281,14 @@ describe('Database Schema, Security, and Invariant Tests', () => {
     }
   });
 
-  it('Gate 1 Proof: All 28 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
+  it('Gate 1 Proof: All 30 public tables have FORCE ROW LEVEL SECURITY enabled', async () => {
     const res = await pool.query(`
       SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname != 'clt_test_schema'
     `);
-    expect(res.rows.length).toBe(28);
+    expect(res.rows.length).toBe(30);
     for (const row of res.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
       expect(row.relforcerowsecurity, `${row.relname} must have FORCE RLS`).toBe(true);
@@ -413,6 +417,10 @@ describe('Database Schema, Security, and Invariant Tests', () => {
       'chk_month_closes_month',
       'chk_month_close_events_month',
       'chk_app_settings_fixed_tz',
+      'chk_expense_charge_math',
+      'chk_expense_void_request_reason',
+      'chk_expense_void_fields',
+      'chk_expense_superseded_fields',
     ];
 
     const res = await pool.query(`
@@ -525,6 +533,32 @@ describe('Database Schema, Security, and Invariant Tests', () => {
         VALUES ('${CENTER_ID}', 'vat_second_active', 'VAT 2', 'vat', 15, true)
       `),
     ).rejects.toThrow(/uq_active_vat_payable/);
+  });
+
+  it('commission payable: kind constraint, method consistency and uq_active_commission_payable', async () => {
+    const commissionId = '44444444-4444-4444-4444-444444444449';
+    await pool.query(`
+      INSERT INTO payables (id, center_id, code, name, kind, method_id, due_day, active)
+      VALUES ('${commissionId}', '${CENTER_ID}', 'commission_probe', 'Commission', 'commission', null, 15, true)
+    `);
+
+    // A second active commission payable for the same center is refused.
+    await expect(
+      pool.query(`
+        INSERT INTO payables (center_id, code, name, kind, method_id, due_day, active)
+        VALUES ('${CENTER_ID}', 'commission_probe_2', 'Commission 2', 'commission', null, 15, true)
+      `),
+    ).rejects.toThrow(/uq_active_commission_payable/);
+
+    // Commission with a method_id violates chk_payable_method_consistency.
+    await expect(
+      pool.query(`
+        INSERT INTO payables (center_id, code, name, kind, method_id, due_day)
+        VALUES ('${CENTER_ID}', 'commission_bad_method', 'Bad Commission', 'commission', '${METHOD_BKASH_ID}', 15)
+      `),
+    ).rejects.toThrow(/chk_payable_method_consistency/);
+
+    await pool.query(`DELETE FROM payables WHERE id = '${commissionId}'`);
   });
 
   it('chk_charge_partition & chk_gross_conservation: Positive & Negative Cases', async () => {

@@ -167,6 +167,23 @@
       </a>
     </Card>
 
+    <!-- Expense Heads -->
+    <Card class="p-5 flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold text-base text-[var(--ink)]">Expense Heads</h2>
+          <Chip variant="default">Categories</Chip>
+        </div>
+        <p class="text-xs text-[var(--muted)] mb-4">
+          Create, rename, reorder or deactivate center expense categories used by the expense
+          ledger.
+        </p>
+      </div>
+      <a href="/admin/expense-heads" class="w-full">
+        <Button variant="default" class="w-full">Manage Expense Heads</Button>
+      </a>
+    </Card>
+
     <!-- Team & Roles -->
     <Card class="p-5 flex flex-col justify-between">
       <div>

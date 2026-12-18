@@ -7,7 +7,7 @@ const managePayableSchema = z.object({
   id: z.string().uuid().nullable().optional(),
   code: z.string().min(1).max(50),
   name: z.string().min(1).max(200),
-  kind: z.enum(['vat', 'method_charge']),
+  kind: z.enum(['vat', 'method_charge', 'commission']),
   method_id: z.string().uuid().nullable().optional(),
   due_day: z.number().int().min(1).max(28),
   remind_days_before: z.number().int().min(0).max(14).default(3),
@@ -60,7 +60,12 @@ export const POST: RequestHandler = async (event) => {
     return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
   }
 
-  const body = await event.request.json();
+  let body: unknown;
+  try {
+    body = await event.request.json();
+  } catch {
+    return new Response(JSON.stringify({ error: 'invalid_json' }), { status: 400 });
+  }
   const parsed = managePayableSchema.safeParse(body);
   if (!parsed.success) {
     return new Response(JSON.stringify({ error: 'invalid_payload', issues: parsed.error.issues }), {
@@ -77,7 +82,10 @@ export const POST: RequestHandler = async (event) => {
     p_action: action,
     p_id: parsed.data.id ?? NULL_TEXT,
     p_kind: parsed.data.kind,
-    p_method_id: parsed.data.kind === 'vat' ? NULL_TEXT : (parsed.data.method_id ?? NULL_TEXT),
+    p_method_id:
+      parsed.data.kind === 'vat' || parsed.data.kind === 'commission'
+        ? NULL_TEXT
+        : (parsed.data.method_id ?? NULL_TEXT),
     p_code: parsed.data.code,
     p_name: parsed.data.name,
     p_due_day: parsed.data.due_day,

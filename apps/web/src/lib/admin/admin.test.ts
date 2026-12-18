@@ -35,7 +35,7 @@ const managePayableSchema = z.object({
   id: z.string().uuid().nullable().optional(),
   code: z.string().min(1).max(50),
   name: z.string().min(1).max(200),
-  kind: z.enum(['vat', 'method_charge']),
+  kind: z.enum(['vat', 'method_charge', 'commission']),
   method_id: z.string().uuid().nullable().optional(),
   due_day: z.number().int().min(1).max(28),
   remind_days_before: z.number().int().min(0).max(14).default(3),
@@ -138,6 +138,15 @@ describe('Admin Panel Validation & Guard Rules', () => {
       ).toBe(false);
       // Rejects empty code
       expect(managePayableSchema.safeParse({ ...validPayable, code: '' }).success).toBe(false);
+
+      // Plan 026: commission payables are valid alongside VAT and method charges.
+      expect(
+        managePayableSchema.safeParse({
+          ...validPayable,
+          code: 'commission_payable',
+          kind: 'commission',
+        }).success,
+      ).toBe(true);
     });
   });
 

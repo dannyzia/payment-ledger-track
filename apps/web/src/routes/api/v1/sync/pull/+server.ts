@@ -1,5 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { getCallerContext } from '$lib/server/auth';
+import { requireAssurance } from '$lib/server/assurance';
 import { getServiceSupabase } from '$lib/server/supabase';
 import { getDbPool } from '$lib/server/db';
 import { checkRateLimit, getSafeClientIp } from '$lib/server/ratelimit';
@@ -39,6 +40,7 @@ export const GET: RequestHandler = async (event) => {
   if (!caller.active) {
     return new Response(JSON.stringify({ error: 'user_deactivated' }), { status: 403 });
   }
+  if (caller.role === 'super_admin') requireAssurance(caller, 'aal2');
 
   const url = event.url;
   const sinceStr = url.searchParams.get('since');
@@ -176,7 +178,11 @@ export const GET: RequestHandler = async (event) => {
     const { data: monthCloses, error: mcErr } = await monthClosesQuery;
     if (mcErr) throw mcErr;
 
-    let settingsQuery = supabase.from('app_settings').select('*');
+    let settingsQuery = supabase
+      .from('app_settings')
+      .select(
+        'center_id, timezone, currency, locale, net_label, reconcile_tolerance_poisha, fee_upcoming_notice_day, fee_last_payment_day, fiscal_year_mode, updated_at',
+      );
     if (effectiveCenterId) {
       settingsQuery = settingsQuery.eq('center_id', effectiveCenterId);
     } else {
@@ -339,6 +345,29 @@ export const GET: RequestHandler = async (event) => {
     if (clErr) throw new Error(clErr.message);
     responsePayload.communicationLogs = communicationLogs ?? [];
 
+    // Plan 026: expense heads and entries ride along so the expense ledger works offline.
+    const expenseHeads = await selectRows<Record<string, unknown>>(
+      supabase,
+      'expense_heads',
+      effectiveCenterId,
+      'sort_order',
+    );
+    const rawExpenseEntries = await selectRows<Record<string, unknown>>(
+      supabase,
+      'expense_entries',
+      effectiveCenterId,
+      'entry_date',
+    );
+    responsePayload.expenseHeads = expenseHeads;
+    responsePayload.expenseEntries = rawExpenseEntries.map((row) => ({
+      ...row,
+      expense_number: String(row.expense_number ?? '0'),
+      amount_poisha: String(row.amount_poisha ?? '0'),
+      vat_poisha: String(row.vat_poisha ?? '0'),
+      charge_poisha: String(row.charge_poisha ?? '0'),
+      total_outflow_poisha: String(row.total_outflow_poisha ?? '0'),
+    }));
+
     if (caller.role === 'admin' || caller.role === 'owner' || caller.role === 'super_admin') {
       let profilesQuery = supabase.from('profiles').select('id, full_name, role, active');
       if (effectiveCenterId) profilesQuery = profilesQuery.eq('center_id', effectiveCenterId);
@@ -348,6 +377,14 @@ export const GET: RequestHandler = async (event) => {
       if (effectiveCenterId) settlementsQuery = settlementsQuery.eq('center_id', effectiveCenterId);
       const { data: settlements, error: setErr } = await settlementsQuery;
       if (setErr) throw setErr;
+      // Plan 026: settlement payments ride along so the Cash Flow report can
+      // compute actual paid outflows offline on every device.
+      let settlementPaymentsQuery = supabase.from('settlement_payments').select('*');
+      if (effectiveCenterId) {
+        settlementPaymentsQuery = settlementPaymentsQuery.eq('center_id', effectiveCenterId);
+      }
+      const { data: settlementPayments, error: spayErr } = await settlementPaymentsQuery;
+      if (spayErr) throw spayErr;
       let statementsQuery = supabase.from('statements').select('*');
       if (effectiveCenterId) statementsQuery = statementsQuery.eq('center_id', effectiveCenterId);
       const { data: statements, error: stErr } = await statementsQuery;
@@ -372,6 +409,10 @@ export const GET: RequestHandler = async (event) => {
 
       responsePayload.profiles = profiles;
       responsePayload.settlements = settlements;
+      responsePayload.settlementPayments = (settlementPayments ?? []).map((row) => ({
+        ...row,
+        amount_poisha: String(row.amount_poisha ?? '0'),
+      }));
       responsePayload.statements = statements;
       responsePayload.statementPayables = statementPayables ?? [];
       responsePayload.rejectedOps = rejectedOps ?? [];

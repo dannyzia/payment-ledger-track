@@ -100,7 +100,7 @@ export interface CachedPayable {
   id: string;
   center_id?: string | undefined;
   name: string; // Aligned with DDL column name
-  kind: 'vat' | 'method_charge';
+  kind: 'vat' | 'method_charge' | 'commission';
   method_id?: string | undefined;
   code?: string | undefined;
   recipient_name?: string | undefined; // Backward-compatible alias
@@ -231,7 +231,54 @@ export interface CachedAppSettings {
   fee_upcoming_notice_day?: number | undefined;
   /** Plan 025 §2: last payment day of the fee month before a due shows Overdue. */
   fee_last_payment_day?: number | undefined;
+  /** Plan 026 §2: reporting-year mode for period presets. */
+  fiscal_year_mode?: 'calendar' | 'bd_fiscal' | undefined;
   updated_at: string;
+}
+
+/** One cached expense category for the offline expense form (Plan 026). */
+export interface CachedExpenseHead {
+  id: string;
+  center_id?: string | undefined;
+  code: string;
+  name: string;
+  sort_order: number;
+  active: boolean;
+  created_at?: string | undefined;
+  updated_at?: string | undefined;
+}
+
+/** Offline-first operating expense row. Poisha stay decimal strings and are not indexed. */
+export interface LocalExpenseEntry {
+  id: string;
+  center_id?: string | undefined;
+  local_id: string;
+  expense_number?: string | undefined;
+  expense_head_id: string;
+  entry_date: string;
+  amount_poisha: string;
+  vat_poisha: string;
+  method_id: string;
+  rate_profile_id?: string | undefined;
+  charge_bp?: number | undefined;
+  charge_poisha: string;
+  total_outflow_poisha: string;
+  remark: string;
+  txn_ref?: string | null | undefined;
+  status: 'active' | 'voided' | 'superseded';
+  void_requested_by?: string | null | undefined;
+  void_requested_at?: string | null | undefined;
+  void_request_reason?: string | null | undefined;
+  voided_by?: string | null | undefined;
+  voided_at?: string | null | undefined;
+  void_reason?: string | null | undefined;
+  supersedes_id?: string | null | undefined;
+  superseded_at?: string | null | undefined;
+  created_by?: string | undefined;
+  created_at: string;
+  updated_at?: string | undefined;
+  sync_status: 'pending' | 'synced' | 'rejected';
+  sync_error?: string | null | undefined;
 }
 
 /**
@@ -376,6 +423,8 @@ export class CosmoDatabase extends Dexie {
   feeDues!: Table<CachedFeeDue, string>;
   messageTemplates!: Table<CachedMessageTemplate, string>;
   communicationLogs!: Table<CachedCommunicationLog, string>;
+  expenseHeads!: Table<CachedExpenseHead, string>;
+  expenseEntries!: Table<LocalExpenseEntry, string>;
 
   constructor(databaseName: string = 'CosmoLedgerTrackDB') {
     super(databaseName);
@@ -420,6 +469,13 @@ export class CosmoDatabase extends Dexie {
       feeDues: 'id, period_month, student_id, status, due_date, paid_entry_id',
       messageTemplates: 'id, [channel+language], channel, language',
       communicationLogs: 'id, due_id, student_id, sent_at',
+    });
+
+    // v5 (CLT-T-129, Plan 026 §4): expense heads and the offline expense ledger.
+    // No index on any poisha string or boolean field (PRD §9.1).
+    this.version(5).stores({
+      expenseHeads: 'id, code, sort_order',
+      expenseEntries: 'id, entry_date, expense_head_id, method_id, status, sync_status',
     });
   }
 }

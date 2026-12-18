@@ -87,6 +87,7 @@ const REISSUED: Record<
   review_entry_reconciliation_exception: {
     requires: [
       ["('admin', 'owner', 'super_admin')", 'the seat may review an exception (20261116000012)'],
+      ["v_payable_kind = 'commission'", 'commission payables are reviewable (20261217000023)'],
     ],
   },
   publish_rate_profile: {
@@ -107,6 +108,46 @@ const REISSUED: Record<
       [
         'reconcile_tolerance_poisha',
         'existing tolerance setting stays backward compatible (20261029000005)',
+      ],
+      ['fiscal_year_mode', 'the fiscal year mode setting is editable (20261217000023)'],
+    ],
+  },
+  admin_manage_payable: {
+    requires: [
+      ["'commission'", 'the commission payable kind is manageable (20261217000023)'],
+      ['invalid_payable_kind', 'the payable kind is validated (20261217000023)'],
+    ],
+  },
+  generate_monthly_settlements: {
+    requires: [
+      ["p.kind = 'commission'", 'a commission settlement stream is generated (20261217000023)'],
+      ['sum(commission_poisha)', 'the commission stream sums entry commission (20261217000023)'],
+    ],
+  },
+  fn_entries_recalc_settlements: {
+    requires: [
+      [
+        "p.kind = 'commission'",
+        'commission statements recalculate on entry changes (20261217000023)',
+      ],
+      ['e.commission_poisha', 'live commission expected is included (20261217000023)'],
+    ],
+  },
+  create_statement: {
+    requires: [
+      ["p.kind = 'commission'", 'statement creation expects commission poisha (20261217000023)'],
+    ],
+  },
+  supersede_statement: {
+    requires: [
+      ["p.kind = 'commission'", 'statement supersede expects commission poisha (20261217000023)'],
+    ],
+  },
+  reconcile_statement: {
+    requires: [
+      [
+        "p.kind = 'commission'",
+        'reconciliation expects and covers commission poisha (20261217000023)',
       ],
     ],
   },

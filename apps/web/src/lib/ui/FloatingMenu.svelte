@@ -164,6 +164,12 @@
         >
           {messages.menu.students}
         </a>
+        <a
+          href="/expenses"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          {messages.menu.expenses}
+        </a>
       {/if}
       {#if hasCenterCapability(role, 'report.read')}
         <!-- Reports is a center capability held by Admin and Owner; staff must not see

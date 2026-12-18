@@ -144,20 +144,21 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
       }
     });
 
-    it('verifies 4 canonical payables seeded per center', async () => {
+    it('verifies 5 canonical payables seeded per center', async () => {
       const res = await db().query(`
         SELECT c.code AS center_code, p.code, p.kind
         FROM payables p
         JOIN centers c ON c.id = p.center_id
         ORDER BY c.code, p.code
       `);
-      expect(res.rows.length).toBe(8);
+      expect(res.rows.length).toBe(10);
 
       for (const centerCode of ['MHK', 'RMP']) {
         const centerRows = res.rows.filter((r) => r.center_code === centerCode);
-        expect(centerRows.length).toBe(4);
+        expect(centerRows.length).toBe(5);
         expect(centerRows.map((r) => r.code)).toEqual([
           'bkash_charge_payable',
+          'commission_payable',
           'mastercard_charge_payable',
           'vat_payable',
           'visa_charge_payable',
@@ -256,7 +257,7 @@ describe.skipIf(!BOOTSTRAP_DB_TEST)(
       expect(methodsRes.rows[0].count).toBe(10);
 
       const payablesRes = await db().query('SELECT count(*)::int AS count FROM payables');
-      expect(payablesRes.rows[0].count).toBe(8);
+      expect(payablesRes.rows[0].count).toBe(10);
 
       const profilesRes = await db().query(
         "SELECT count(*)::int AS count FROM rate_profiles WHERE version = 1 AND status = 'published'",

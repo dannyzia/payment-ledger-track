@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { computeMonthlyAggregates, computeMonthOverMonthDelta, MonthSchema } from './aggregates';
-import { formatMonthlyReportCsv, formatPoishaForCsv, escapeCsvField } from './export-csv';
-import { formatMonthlyReportXmlSpreadsheet } from './export-xlsx';
+import {
+  formatMonthlyReportCsv,
+  formatPhase3ReportCsv,
+  formatPoishaForCsv,
+  escapeCsvField,
+  type Phase3ReportExportData,
+} from './export-csv';
+import { formatMonthlyReportXmlSpreadsheet, formatPhase3ReportXmlSpreadsheet } from './export-xlsx';
 import type { LocalEntry, CachedPaymentMethod } from '$lib/db';
 
 describe('Reports Aggregates & Parity Verification', () => {
@@ -494,5 +500,183 @@ describe('Reports Aggregates & Parity Verification', () => {
     expect(xml).toContain('<Data ss:Type="String">TOTALS</Data>');
     expect(xml).toContain('51129.00'); // Total gross BDT
     expect(xml).toContain('26634.87'); // Total net BDT
+  });
+
+  describe('Phase 3 multi-section CSV and multi-sheet XLSX exports (Plan 026)', () => {
+    const phase3Data: Phase3ReportExportData = {
+      periodLabel: '2026-10',
+      revenue: {
+        rows: [
+          {
+            key: 'fh1',
+            feeHeadId: 'fh1',
+            code: 'TUITION_1',
+            name: "=cmd|'/C calc'!A0", // formula-injection attempt
+            count: 2,
+            grossPoisha: 400000n,
+            vatPoisha: 0n,
+            commissionPoisha: 160000n,
+            businessChargePoisha: 2300n,
+            customerChargePoisha: 0n,
+            netPoisha: 237700n,
+            overrideCount: 1,
+          },
+          {
+            key: 'free_text',
+            feeHeadId: null,
+            code: 'free_text',
+            name: '<Free> & Text',
+            count: 1,
+            grossPoisha: 50000n,
+            vatPoisha: 0n,
+            commissionPoisha: 20000n,
+            businessChargePoisha: 0n,
+            customerChargePoisha: 0n,
+            netPoisha: 30000n,
+            overrideCount: 0,
+          },
+        ],
+        totals: {
+          count: 3,
+          grossPoisha: 450000n,
+          vatPoisha: 0n,
+          commissionPoisha: 180000n,
+          businessChargePoisha: 2300n,
+          customerChargePoisha: 0n,
+          netPoisha: 267700n,
+          overrideCount: 1,
+        },
+      },
+      expenses: {
+        rows: [
+          {
+            expenseHeadId: 'h1',
+            code: 'rent',
+            name: 'Rent',
+            count: 1,
+            amountPoisha: 850000n,
+            vatPoisha: 0n,
+            chargePoisha: 0n,
+            totalOutflowPoisha: 850000n,
+          },
+        ],
+        totals: {
+          count: 1,
+          amountPoisha: 850000n,
+          vatPoisha: 0n,
+          chargePoisha: 0n,
+          totalOutflowPoisha: 850000n,
+        },
+        deductions: {
+          vatAccruedPoisha: 0n,
+          commissionAccruedPoisha: 180000n,
+          businessChargeAccruedPoisha: 2300n,
+        },
+      },
+      cashFlow: {
+        months: [
+          {
+            month: '2026-10',
+            byMethod: [
+              {
+                methodId: 'm-cash',
+                methodCode: 'cash',
+                methodName: 'Cash',
+                amountPoisha: 300000n,
+              },
+            ],
+            totalInflowPoisha: 300000n,
+            expenseOutflowPoisha: 850000n,
+            vatPaidPoisha: 0n,
+            methodChargePaidPoisha: 0n,
+            commissionPaidPoisha: 100000n,
+            otherPaidPoisha: 0n,
+            totalOutflowPoisha: 950000n,
+            netCashFlowPoisha: -650000n,
+          },
+        ],
+        totals: {
+          byMethod: [
+            {
+              methodId: 'm-cash',
+              methodCode: 'cash',
+              methodName: 'Cash',
+              amountPoisha: 300000n,
+            },
+          ],
+          totalInflowPoisha: 300000n,
+          expenseOutflowPoisha: 850000n,
+          vatPaidPoisha: 0n,
+          methodChargePaidPoisha: 0n,
+          commissionPaidPoisha: 100000n,
+          otherPaidPoisha: 0n,
+          totalOutflowPoisha: 950000n,
+          netCashFlowPoisha: -650000n,
+        },
+      },
+      bankRecon: {
+        byMethod: [
+          {
+            methodId: 'm-cash',
+            methodCode: 'cash',
+            methodName: 'Cash',
+            collectedPoisha: 300000n,
+            methodChargesPoisha: 0n,
+            expectedNetDepositPoisha: 300000n,
+          },
+        ],
+        totals: {
+          collectedPoisha: 300000n,
+          methodChargesPoisha: 0n,
+          expectedNetDepositPoisha: 300000n,
+        },
+        statements: { total: 2, open: 1, reconciled: 1, superseded: 0 },
+        settlements: {
+          total: 4,
+          due: 1,
+          partly_paid: 1,
+          paid: 1,
+          overpaid: 1,
+          not_applicable: 0,
+        },
+      },
+    };
+
+    it('formats Phase 3 CSV with BOM, all four sections, 2-decimal bigint money and formula-injection defense', () => {
+      const csv = formatPhase3ReportCsv(phase3Data);
+
+      expect(csv.startsWith('\uFEFF')).toBe(true);
+      expect(csv).toContain('REVENUE BY TYPE');
+      expect(csv).toContain('EXPENSE BY TYPE');
+      expect(csv).toContain('STATUTORY & FRANCHISE DEDUCTIONS (ACCRUED)');
+      expect(csv).toContain('CASH FLOW SERIES');
+      expect(csv).toContain('CASH FLOW INFLOWS BY METHOD');
+      expect(csv).toContain('BANK & STATEMENT RECONCILIATION');
+      expect(csv).toContain('STATEMENT RECONCILIATION STATUS');
+      expect(csv).toContain('PAYABLE SETTLEMENT STATUS');
+
+      // Formula injection neutralized in exported names.
+      expect(csv).toContain("'=cmd");
+
+      // Exact bigint money formatting (zero floats) and negative net cash flow.
+      expect(csv).toContain('4500.00');
+      expect(csv).toContain('8500.00');
+      expect(csv).toContain('-6500.00');
+      expect(csv).toContain('TOTALS');
+    });
+
+    it('formats Phase 3 XLSX with four worksheets and escaped cell content', () => {
+      const xml = formatPhase3ReportXmlSpreadsheet(phase3Data);
+
+      expect(xml).toContain('<Worksheet ss:Name="Revenue by Type">');
+      expect(xml).toContain('<Worksheet ss:Name="Expense by Type">');
+      expect(xml).toContain('<Worksheet ss:Name="Cash Flow">');
+      expect(xml).toContain('<Worksheet ss:Name="Bank Recon">');
+      expect(xml).toContain('<Data ss:Type="Number">4500.00</Data>');
+      expect(xml).toContain('<Data ss:Type="Number">-6500.00</Data>');
+      expect(xml).toContain('<Worksheet ss:Name="Bank Recon">');
+      expect(xml).not.toContain("=cmd|'/C calc'!A0");
+      expect(xml).toContain('&lt;Free&gt; &amp; Text');
+    });
   });
 });

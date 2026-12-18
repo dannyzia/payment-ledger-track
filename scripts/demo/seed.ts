@@ -122,6 +122,50 @@ const DEMO_STUDENTS: Array<{ name: string; guardian: string; phone: string; plan
 
 const DEMO_FRANCHISE_CODE = 'DEMO1';
 
+/**
+ * Plan 026 §5: synthetic demo operating expenses. Each row uses a deterministic
+ * UUID derived from its `DEMO-EXP-nn` reference so repeat seeds never duplicate it.
+ */
+const DEMO_EXPENSES: Array<{
+  ref: string;
+  headCode: string;
+  method: string;
+  amount: string;
+  vat: string;
+  remark: string;
+}> = [
+  {
+    ref: 'DEMO-EXP-01',
+    headCode: 'rent',
+    method: 'cash',
+    amount: '8500.00',
+    vat: '0.00',
+    remark: 'Monthly center rent (sample)',
+  },
+  {
+    ref: 'DEMO-EXP-02',
+    headCode: 'electricity',
+    method: 'bkash',
+    amount: '1850.00',
+    vat: '150.00',
+    remark: 'Electricity bill (sample)',
+  },
+  {
+    ref: 'DEMO-EXP-03',
+    headCode: 'wasa',
+    method: 'cash',
+    amount: '720.00',
+    vat: '0.00',
+    remark: 'WASA water bill (sample)',
+  },
+];
+
+/** Stable UUID v4-shaped id derived from a label (no random source). */
+function deterministicUuid(label: string): string {
+  const hash = crypto.createHash('sha256').update(`clt-demo-expense:${label}`).digest('hex');
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
+
 /** Step names only: the Action log is public (plan §3.4). */
 function step(name: string): void {
   console.log(`== ${name}`);
@@ -1047,6 +1091,79 @@ async function ensureDuesAndCommunications(
   return { created, skipped, logged };
 }
 
+/**
+ * Plan 026 §5: three synthetic expenses through `rpc_create_expense`, so the
+ * public demo shows real Expense by Type and Cash Flow data. Idempotent on the
+ * `DEMO-EXP-nn` reference and the deterministic UUID.
+ */
+async function ensureExpenses(
+  client: pg.Client,
+  centerId: string,
+  ownerId: string,
+): Promise<{ filed: number; already: number; commissionSettlement: boolean }> {
+  let filed = 0;
+  let already = 0;
+
+  for (const seed of DEMO_EXPENSES) {
+    const exists = await client.query<{ id: string }>(
+      `select id from expense_entries where center_id = $1 and txn_ref = $2 limit 1`,
+      [centerId, seed.ref],
+    );
+    if (exists.rowCount) {
+      already += 1;
+      continue;
+    }
+
+    const head = await client.query<{ id: string }>(
+      `select id from expense_heads where center_id = $1 and code = $2 limit 1`,
+      [centerId, seed.headCode],
+    );
+    const headId = head.rows[0]?.id;
+    if (!headId) throw new Error(`expense head ${seed.headCode} is missing`);
+
+    const method = await client.query<{ id: string }>(
+      `select id from payment_methods where center_id = $1 and code = $2 and active limit 1`,
+      [centerId, seed.method],
+    );
+    const methodId = method.rows[0]?.id;
+    if (!methodId) throw new Error(`payment method ${seed.method} is missing`);
+
+    const expenseId = deterministicUuid(seed.ref);
+    const result = await client.query<{ result: { duplicate?: boolean } | null }>(
+      `select rpc_create_expense($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::date,
+                                 $6::bigint, $7::bigint, $8::uuid, $9, $10) as result`,
+      [
+        centerId,
+        ownerId,
+        expenseId,
+        headId,
+        dhakaToday(),
+        poisha(seed.amount).toString(),
+        poisha(seed.vat).toString(),
+        methodId,
+        seed.remark,
+        seed.ref,
+      ],
+    );
+    if (result.rows[0]?.result?.duplicate) already += 1;
+    else filed += 1;
+  }
+
+  // Re-derive the current month's settlements so the BRAC Kumon commission
+  // stream exists even on a demo seeded before Plan 026 (idempotent upsert).
+  const month = dhakaMonthStart();
+  await client.query(`select generate_monthly_settlements($1::uuid, $2::date)`, [centerId, month]);
+  const commission = await client.query<{ id: string }>(
+    `select s.id from settlements s
+     join payables p on p.id = s.payable_id
+     where s.center_id = $1 and s.month = $2::date and p.kind = 'commission'
+     limit 1`,
+    [centerId, month],
+  );
+
+  return { filed, already, commissionSettlement: Boolean(commission.rowCount) };
+}
+
 export interface SeedSummary {
   centerId: string;
   ownerId: string;
@@ -1057,6 +1174,9 @@ export interface SeedSummary {
   duesCreated: number;
   duesSkipped: number;
   communicationLogged: boolean;
+  expensesFiled: number;
+  expensesAlready: number;
+  commissionSettlement: boolean;
 }
 
 export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<SeedSummary> {
@@ -1113,6 +1233,12 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
   const statement = await ensureStatement(client, centerId, ownerId);
   count('statements created', statement.created ? 1 : 0);
 
+  step('expenses');
+  const expenses = await ensureExpenses(client, centerId, ownerId);
+  count('expenses filed', expenses.filed);
+  count('expenses already present', expenses.already);
+  count('commission settlement present', expenses.commissionSettlement ? 1 : 0);
+
   return {
     centerId,
     ownerId,
@@ -1123,6 +1249,9 @@ export async function seedDemo(client: pg.Client, config: DemoConfig): Promise<S
     duesCreated: dues.created,
     duesSkipped: dues.skipped,
     communicationLogged: dues.logged,
+    expensesFiled: expenses.filed,
+    expensesAlready: expenses.already,
+    commissionSettlement: expenses.commissionSettlement,
   };
 }
 

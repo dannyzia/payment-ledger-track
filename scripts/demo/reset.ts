@@ -41,9 +41,10 @@ const { Client } = pg;
  * Children first. `center_counters` is the only table that cascades from `centers`,
  * so everything below `centers` has to go in this order. Kept tables: `centers`,
  * `profiles`, `payment_methods`, `method_rates`, `payables`, `rate_profiles`,
- * `app_settings`, `center_counters`, `fee_heads`, `fee_head_rates`, `app_releases`.
+ * `app_settings`, `center_counters`, `fee_heads`, `fee_head_rates`, `expense_heads`,
+ * `app_releases`.
  *
- * Plan 024/025 children go first so demo students, roll numbers, dues, message
+ * Plan 024/025/026 children go first so demo students, roll numbers, dues, message
  * templates and communication rows are re-created clean instead of accumulating:
  * `communication_log` references `fee_dues` and `students`; `fee_dues` references
  * `entries` and `students`; `entries` references `students` and `devices`.
@@ -64,6 +65,7 @@ export const WIPE_TABLES = [
   'students',
   'roll_counters',
   'message_templates',
+  'expense_entries',
   'devices',
   'audit_log',
 ] as const;
