@@ -147,6 +147,7 @@ export const PERMISSIONS: Record<UserRole, ReadonlySet<Capability>> = {
     OWNER_EXTRA_CAPABILITIES,
     SUPER_ADMIN_EXTRA_CAPABILITIES,
   ),
+  franchisor: new Set(),
 };
 
 /** Capabilities no center-scoped role holds. Used by the Owner ⊆ SuperAdmin test. */

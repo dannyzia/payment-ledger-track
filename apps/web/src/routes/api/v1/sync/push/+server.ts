@@ -43,6 +43,10 @@ export const POST: RequestHandler = async (event) => {
   if (!caller.active) {
     return new Response(JSON.stringify({ error: 'user_deactivated' }), { status: 403 });
   }
+  // Plan 027: the franchisor is read-only and has no sync surface.
+  if (caller.role === 'franchisor') {
+    return new Response(JSON.stringify({ error: 'role_not_supported' }), { status: 403 });
+  }
 
   const rawBody = await event.request.json().catch(() => null);
   if (!rawBody) {

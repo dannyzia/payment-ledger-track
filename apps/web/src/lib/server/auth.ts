@@ -7,7 +7,7 @@ import { decodeAssurance, type AssuranceLevel } from '$lib/server/assurance';
 export interface CallerContext {
   userId: string;
   role: UserRole;
-  centerId: string | null; // null strictly for super_admin
+  centerId: string | null; // null strictly for platform roles (super_admin, franchisor)
   active: boolean;
   /** The role's licensed capabilities, resolved once from the registry (Plan 023 §6.1). */
   capabilities: ReadonlySet<Capability>;
@@ -64,14 +64,18 @@ export async function getCallerContext(event: RequestEvent): Promise<CallerConte
   const centerId: string | null = appMetaCenterId ?? profile.center_id ?? null;
 
   const role = profile.role as UserRole;
-  if (role !== 'super_admin' && !centerId) {
+  // Platform roles (the seat and the franchisor) have no center. The franchisor keeps
+  // the same NULL-center shape as the seat but holds no seat privilege.
+  const platformRole = role === 'super_admin' || role === 'franchisor';
+  if (!platformRole && !centerId) {
     throw error(403, 'unauthorized: profile has no center assigned');
   }
 
   // Plan 023 §6.3: a withheld center keeps its users' tokens valid until they expire,
   // so the center's status is enforced here, on every request that rebuilds context.
-  // The platform seat is exempt: it may still read and act on a suspended center.
-  if (role !== 'super_admin' && centerId) {
+  // Platform roles are exempt: the seat may still read and act on a suspended center,
+  // and the franchisor's grants are checked by each read RPC.
+  if (!platformRole && centerId) {
     const { data: center, error: centerError } = await supabase
       .from('centers')
       .select('status')

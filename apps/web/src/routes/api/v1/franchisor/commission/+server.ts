@@ -1,0 +1,65 @@
+import type { RequestHandler } from '@sveltejs/kit';
+import { z } from 'zod';
+import { FRANCHISOR_MONTH_REGEX, type FranchisorCommissionRow } from '@clt/shared';
+import { getCallerContext, requireRole } from '$lib/server/auth';
+import { requireAssurance } from '$lib/server/assurance';
+import { getServiceSupabase } from '$lib/server/supabase';
+import { feesRpc } from '$lib/server/fees-rpc';
+
+/**
+ * GET /api/v1/franchisor/commission — Plan 027 §4.
+ * Commission due vs paid per granted center and month.
+ */
+
+const rangeSchema = z
+  .object({
+    from_month: z.string().regex(FRANCHISOR_MONTH_REGEX),
+    to_month: z.string().regex(FRANCHISOR_MONTH_REGEX),
+  })
+  .refine((value) => value.from_month <= value.to_month, { message: 'invalid_month_range' });
+
+function jsonResponse(status: number, payload: unknown): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  });
+}
+
+function rpcErrorResponse(message: string): Response {
+  if (message.includes('422 franchisor_center_not_granted')) {
+    return jsonResponse(422, { error: message });
+  }
+  if (message.includes('422 invalid_month_range')) {
+    return jsonResponse(422, { error: message });
+  }
+  if (message.includes('403')) {
+    return jsonResponse(403, { error: message });
+  }
+  return jsonResponse(500, { error: 'internal_error' });
+}
+
+export const GET: RequestHandler = async (event) => {
+  const caller = await getCallerContext(event);
+  requireRole(caller, ['franchisor']);
+  requireAssurance(caller, 'aal2');
+
+  const parsed = rangeSchema.safeParse({
+    from_month: event.url.searchParams.get('from_month') ?? '',
+    to_month: event.url.searchParams.get('to_month') ?? '',
+  });
+  if (!parsed.success) {
+    return jsonResponse(400, { error: 'invalid_month_range' });
+  }
+
+  const supabase = getServiceSupabase();
+  const result = await feesRpc(supabase)('franchisor_commission', {
+    p_from_month: parsed.data.from_month,
+    p_to_month: parsed.data.to_month,
+  });
+  if (result.error) {
+    return rpcErrorResponse(result.error.message);
+  }
+
+  const rows = Array.isArray(result.data) ? (result.data as FranchisorCommissionRow[]) : [];
+  return jsonResponse(200, { rows });
+};
