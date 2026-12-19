@@ -185,9 +185,10 @@ export function studentFromPull(row: PulledStudent): LocalStudent {
 /**
  * Local search by name, roll number or guardian phone — the same three keys the server
  * searches, so an offline picker offers the same students.
+ *
+ * Pure so the register can apply it to a liveQuery snapshot without re-reading Dexie.
  */
-export async function listLocalStudents(query?: string): Promise<LocalStudent[]> {
-  const students = await db.localStudents.toArray();
+export function filterLocalStudents(students: LocalStudent[], query?: string): LocalStudent[] {
   const term = (query ?? '').trim().toLowerCase();
   const digits = term.replace(/[^0-9]/g, '');
 
@@ -204,6 +205,11 @@ export async function listLocalStudents(query?: string): Promise<LocalStudent[]>
     if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
     return a.name.localeCompare(b.name);
   });
+}
+
+/** Local search by name, roll number or guardian phone. */
+export async function listLocalStudents(query?: string): Promise<LocalStudent[]> {
+  return filterLocalStudents(await db.localStudents.toArray(), query);
 }
 
 /**
