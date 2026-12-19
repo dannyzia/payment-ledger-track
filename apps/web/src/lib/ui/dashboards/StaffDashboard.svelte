@@ -191,7 +191,7 @@
       </p>
       <div class="flex flex-col gap-1.5 mt-1">
         {#each rejectedOps as item (item.id)}
-          <div class="flex items-center justify-between p-2 rounded-lg bg-white/60 text-xs">
+          <div class="card-inner flex items-center justify-between p-2 rounded-lg text-xs">
             <span class="font-medium text-[var(--ink)]">
               {item.customerName}
               <span class="carbon-nums text-[var(--carbon)]"
@@ -249,9 +249,7 @@
     {:else}
       <div class="flex flex-col gap-2">
         {#each recentEntries as e (e.id)}
-          <div
-            class="flex items-center justify-between p-3 rounded-xl bg-white/40 border border-black/5 text-sm"
-          >
+          <div class="card-inner flex items-center justify-between p-3 text-sm">
             <div class="flex items-center gap-2">
               {#if e.sync_status === 'synced'}
                 <span

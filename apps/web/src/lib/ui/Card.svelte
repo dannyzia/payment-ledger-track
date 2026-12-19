@@ -20,15 +20,19 @@
     ...restProps
   }: Props = $props();
 
+  /* Every card shares the .glass treatment: hairline border, faint top inner
+     highlight, soft low-opacity elevation (tokens in app.css). The subtle
+     variant is an inner-section background shift with no border, so cards
+     never nest bordered cards. */
   const variantClass = $derived.by(() => {
     if (subtle) return 'glass-subtle';
     if (variant === 'glass') return 'glass';
     if (variant === 'subtle') return 'glass-subtle';
-    return 'bg-[var(--surface)] border border-[var(--pearl-border)]';
+    return 'glass';
   });
 </script>
 
-<div class="{variantClass} rounded-[var(--radius)] p-5 shadow-sm {className}" {...restProps}>
+<div class="{variantClass} rounded-[var(--radius)] p-5 {className}" {...restProps}>
   {#if children}
     {@render children()}
   {/if}

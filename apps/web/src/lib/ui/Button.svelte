@@ -28,17 +28,17 @@
   {type}
   disabled={disabled || loading}
   aria-busy={loading ? 'true' : undefined}
-  class="glass btn-glass {variantClass} {disabled
-    ? 'opacity-50 cursor-not-allowed'
-    : ''} {className}"
+  class="glass btn-glass {variantClass} whitespace-nowrap {className}"
   {...restProps}
 >
-  {#if loading}
-    <span
-      class="inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin mr-2"
-      aria-hidden="true"
-    ></span>
-  {/if}
+  <!-- The spinner slot is always in flow (net-zero width) so showing the spinner
+       never changes the button width. -->
+  <span
+    class="btn-spinner inline-block h-4 w-4 shrink-0 rounded-full border-2 border-current border-t-transparent animate-spin -ml-6 mr-2 {loading
+      ? ''
+      : 'invisible'}"
+    aria-hidden="true"
+  ></span>
   {#if children}
     {@render children()}
   {/if}

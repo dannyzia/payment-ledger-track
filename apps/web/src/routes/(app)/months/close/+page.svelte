@@ -396,9 +396,7 @@
       {/if}
 
       <div class="flex flex-col gap-3 text-sm">
-        <div
-          class="flex items-center justify-between p-3 rounded-xl bg-white/40 border border-black/5"
-        >
+        <div class="flex items-center justify-between p-3 card-inner">
           <span>1. All payables reconciled or marked not_applicable</span>
           <span
             class="font-bold {gatesLoading || gatesUnsynced
@@ -418,10 +416,7 @@
         </div>
 
         {#if !gatesLoading && !gatesUnsynced && !allPayablesReconciled && monthStatus === 'open'}
-          <div
-            class="p-3 rounded-xl bg-white/40 border border-black/5 -mt-1"
-            data-testid="blocking-statements"
-          >
+          <div class="p-3 card-inner -mt-1" data-testid="blocking-statements">
             {#if blockingStatements.length === 0}
               <p class="text-xs text-[var(--muted)]">
                 No open statement covers the outstanding payables for {selectedMonth}.
@@ -470,9 +465,7 @@
           </div>
         {/if}
 
-        <div
-          class="flex items-center justify-between p-3 rounded-xl bg-white/40 border border-black/5"
-        >
+        <div class="flex items-center justify-between p-3 card-inner">
           <span>2. Active Owner approvals for any overpaid settlements (exact surplus)</span>
           <span
             class="font-bold {gatesLoading || gatesUnsynced
@@ -491,9 +484,7 @@
           </span>
         </div>
 
-        <div
-          class="flex items-center justify-between p-3 rounded-xl bg-white/40 border border-black/5"
-        >
+        <div class="flex items-center justify-between p-3 card-inner">
           <span>3. Zero unreviewed stale entries (>৳50,000 flagged active entries)</span>
           <span
             class="font-bold {gatesLoading || gatesUnsynced
