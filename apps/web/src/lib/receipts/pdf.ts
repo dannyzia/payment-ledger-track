@@ -1,6 +1,12 @@
 import { jsPDF } from 'jspdf';
 import { hasBengali, type ReceiptLabels, type ReceiptModel } from './receipt';
 
+/** CLT-T-150 (CLT-D-056): the receipt labels carry the all-charges-inclusive note. */
+type ReceiptPdfLabels = ReceiptLabels & {
+  inclusiveNote: string;
+  bn: ReceiptLabels['bn'] & { inclusiveNote: string };
+};
+
 /**
  * CLT-T-105 (plan 024 §8.5, §14.3) — the A5 receipt as a real PDF file.
  *
@@ -82,7 +88,7 @@ function textOp(
  * Lays the receipt out, in millimetres, from the model alone. Pure, so the layout can be
  * checked without a PDF viewer.
  */
-export function planReceipt(model: ReceiptModel, labels: ReceiptLabels): ReceiptOp[] {
+export function planReceipt(model: ReceiptModel, labels: ReceiptPdfLabels): ReceiptOp[] {
   const ops: ReceiptOp[] = [];
   const { margin, right } = RECEIPT_PAGE;
 
@@ -124,6 +130,12 @@ export function planReceipt(model: ReceiptModel, labels: ReceiptLabels): Receipt
     ops.push({ kind: 'rule', x1: margin, y1: y + 4, x2: right, y2: y + 4 });
     y += ROW_STEP;
   }
+
+  // CLT-T-150 (CLT-D-056): receipts are all-charges-inclusive, with no breakdown.
+  y += 2;
+  ops.push(textOp(labels.bn.inclusiveNote, margin, y, { size: LABEL_SIZE }));
+  ops.push(textOp(labels.inclusiveNote, margin, y + 3.6, { size: LABEL_EN_SIZE, gray: 0.4 }));
+  y += ROW_STEP;
 
   if (model.pendingNumber) {
     ops.push(textOp(labels.pendingNumber, margin, y + 1, { size: 6.6, gray: 0.45 }));
@@ -302,7 +314,7 @@ export interface ReceiptPdfOptions {
  */
 export function buildReceiptPdf(
   model: ReceiptModel,
-  labels: ReceiptLabels,
+  labels: ReceiptPdfLabels,
   options: ReceiptPdfOptions = {},
 ): jsPDF {
   const doc = new jsPDF({ unit: 'mm', format: 'a5', orientation: 'portrait', compress: true });

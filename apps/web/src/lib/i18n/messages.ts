@@ -596,6 +596,7 @@ export const messages = {
     duplicate: 'Duplicate',
     void: 'Void',
     pendingNumber: 'Entry number pending sync',
+    inclusiveNote: 'All charges inclusive.',
     labels: {
       receiptNo: 'Receipt No.',
       date: 'Date',
@@ -614,6 +615,7 @@ export const messages = {
       duplicate: 'নকল',
       void: 'বাতিল',
       pendingNumber: 'এন্ট্রি নম্বর সিঙ্কের অপেক্ষায়',
+      inclusiveNote: 'সকল চার্জ সহ।',
       labels: {
         receiptNo: 'রসিদ নং',
         date: 'তারিখ',

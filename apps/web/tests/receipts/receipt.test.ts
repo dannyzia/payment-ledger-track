@@ -102,13 +102,12 @@ describe('receipt totals come from the entry, not from the screen', () => {
       ...ADMISSION,
       entryNumber: null,
       rollNo: null,
-      vatPoisha: '2875',
     });
     expect(model.pendingNumber).toBe(true);
     expect(model.rows[0]?.value).toBe('#LOCAL-8f21');
     expect(model.rows.find((row) => row.key === 'roll')?.value).toBe(PENDING_ROLL);
-    // A non-zero VAT prints.
-    expect(model.rows.find((row) => row.key === 'vat')?.value).toBe('৳28.75');
+    // CLT-T-150 (CLT-D-056): customer receipts show no VAT row; the amount is all-inclusive.
+    expect(model.rows.some((row) => row.key === 'vat')).toBe(false);
   });
 });
 
@@ -131,6 +130,18 @@ describe('receipt stamps', () => {
 });
 
 describe('receipt layout', () => {
+  it('prints the all-charges-inclusive note in English and Bangla, with no VAT row', () => {
+    const model = buildReceipt(ADMISSION);
+    expect(model.rows.some((row) => row.key === 'vat')).toBe(false);
+    const ops = planReceipt(model, labels);
+    expect(
+      ops.some((op) => op.kind === 'text' && op.text === labels.inclusiveNote),
+    ).toBe(true);
+    expect(
+      ops.some((op) => op.kind === 'bangla' && op.text === labels.bn.inclusiveNote),
+    ).toBe(true);
+  });
+
   it('draws Bangla labels and Bangla values through the shaped path', () => {
     const ops = planReceipt(buildReceipt(ADMISSION), labels);
     const bangla = ops.filter((op) => op.kind === 'bangla');
