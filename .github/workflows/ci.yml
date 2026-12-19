@@ -70,6 +70,36 @@ jobs:
           pnpm test
           pnpm build
 
+      - name: Capture local Supabase connection values
+        id: supabase-env
+        run: |
+          eval "$(supabase status -o env)"
+          echo "api_url=$API_URL" >> "$GITHUB_OUTPUT"
+          echo "service_role_key=$SERVICE_ROLE_KEY" >> "$GITHUB_OUTPUT"
+          echo "anon_key=$ANON_KEY" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap fixture centres for web suites
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          SUPABASE_URL: ${{ steps.supabase-env.outputs.api_url }}
+          PUBLIC_SUPABASE_URL: ${{ steps.supabase-env.outputs.api_url }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ steps.supabase-env.outputs.service_role_key }}
+          SUPABASE_ANON_KEY: ${{ steps.supabase-env.outputs.anon_key }}
+          PUBLIC_SUPABASE_ANON_KEY: ${{ steps.supabase-env.outputs.anon_key }}
+          BOOTSTRAP_OWNER_EMAIL: owner@cosmoledger.local
+          BOOTSTRAP_OWNER_PASSWORD: ci-fixture-owner-password
+        run: pnpm db:bootstrap
+
+      - name: Execute web app test suites
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          SUPABASE_URL: ${{ steps.supabase-env.outputs.api_url }}
+          PUBLIC_SUPABASE_URL: ${{ steps.supabase-env.outputs.api_url }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ steps.supabase-env.outputs.service_role_key }}
+          SUPABASE_ANON_KEY: ${{ steps.supabase-env.outputs.anon_key }}
+          PUBLIC_SUPABASE_ANON_KEY: ${{ steps.supabase-env.outputs.anon_key }}
+        run: pnpm test:web
+
       - name: Tear down Supabase stack
         if: always()
         run: supabase stop
