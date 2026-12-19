@@ -11,6 +11,7 @@
     "dev": "pnpm --filter @clt/web dev",
     "build": "pnpm -r build && mkdir -p .vercel && rm -rf .vercel/output && cp -r apps/web/.vercel/output .vercel/output",
     "test": "vitest run --passWithNoTests --no-file-parallelism",
+    "test:web": "pnpm --filter @clt/web exec vitest run",
     "test:regression": "pnpm --filter @clt/web test tests/regression/suite.test.ts",
     "test:e2e": "pnpm --filter @clt/web exec playwright test",
     "test:gates": "tsx scripts/verify-gates.ts",
