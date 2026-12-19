@@ -171,7 +171,9 @@ async function expectHeading(page: Page, name: string | RegExp): Promise<void> {
  * ------------------------------------------------------------------ */
 
 test.describe('Public surfaces', () => {
-  test('01 /login — sign-in form, password toggle, APK link, support', async ({ page }) => {
+  test('01 /login — sign-in form, password toggle, demo card, onboarding hint', async ({
+    page,
+  }) => {
     const errors = watchConsole(page);
     await visit(page, '/login');
     await expectHeading(page, 'dp Ledger Track');
@@ -191,11 +193,6 @@ test.describe('Public surfaces', () => {
     await page.getByRole('button', { name: /hide password/i }).click();
     await expect(page.locator('#login-password')).toHaveAttribute('type', 'password');
 
-    // Android APK entry point and its QR block.
-    const apk = page.locator('a[href="/downloads/dp-ledger-track.apk"]');
-    await expect(apk).toHaveAttribute('download', 'dp-ledger-track.apk');
-    await expect(page.locator('img[src="/images/apk-qr.svg"]')).toBeVisible();
-
     // Onboarding hint: the desktop and mobile copies are mutually exclusive by
     // breakpoint, so only the one that is actually displayed can be asserted.
     await expect(
@@ -205,9 +202,10 @@ test.describe('Public surfaces', () => {
         .first(),
     ).toBeVisible();
 
-    // Support channels.
-    await expect(page.getByRole('link', { name: '+8801613249520' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'admin@klt.digital-papyrus.com' })).toBeVisible();
+    // The onboarding panel stays; the download and contact blocks moved to the landing.
+    await expect(page.locator('[data-testid="onboarding-panel"]')).toBeVisible();
+    await expect(page.locator('a[href="/downloads/dp-ledger-track.apk"]')).toHaveCount(0);
+    await expect(page.locator('img[src="/images/apk-qr.svg"]')).toHaveCount(0);
 
     await crawl(page, test.info());
     expectNoConsoleErrors(errors);
@@ -313,11 +311,28 @@ test.describe('Public surfaces', () => {
     expectNoConsoleErrors(errors);
   });
 
-  test('05 / — root routes an anonymous visitor to /login', async ({ page }) => {
+  test('05 / — public landing, downloads, QR, contact and login link', async ({ page }) => {
     const errors = watchConsole(page);
     await visit(page, '/');
-    await page.waitForURL('**/login', { timeout: 10000 });
-    await expect(page.locator('#login-email')).toBeVisible();
+    await expectHeading(page, 'dp Ledger Track');
+
+    // The landing renders signed-out without redirecting to /login.
+    await expect(page.locator('[data-testid="landing-login"]')).toBeVisible();
+    await expect(page.locator('[data-testid="landing-android"]')).toBeVisible();
+    await expect(page.locator('[data-testid="landing-windows"]')).toBeVisible();
+
+    const apk = page.locator('a[href="/downloads/dp-ledger-track.apk"]');
+    await expect(apk).toHaveAttribute('download', 'dp-ledger-track.apk');
+    await expect(page.locator('img[src="/images/apk-qr.svg"]')).toBeVisible();
+    await expect(page.locator('a[href="/downloads/dp-ledger-track.msi"]')).toBeVisible();
+
+    await expect(page.getByRole('link', { name: '+8801613249520' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'admin@klt.digital-papyrus.com' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /^Login$/ }).first()).toHaveAttribute(
+      'href',
+      '/login',
+    );
+
     await crawl(page, test.info());
     expectNoConsoleErrors(errors);
   });

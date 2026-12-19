@@ -39,6 +39,25 @@ describe('public landing page (+)page.svelte', () => {
     expect(source).toContain('messages.landing.about');
   });
 
+  it('renders the QR image, features heading and contact links (CLT-T-167)', () => {
+    expect(source).toContain('src="/images/apk-qr.svg"');
+    expect(source).toContain('messages.landing.qrAlt');
+    expect(source).toContain('messages.landing.featuresTitle');
+    expect(source).toContain('https://wa.me/8801613249520');
+    expect(source).toContain('mailto:admin@klt.digital-papyrus.com');
+    expect(source).toContain('messages.landing.features.splitsValue');
+    expect(source).toContain('messages.landing.android.meta');
+  });
+
+  it('does not reference the removed landing login-card keys', () => {
+    expect(source).not.toContain('landing.loginTitle');
+    expect(source).not.toContain('landing.loginMeta');
+    expect(messages.landing).not.toHaveProperty('loginTitle');
+    expect(messages.landing).not.toHaveProperty('loginMeta');
+    expect(messages.landing.bn).not.toHaveProperty('loginTitle');
+    expect(messages.landing.bn).not.toHaveProperty('loginMeta');
+  });
+
   it('keeps signed-in redirects unchanged and does not redirect unauthenticated visitors', () => {
     expect(source).toContain("goto('/admin/super/security')");
     expect(source).toContain("goto('/dashboard')");
@@ -60,27 +79,24 @@ describe('client guard allows the public landing page', () => {
   });
 });
 
-describe('login page MSI row and onboarding panel', () => {
+describe('login page: onboarding only, no download or contact content', () => {
   const source = read(LOGIN);
 
-  function guardedBlock(open: string): string {
-    const start = source.indexOf(open);
-    expect(start, `${open} is missing`).toBeGreaterThan(-1);
-    const end = source.indexOf('{/if}', start);
-    expect(end, `${open} is not closed`).toBeGreaterThan(start);
-    return source.slice(start, end);
-  }
+  it('removes the APK, MSI, QR and contact blocks', () => {
+    expect(source).not.toContain('data-testid="apk-block"');
+    expect(source).not.toContain('data-testid="msi-block"');
+    expect(source).not.toContain('/downloads/');
+    expect(source).not.toContain('/images/apk-qr.svg');
+    expect(source).not.toContain('mailto:');
+    expect(source).not.toContain('wa.me');
+    expect(source).not.toContain('{#if !demoMode}');
+  });
 
-  it('renders the MSI row inside the same demo guard as the APK block', () => {
-    const block = guardedBlock('{#if !demoMode}');
-    expect(block).toContain('data-testid="apk-block"');
-    expect(block).toContain('data-testid="msi-block"');
-    expect(block).toContain('/downloads/dp-ledger-track.apk');
-    expect(block).toContain('/downloads/dp-ledger-track.msi');
-    expect(block).toContain('download="dp-ledger-track.msi"');
-    expect(block).toContain('messages.login.windowsTitle');
-    expect(block).toContain('messages.login.windowsMeta');
-    expect(block).toContain('messages.login.downloadMsi');
+  it('keeps the sign-in form and demo surfaces unchanged', () => {
+    expect(source).toContain('id="login-email"');
+    expect(source).toContain('id="login-password"');
+    expect(source).toContain('data-testid="demo-link"');
+    expect(source).toContain('data-testid="demo-login-panel"');
   });
 
   it('renders the onboarding panel with the three neutral steps', () => {
@@ -92,8 +108,7 @@ describe('login page MSI row and onboarding panel', () => {
     expect(source).toContain('messages.login.onboardingContact');
     // The panel carries no invented contact details; only its message keys.
     const start = source.indexOf('data-testid="onboarding-panel"');
-    const end = source.indexOf('<!-- Contact Channels', start);
-    const panel = source.slice(start, end);
+    const panel = source.slice(start);
     expect(panel).not.toMatch(/mailto:|wa\.me|tel:|@[a-z0-9.-]+\.[a-z]{2}/i);
   });
 });
@@ -138,18 +153,27 @@ describe('EN/BN catalog parity', () => {
     expect(missingInEn).toEqual([]);
   });
 
-  it('covers the new landing, Windows and onboarding keys in both languages', () => {
+  it('covers the new landing, features, contact and onboarding keys in both languages', () => {
     const landing = messages.landing;
     expect(landing.bn.about).toBeTruthy();
+    expect(landing.bn.featuresTitle).toBeTruthy();
+    expect(landing.features.fastEntryValue).toBeTruthy();
+    expect(landing.bn.features.fastEntryValue).toBeTruthy();
+    expect(landing.features.splitsValue).toBeTruthy();
+    expect(landing.bn.features.splitsValue).toBeTruthy();
+    expect(landing.qrTitle).toBeTruthy();
+    expect(landing.bn.qrTitle).toBeTruthy();
+    expect(landing.qrBody).toBeTruthy();
+    expect(landing.bn.qrBody).toBeTruthy();
+    expect(landing.qrAlt).toBeTruthy();
+    expect(landing.bn.qrAlt).toBeTruthy();
+    expect(landing.contactTitle).toBeTruthy();
+    expect(landing.bn.contactTitle).toBeTruthy();
+    expect(landing.contactMeta).toBeTruthy();
+    expect(landing.bn.contactMeta).toBeTruthy();
     expect(landing.bn.windows.action).toBeTruthy();
     expect(landing.bn.loginAction).toBeTruthy();
     const login = messages.login;
-    expect(login.windowsTitle).toBeTruthy();
-    expect(login.bn.windowsTitle).toBeTruthy();
-    expect(login.windowsMeta).toBeTruthy();
-    expect(login.bn.windowsMeta).toBeTruthy();
-    expect(login.downloadMsi).toBeTruthy();
-    expect(login.bn.downloadMsi).toBeTruthy();
     expect(login.onboardingTitle).toBeTruthy();
     expect(login.bn.onboardingTitle).toBeTruthy();
     expect(login.onboardingSteps.contact).toBeTruthy();

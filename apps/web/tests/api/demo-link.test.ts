@@ -79,19 +79,25 @@ describe('(auth)/login/+page.svelte', () => {
     'utf8',
   );
 
-  function guardedBlock(open: string): string {
-    const start = source.indexOf(open);
-    expect(start, `${open} is missing`).toBeGreaterThan(-1);
-    const end = source.indexOf('{/if}', start);
-    expect(end, `${open} is not closed`).toBeGreaterThan(start);
+  function cardBlock(anchor: string): string {
+    const marker = source.indexOf(anchor);
+    expect(marker, `${anchor} is missing`).toBeGreaterThan(-1);
+    const start = source.lastIndexOf('<a', marker);
+    expect(start, `${anchor} has no opening anchor`).toBeGreaterThan(-1);
+    const end = source.indexOf('</a>', marker);
+    expect(end, `${anchor} is not closed`).toBeGreaterThan(marker);
     return source.slice(start, end);
   }
 
-  it('renders the APK download block only when the demo flag is off', () => {
-    const block = guardedBlock('{#if !demoMode}');
-    expect(block).toContain('data-testid="apk-block"');
-    expect(block).toContain('/downloads/dp-ledger-track.apk');
-    // The contact channels sit outside this guard: they must survive the demo.
-    expect(block).not.toContain('messages.login.supportTitle');
+  it('renders the demo-link card with the tryDemo copy and demo address', () => {
+    const block = cardBlock('data-testid="demo-link"');
+    expect(block).toContain('href={demoLink}');
+    expect(block).toContain('messages.login.tryDemo');
+    expect(block).toContain('messages.login.tryDemoHint');
+  });
+
+  it('no longer carries the APK download block on the login page', () => {
+    expect(source).not.toContain('data-testid="apk-block"');
+    expect(source).not.toContain('/downloads/dp-ledger-track.apk');
   });
 });
