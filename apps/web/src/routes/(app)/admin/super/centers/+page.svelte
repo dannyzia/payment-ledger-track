@@ -436,36 +436,6 @@
         </label>
 
         <label class="flex flex-col gap-1 text-sm">
-          <span class="text-[var(--muted)]">Center ID (4 letters + 1 digit)</span>
-          {#if editingCenter?.franchise_code}
-            <input
-              class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-black/5 dark:bg-white/5 px-3 text-[var(--muted)] cursor-not-allowed font-mono font-semibold"
-              value={editingCenter.franchise_code}
-              disabled
-            />
-            <span class="text-xs text-[var(--muted)]">
-              This center ID is set and cannot be changed. Every student ID already printed starts
-              with it.
-            </span>
-          {:else}
-            <input
-              class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-[var(--surface)] px-3 text-[var(--ink)] font-mono uppercase"
-              bind:value={editFranchiseCode}
-              placeholder="BANS2"
-              maxlength={5}
-              pattern="[A-Za-z]{4}[0-9]"
-              oninput={(e) => {
-                editFranchiseCode = e.currentTarget.value.toUpperCase();
-              }}
-            />
-            <span class="text-xs text-red-700">
-              Enter the center ID once. It cannot be changed after you save, because every student
-              ID will start with it.
-            </span>
-          {/if}
-        </label>
-
-        <label class="flex flex-col gap-1 text-sm">
           <span class="text-[var(--muted)]">Center Name</span>
           <input
             class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-[var(--surface)] px-3 text-[var(--ink)]"
@@ -641,6 +611,39 @@
             disabled
           />
         </label>
+
+        {#if editingCenter?.franchise_code}
+          <label class="flex flex-col gap-1 text-sm">
+            <span class="text-[var(--muted)]">Center ID (Immutable)</span>
+            <input
+              class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-black/5 dark:bg-white/5 px-3 text-[var(--muted)] cursor-not-allowed font-mono font-semibold"
+              value={editingCenter.franchise_code}
+              disabled
+            />
+            <span class="text-xs text-[var(--muted)]">
+              This center ID is set and cannot be changed. Every student ID already printed starts
+              with it.
+            </span>
+          </label>
+        {:else}
+          <label class="flex flex-col gap-1 text-sm">
+            <span class="text-[var(--muted)]">Center ID (4 letters + 1 digit)</span>
+            <input
+              class="min-h-[44px] rounded-lg border border-[var(--pearl-border)] bg-[var(--surface)] px-3 text-[var(--ink)] font-mono uppercase"
+              bind:value={editFranchiseCode}
+              placeholder="BANS2"
+              maxlength={5}
+              pattern="[A-Za-z]{4}[0-9]"
+              oninput={(e) => {
+                editFranchiseCode = e.currentTarget.value.toUpperCase();
+              }}
+            />
+            <span class="text-xs text-red-700">
+              Not set yet. Enter the center ID once — it cannot be changed after you save, because
+              every student ID will start with it. Leave it blank to keep it unset.
+            </span>
+          </label>
+        {/if}
 
         <label class="flex flex-col gap-1 text-sm">
           <span class="text-[var(--muted)]">Center Name</span>

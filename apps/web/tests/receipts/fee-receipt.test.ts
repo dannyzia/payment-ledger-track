@@ -58,7 +58,6 @@ function feeInput(overrides: Partial<ReceiptInput> = {}): ReceiptInput {
     headName: 'Monthly Tuition Fee for 2 Sub',
     periodMonth: '2026-12-01',
     amountPoisha: result.grossPoisha.toString(),
-    vatPoisha: result.vatPoisha.toString(),
     methodName: 'bKash',
     txnRef: 'BK7A91C2',
     issuedBy: 'Demo Owner',
@@ -118,6 +117,11 @@ describe('fee receipt', () => {
       feeInput({ periodMonth: '2026-12-16', periodLabel: '16–31 December 2026' }),
     );
     expect(model.rows.find((row) => row.key === 'month')?.value).toBe('16–31 December 2026');
+  });
+
+  it('prints no VAT row, because the receipt is all-inclusive', () => {
+    const keys = buildReceipt(feeInput()).rows.map((row) => row.key);
+    expect(keys).not.toContain('vat');
   });
 
   it('has the same receipt labels in Bangla and English', () => {

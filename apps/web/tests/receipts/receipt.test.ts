@@ -57,7 +57,6 @@ const ADMISSION: ReceiptInput = {
   headName: 'Admission Fee',
   periodMonth: null,
   amountPoisha: '250000',
-  vatPoisha: '0',
   methodName: 'bKash',
   txnRef: 'TRX99881',
   issuedBy: 'MHK Owner',
@@ -72,14 +71,13 @@ describe('receipt totals come from the entry, not from the screen', () => {
     const model = buildReceipt({
       ...ADMISSION,
       amountPoisha: calc.grossPoisha.toString(),
-      vatPoisha: calc.vatPoisha.toString(),
     });
 
     const amount = model.rows.find((row) => row.key === 'amount');
     expect(amount?.value).toBe(formatPoishaToBdt(calc.grossPoisha));
     expect(amount?.emphasis).toBe(true);
-    // VAT is zero here, so the row is left out rather than printed as ৳0.00.
-    expect(model.rows.some((row) => row.key === 'vat')).toBe(false);
+    // CLT-T-150: the receipt is all-charges-inclusive; the model has no VAT row at all.
+    expect(model.rows.map((row) => row.key)).not.toContain('vat');
   });
 
   it('keeps the row order the plan names', () => {
@@ -107,7 +105,7 @@ describe('receipt totals come from the entry, not from the screen', () => {
     expect(model.rows[0]?.value).toBe('#LOCAL-8f21');
     expect(model.rows.find((row) => row.key === 'roll')?.value).toBe(PENDING_ROLL);
     // CLT-T-150 (CLT-D-056): customer receipts show no VAT row; the amount is all-inclusive.
-    expect(model.rows.some((row) => row.key === 'vat')).toBe(false);
+    expect(model.rows.map((row) => row.key)).not.toContain('vat');
   });
 });
 
@@ -132,7 +130,7 @@ describe('receipt stamps', () => {
 describe('receipt layout', () => {
   it('prints the all-charges-inclusive note in English and Bangla, with no VAT row', () => {
     const model = buildReceipt(ADMISSION);
-    expect(model.rows.some((row) => row.key === 'vat')).toBe(false);
+    expect(model.rows.map((row) => row.key)).not.toContain('vat');
     const ops = planReceipt(model, labels);
     expect(ops.some((op) => op.kind === 'text' && op.text === labels.inclusiveNote)).toBe(true);
     expect(ops.some((op) => op.kind === 'bangla' && op.text === labels.bn.inclusiveNote)).toBe(

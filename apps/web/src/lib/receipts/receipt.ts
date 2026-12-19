@@ -20,8 +20,7 @@ export type ReceiptRowKey =
   | 'month'
   | 'method'
   | 'issuedBy'
-  | 'amount'
-  | 'vat';
+  | 'amount';
 
 export type ReceiptStamp = 'duplicate' | 'void';
 
@@ -67,7 +66,6 @@ export interface ReceiptInput {
   /** A half-month label ("1–15 December 2026"); overrides the plain month. */
   periodLabel?: string | null | undefined;
   amountPoisha: string;
-  vatPoisha?: string | undefined;
   methodName: string;
   txnRef?: string | null | undefined;
   issuedBy: string;
@@ -166,9 +164,6 @@ export function buildReceipt(input: ReceiptInput): ReceiptModel {
     value: formatPoishaToBdt(BigInt(input.amountPoisha)),
     emphasis: true,
   });
-
-  const vat = input.vatPoisha ? BigInt(input.vatPoisha) : 0n;
-  if (vat > 0n) rows.push({ key: 'vat', value: formatPoishaToBdt(vat) });
 
   return {
     centerName: input.centerName,
