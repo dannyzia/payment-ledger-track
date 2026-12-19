@@ -73,12 +73,14 @@ export const PUT: RequestHandler = async (event) => {
   }
 
   const supabase = getServiceSupabase();
+  // p_notes defaults to NULL; CLI-generated types omit the null union (CLT-D-012).
+  const NULL_TEXT = null as unknown as string;
   const { error } = await supabase.rpc('admin_set_app_release', {
     p_platform: 'android',
     p_latest_version: parsed.data.latestVersion,
     p_minimum_version: parsed.data.minimumVersion,
     p_download_url: parsed.data.downloadUrl,
-    p_notes: parsed.data.notes ?? null,
+    p_notes: parsed.data.notes ?? NULL_TEXT,
     p_actor_id: caller.userId,
   });
 

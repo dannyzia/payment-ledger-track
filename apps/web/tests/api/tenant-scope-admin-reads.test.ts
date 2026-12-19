@@ -298,6 +298,20 @@ vi.mock('$lib/server/auth', () => ({
     active: true,
     aal: 'aal2',
   }),
+  requireRole: (caller: { active: boolean; role: string }, allowed: string[]): void => {
+    if (!caller.active) {
+      throw Object.assign(new Error('user_deactivated'), {
+        status: 403,
+        body: { message: 'user_deactivated' },
+      });
+    }
+    if (!allowed.includes(caller.role)) {
+      throw Object.assign(new Error('unauthorized'), {
+        status: 403,
+        body: { message: 'unauthorized' },
+      });
+    }
+  },
 }));
 
 const methodsRoute = await import('../../src/routes/api/v1/admin/methods/+server');

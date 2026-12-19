@@ -1,7 +1,7 @@
 import { error, type RequestEvent } from '@sveltejs/kit';
 import { getServiceSupabase } from '$lib/server/supabase';
 import type { UserRole } from '@clt/shared';
-import { PERMISSIONS, type Capability } from '$lib/server/capabilities';
+import { PERMISSIONS, isPlatformRole, type Capability } from '$lib/server/capabilities';
 import { decodeAssurance, type AssuranceLevel } from '$lib/server/assurance';
 
 export interface CallerContext {
@@ -66,7 +66,7 @@ export async function getCallerContext(event: RequestEvent): Promise<CallerConte
   const role = profile.role as UserRole;
   // Platform roles (the seat and the franchisor) have no center. The franchisor keeps
   // the same NULL-center shape as the seat but holds no seat privilege.
-  const platformRole = role === 'super_admin' || role === 'franchisor';
+  const platformRole = isPlatformRole(role);
   if (!platformRole && !centerId) {
     throw error(403, 'unauthorized: profile has no center assigned');
   }
