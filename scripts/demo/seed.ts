@@ -993,8 +993,27 @@ async function ensureFeeEntries(
 }
 
 /**
- * One open bKash statement for the current month (plan §1). `manual_total` keeps
- * Storage out of it: the demo needs a statement on screen, not a file, and the
+ * The statement must be reconciled, not just filed: the tour's reconcile still waits
+ * for the `Reconciled` chip, and a January visitor should see the same thing without
+ * anyone pressing the button. Total equals the month's bKash charge, so variance is 0.
+ */
+async function reconcileStatement(
+  client: pg.Client,
+  centerId: string,
+  statementId: string,
+  ownerId: string,
+): Promise<void> {
+  await client.query(`select reconcile_statement($1::uuid, $2::uuid, $3, $4::uuid)`, [
+    centerId,
+    statementId,
+    'Demo seed: statement total equals the month bKash charge; reconciled at zero variance.',
+    ownerId,
+  ]);
+}
+
+/**
+ * One bKash statement for the current month (plan §1), left reconciled. `manual_total`
+ * keeps Storage out of it: the demo needs a statement on screen, not a file, and the
  * upload route is blocked anyway. The total is the month's bKash charge total, so the
  * statement reconciles to a zero variance in the tour screenshots.
  */
@@ -1004,11 +1023,18 @@ async function ensureStatement(
   ownerId: string,
 ): Promise<{ created: boolean }> {
   const month = dhakaMonthStart();
-  const existing = await client.query<{ id: string }>(
-    `select id from statements where center_id = $1 and month = $2 and status in ('open','reconciled') limit 1`,
+  const existing = await client.query<{ id: string; status: string }>(
+    `select id, status from statements where center_id = $1 and month = $2 and status in ('open','reconciled') limit 1`,
     [centerId, month],
   );
-  if (existing.rowCount) return { created: false };
+  const present = existing.rows[0];
+  if (present) {
+    // An earlier seed left it open; finish the job without filing a second statement.
+    if (present.status === 'open') {
+      await reconcileStatement(client, centerId, present.id, ownerId);
+    }
+    return { created: false };
+  }
 
   const payable = await client.query<{ id: string }>(
     `select p.id from payables p
@@ -1028,10 +1054,13 @@ async function ensureStatement(
     [centerId, month, payableId],
   );
 
-  await client.query(
-    `select create_statement($1::uuid, 'single_payable', $2::date, 'manual_total', null, null, $3::bigint, array[$4::uuid], '[]'::jsonb, $5::uuid)`,
+  const created = await client.query<{ id: string }>(
+    `select create_statement($1::uuid, 'single_payable', $2::date, 'manual_total', null, null, $3::bigint, array[$4::uuid], '[]'::jsonb, $5::uuid) as id`,
     [centerId, month, total.rows[0]?.total ?? '0', payableId, ownerId],
   );
+  const statementId = created.rows[0]?.id;
+  if (!statementId) throw new Error('statement was not created');
+  await reconcileStatement(client, centerId, statementId, ownerId);
   return { created: true };
 }
 
