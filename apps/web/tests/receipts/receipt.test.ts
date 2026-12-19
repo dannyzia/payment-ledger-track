@@ -134,12 +134,10 @@ describe('receipt layout', () => {
     const model = buildReceipt(ADMISSION);
     expect(model.rows.some((row) => row.key === 'vat')).toBe(false);
     const ops = planReceipt(model, labels);
-    expect(
-      ops.some((op) => op.kind === 'text' && op.text === labels.inclusiveNote),
-    ).toBe(true);
-    expect(
-      ops.some((op) => op.kind === 'bangla' && op.text === labels.bn.inclusiveNote),
-    ).toBe(true);
+    expect(ops.some((op) => op.kind === 'text' && op.text === labels.inclusiveNote)).toBe(true);
+    expect(ops.some((op) => op.kind === 'bangla' && op.text === labels.bn.inclusiveNote)).toBe(
+      true,
+    );
   });
 
   it('draws Bangla labels and Bangla values through the shaped path', () => {
