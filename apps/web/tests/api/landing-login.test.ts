@@ -134,6 +134,9 @@ describe('EN/BN catalog parity', () => {
     return keys;
   }
 
+  // CLT-D-060: the owner dashboard namespace is English-only by decision.
+  const ENGLISH_ONLY_SECTIONS = new Set(['dashboard']);
+
   it('has the same leaf keys in EN and BN for every section, including landing and login', () => {
     const missingInBn: string[] = [];
     const missingInEn: string[] = [];
@@ -141,7 +144,9 @@ describe('EN/BN catalog parity', () => {
       const sec = value as Tree & { bn?: Tree };
       if (!sec || typeof sec !== 'object') continue;
       if (!sec.bn) {
-        missingInBn.push(`${section}.bn (whole section)`);
+        if (!ENGLISH_ONLY_SECTIONS.has(section)) {
+          missingInBn.push(`${section}.bn (whole section)`);
+        }
         continue;
       }
       const enKeys = collect(sec);

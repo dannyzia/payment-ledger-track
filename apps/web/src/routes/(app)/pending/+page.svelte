@@ -5,25 +5,18 @@
   import Button from '$lib/ui/Button.svelte';
   import Chip from '$lib/ui/Chip.svelte';
   import Modal from '$lib/ui/Modal.svelte';
+  import DueOutreachSheet from '$lib/ui/DueOutreachSheet.svelte';
   import { messages } from '$lib/i18n/messages';
   import { session } from '$lib/auth/session.svelte';
   import { hasCenterCapability } from '$lib/capabilities';
   import type { UserRole } from '@clt/shared';
   import { formatPoishaToBdt } from '@clt/shared';
   import { authFetch } from '$lib/api/client';
-  import {
-    db,
-    type CachedCommunicationLog,
-    type CachedFeeHead,
-    type CachedMessageTemplate,
-    type LocalStudent,
-  } from '$lib/db';
+  import { db, type CachedFeeHead, type CachedMessageTemplate, type LocalStudent } from '$lib/db';
   import {
     flushPendingCommunicationLogs,
     loadCachedSettings,
     loadMonthDues,
-    markCommunicationLogSynced,
-    recordOptimisticCommunicationLog,
     storeMonthDuesFromApi,
     storeTemplatesFromApi,
     type ApiDueRow,
@@ -37,12 +30,6 @@
     todayDhakaDate,
     type DueDisplayState,
   } from '$lib/dues/state';
-  import {
-    buildCommunicationUri,
-    renderMessageTemplate,
-    type CommunicationChannel,
-    type MessageTemplateValues,
-  } from '$lib/dues/templates';
 
   /**
    * Plan 025 §5.4 (CLT-T-121): the `/pending` Green Done / Red Pending / Amber Upcoming
@@ -58,7 +45,6 @@
   const canCreateHalfMonth = $derived(hasCenterCapability(role, 'entry.create'));
 
   type StatusFilter = 'all' | 'open' | 'upcoming' | 'done' | 'waived';
-  type Language = 'en' | 'bn';
 
   const statusFilters: Array<{ value: StatusFilter; text: string }> = [
     { value: 'all', text: labels.filterAll },
@@ -66,17 +52,6 @@
     { value: 'upcoming', text: labels.filterUpcoming },
     { value: 'done', text: labels.filterDone },
     { value: 'waived', text: labels.filterWaived },
-  ];
-
-  const commChannels: Array<{
-    channel: CommunicationChannel;
-    label: string;
-    missingNote: string;
-  }> = [
-    { channel: 'call', label: labels.call, missingNote: labels.noPhone },
-    { channel: 'sms', label: labels.sms, missingNote: labels.noPhone },
-    { channel: 'email', label: labels.mail, missingNote: labels.noEmail },
-    { channel: 'whatsapp', label: labels.whatsapp, missingNote: labels.noWhatsapp },
   ];
 
   let today = $state(todayDhakaDate());
@@ -110,7 +85,6 @@
   // Row action modal
   let actionOpen = $state(false);
   let actionDue = $state<LocalDueRow | null>(null);
-  let commLanguage = $state<Language>('en');
 
   // Waive modal
   let waiveOpen = $state(false);
@@ -345,7 +319,6 @@
 
   function openActions(due: LocalDueRow): void {
     actionDue = due;
-    commLanguage = 'en';
     actionOpen = true;
   }
 
@@ -388,148 +361,6 @@
       waiveError = `${labels.waiveFailed} ${err instanceof Error ? err.message : ''}`.trim();
     } finally {
       waiveBusy = false;
-    }
-  }
-
-  function templateValues(due: LocalDueRow): MessageTemplateValues {
-    return {
-      student: due.student?.name ?? '',
-      roll_no: due.student?.rollNo ?? '#PENDING',
-      guardian: due.student?.guardianName ?? '',
-      amount: formatPoishaToBdt(BigInt(due.amountPoisha || '0')),
-      month: due.periodMonth,
-      due_date: due.dueDate,
-      last_date: due.lastPaymentDate,
-      center: session.user?.centerName ?? session.user?.centerCode ?? 'dp Ledger Track',
-    };
-  }
-
-  function findTemplate(channel: CachedMessageTemplate['channel'], language: Language) {
-    return (
-      templates.find((row) => row.channel === channel && row.language === language) ??
-      templates.find((row) => row.channel === channel) ??
-      null
-    );
-  }
-
-  function defaultBody(channel: CachedMessageTemplate['channel']): string {
-    if (channel === 'email') {
-      return 'Dear {guardian}, the {month} fee for {student} is {amount}. Last date: {last_date}. — {center}';
-    }
-    return 'Dear {guardian}, {student} ({roll_no}) has {amount} due for {month}. Last date: {last_date}. — {center}';
-  }
-
-  function messageBodyFor(
-    due: LocalDueRow,
-    channel: CachedMessageTemplate['channel'],
-    language: Language,
-  ): string {
-    const template = findTemplate(channel, language);
-    return renderMessageTemplate(template?.body ?? defaultBody(channel), templateValues(due));
-  }
-
-  function messageSubjectFor(due: LocalDueRow, language: Language): string {
-    const template = findTemplate('email', language);
-    const subject = template?.subject ?? 'Fee reminder for {month}';
-    return renderMessageTemplate(subject, templateValues(due));
-  }
-
-  function previewBody(due: LocalDueRow): string {
-    const sms = findTemplate('sms', commLanguage);
-    if (sms) return messageBodyFor(due, 'sms', commLanguage);
-    const email = findTemplate('email', commLanguage);
-    if (email) return messageBodyFor(due, 'email', commLanguage);
-    return messageBodyFor(due, 'whatsapp', commLanguage);
-  }
-
-  function communicationUri(due: LocalDueRow, channel: CommunicationChannel): string | null {
-    const student = due.student;
-    if (!student) return null;
-    if (channel === 'call') {
-      return buildCommunicationUri('call', { phone: student.guardianPhone1 });
-    }
-    if (channel === 'sms') {
-      return buildCommunicationUri('sms', {
-        phone: student.guardianPhone1,
-        body: messageBodyFor(due, 'sms', commLanguage),
-      });
-    }
-    if (channel === 'email') {
-      return buildCommunicationUri('email', {
-        email: student.guardianEmail,
-        subject: messageSubjectFor(due, commLanguage),
-        body: messageBodyFor(due, 'email', commLanguage),
-      });
-    }
-    return buildCommunicationUri('whatsapp', {
-      whatsapp: student.guardianWhatsapp,
-      body: messageBodyFor(due, 'whatsapp', commLanguage),
-    });
-  }
-
-  function communicationRecipient(due: LocalDueRow, channel: CommunicationChannel): string {
-    const student = due.student;
-    if (channel === 'email') return student?.guardianEmail ?? '';
-    if (channel === 'whatsapp') return student?.guardianWhatsapp ?? '';
-    return student?.guardianPhone1 ?? '';
-  }
-
-  /**
-   * Fire the append-only attempt log without blocking navigation. Offline, the
-   * optimistic Dexie row still updates the last-contacted badge at once.
-   */
-  async function logCommunication(due: LocalDueRow, channel: CommunicationChannel): Promise<void> {
-    const language: Language | null = channel === 'call' ? null : commLanguage;
-    const now = new Date().toISOString();
-    const dueId = due.id.startsWith('local:') ? null : due.id;
-    const logRow: CachedCommunicationLog = {
-      id: crypto.randomUUID(),
-      center_id: due.centerId,
-      student_id: due.studentId,
-      due_id: dueId,
-      channel,
-      language,
-      recipient: communicationRecipient(due, channel),
-      sent_at: now,
-      sync_status: 'pending',
-    };
-    const latest = {
-      id: logRow.id,
-      channel,
-      language,
-      recipient: logRow.recipient ?? '',
-      sent_at: now,
-    };
-    dues = dues.map((row) => (row.id === due.id ? { ...row, latestCommunication: latest } : row));
-    if (actionDue?.id === due.id) {
-      actionDue = { ...actionDue, latestCommunication: latest };
-    }
-    await recordOptimisticCommunicationLog(logRow).catch(() => undefined);
-
-    if (!session.isOnline) return;
-    try {
-      const res = await authFetch('/api/v1/communications/log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentId: due.studentId,
-          dueId,
-          channel,
-          language,
-        }),
-      });
-      if (res.ok) {
-        let serverLog: Partial<CachedCommunicationLog> | null = null;
-        try {
-          const body = (await res.json()) as { log?: Partial<CachedCommunicationLog> | null };
-          if (body?.log && typeof body.log === 'object') serverLog = body.log;
-        } catch {
-          serverLog = null;
-        }
-        await markCommunicationLogSynced(logRow.id, serverLog);
-      }
-    } catch {
-      // Non-blocking: the pending row stays in Dexie and syncs when online.
     }
   }
 
@@ -787,140 +618,23 @@
   {/if}
 </div>
 
-{#if actionDue}
-  <Modal
-    open={actionOpen}
-    title={`${actionDue.student?.name ?? labels.studentLabel} · ${actionDue.periodMonth}`}
-    onclose={() => (actionOpen = false)}
-  >
-    <div class="flex flex-col gap-4">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <p class="text-sm font-semibold text-[var(--ink)]">
-            {formatPoishaToBdt(BigInt(actionDue.amountPoisha || '0'))}
-          </p>
-          <p class="text-xs text-[var(--muted)]">
-            {labels.guardianLabel}: {actionDue.student?.guardianName ?? '—'} ·
-            {actionDue.student?.guardianPhone1 ?? '—'}
-          </p>
-        </div>
-        <span
-          class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border {statusClass(
-            actionDue.displayState,
-          )}"
-        >
-          {statusLabel(actionDue.displayState)}
-        </span>
-      </div>
-
-      <a
-        href={`/entries/new?studentId=${encodeURIComponent(
-          actionDue.studentId,
-        )}&feeHeadId=${encodeURIComponent(actionDue.feeHeadId)}&periodMonth=${encodeURIComponent(
-          actionDue.periodMonth,
-        )}${actionDue.id.startsWith('local:') ? '' : `&dueId=${encodeURIComponent(actionDue.id)}`}`}
-        class="min-h-[44px] inline-flex items-center justify-center rounded-xl px-4 py-2 text-sm font-semibold bg-[var(--accent-2)] text-white"
-      >
-        {labels.takePayment}
-      </a>
-
-      <div class="border-t border-black/10 dark:border-white/10 pt-4">
-        <div class="flex items-center justify-between gap-2 mb-2">
-          <h3 class="text-sm font-semibold text-[var(--ink)]">{labels.actionCommunication}</h3>
-          <div class="flex items-center gap-1" role="group" aria-label={labels.language}>
-            <button
-              type="button"
-              aria-pressed={commLanguage === 'en'}
-              onclick={() => (commLanguage = 'en')}
-              class="min-h-[36px] px-3 rounded-full text-xs font-semibold border {commLanguage ===
-              'en'
-                ? 'bg-[var(--accent-2)] text-white border-transparent'
-                : 'bg-white/40 border-black/10'}"
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              aria-pressed={commLanguage === 'bn'}
-              onclick={() => (commLanguage = 'bn')}
-              class="min-h-[36px] px-3 rounded-full text-xs font-semibold border {commLanguage ===
-              'bn'
-                ? 'bg-[var(--accent-2)] text-white border-transparent'
-                : 'bg-white/40 border-black/10'}"
-            >
-              BN
-            </button>
-          </div>
-        </div>
-
-        <p class="text-[11px] uppercase tracking-wider text-[var(--muted)] mb-1">
-          {labels.messagePreview}
-        </p>
-        <p
-          class="text-sm text-[var(--ink)] whitespace-pre-wrap rounded-lg border border-black/10 dark:border-white/10 p-3 bg-white/40 mb-2"
-        >
-          {previewBody(actionDue)}
-        </p>
-
-        <p class="text-[11px] text-[var(--muted)] mb-3">
-          {#if actionDue.latestCommunication}
-            {labels.lastContact}: {actionDue.latestCommunication.channel} ·
-            {formatContactTime(actionDue.latestCommunication.sent_at)}
-          {:else}
-            {labels.noContact}
-          {/if}
-        </p>
-
-        <div class="grid grid-cols-2 gap-2">
-          {#each commChannels as item (item.channel)}
-            {@const uri = communicationUri(actionDue, item.channel)}
-            {#if uri}
-              <a
-                href={uri}
-                target={item.channel === 'whatsapp' ? '_blank' : undefined}
-                rel={item.channel === 'whatsapp' ? 'noopener noreferrer' : undefined}
-                onclick={() => {
-                  if (actionDue) void logCommunication(actionDue, item.channel);
-                }}
-                class="min-h-[44px] inline-flex items-center justify-center rounded-xl px-3 py-2 text-sm font-semibold border border-black/10 dark:border-white/10 bg-white/50"
-              >
-                {item.label}
-              </a>
-            {:else}
-              <button
-                type="button"
-                disabled
-                title={item.missingNote}
-                class="min-h-[44px] inline-flex flex-col items-center justify-center rounded-xl px-3 py-2 text-xs font-semibold border border-black/10 dark:border-white/10 opacity-50 cursor-not-allowed"
-              >
-                <span>{item.label}</span>
-                <span class="text-[10px] font-normal">{item.missingNote}</span>
-              </button>
-            {/if}
-          {/each}
-        </div>
-      </div>
-
-      {#if canManage}
-        <div
-          class="border-t border-black/10 dark:border-white/10 pt-4 flex items-center justify-between gap-2"
-        >
-          <span class="text-xs text-[var(--muted)]">{labels.actionWaive}</span>
-          <button
-            type="button"
-            onclick={() => {
-              actionOpen = false;
-              if (actionDue) openWaive(actionDue);
-            }}
-            class="min-h-[44px] px-4 rounded-xl text-sm font-semibold border border-red-500/30 text-red-700 bg-red-500/10"
-          >
-            {labels.actionWaive}
-          </button>
-        </div>
-      {/if}
-    </div>
-  </Modal>
-{/if}
+<DueOutreachSheet
+  open={actionOpen}
+  due={actionDue}
+  {templates}
+  {canManage}
+  onclose={() => (actionOpen = false)}
+  onlogged={(dueId, latest) => {
+    dues = dues.map((row) => (row.id === dueId ? { ...row, latestCommunication: latest } : row));
+    if (actionDue?.id === dueId) {
+      actionDue = { ...actionDue, latestCommunication: latest };
+    }
+  }}
+  onwaive={(due) => {
+    actionOpen = false;
+    openWaive(due);
+  }}
+/>
 
 <Modal open={halfMonthOpen} title={labels.halfMonthTitle} onclose={() => (halfMonthOpen = false)}>
   <div class="flex flex-col gap-3">
