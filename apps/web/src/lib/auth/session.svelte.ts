@@ -24,6 +24,15 @@ export class SessionStore {
   isOnline = $state<boolean>(true);
   loading = $state<boolean>(true);
   /**
+   * CLT-T-155: the guard may refuse a role-restricted route only on a role that is
+   * confirmed. A fresh sign-in publishes a provisional role from the token
+   * (`app_metadata.role`, default `staff`) and the cached profile is a cached role;
+   * the effective role comes from `/api/v1/auth/session`. Until that answer lands
+   * (or the app is offline with a trusted cached profile), the role is not settled
+   * and the guard must not deny a hard-loaded restricted route on it.
+   */
+  roleHydrated = $state<boolean>(false);
+  /**
    * CLT-R-015: a cached profile is not proof of a session. When Supabase holds
    * no session but a profile cache exists, the shell used to render as signed in
    * (Sign Out, empty data) and /login bounced straight back to /dashboard.
@@ -79,6 +88,9 @@ export class SessionStore {
         const parsed = JSON.parse(cached);
         if (parsed && parsed.id && parsed.role) {
           this.user = parsed;
+          // Offline access (PRD §9.3) relies on this cache; while online the server
+          // answer refreshes it in revalidateActiveProfile.
+          this.roleHydrated = true;
         }
       }
     } catch {
@@ -100,6 +112,7 @@ export class SessionStore {
 
   clearLocalSession(): void {
     this.user = null;
+    this.roleHydrated = false;
     try {
       localStorage.removeItem(PROFILE_CACHE_KEY);
     } catch {
@@ -165,11 +178,19 @@ export class SessionStore {
       fullName: sbSession.user.user_metadata?.full_name,
     });
 
+    // The token role above is provisional (CLT-T-155): an owner has no
+    // `app_metadata.role`, so it reads as `staff` until the server answers.
+    this.roleHydrated = false;
+
     // Local JWT state, no network needed: this is what the guard gates the seat on.
     await this.refreshAssurance();
 
     if (this.isOnline) {
       await this.revalidateActiveProfile(sbSession.access_token);
+    } else {
+      // Offline with only the token: there is no server answer to wait for, so
+      // settle on the token role instead of holding the guard pending forever.
+      this.roleHydrated = true;
     }
   }
 
@@ -230,8 +251,13 @@ export class SessionStore {
           });
         }
       }
+      // The server has answered (or refused without a sign-out): the role we hold
+      // now is the effective role, so the guard may decide on it.
+      this.roleHydrated = true;
     } catch {
-      // Suppress network errors while offline/reconnecting (PRD §9.3)
+      // Suppress network errors while offline/reconnecting (PRD §9.3). Keep the
+      // cached/provisional role rather than guessing, and let the guard settle on it.
+      this.roleHydrated = true;
     }
   }
 
