@@ -7,6 +7,10 @@ a person with dashboard access, twice: once for the **production** project
 
 This file is the source of truth for the wording. Paste from here, do not retype.
 
+**Template edits need custom SMTP or the Pro plan.** On a free project with the default
+email provider, Supabase refuses the change (API: `400 entitlement_required`; the dashboard
+editor is blocked too) for any project created on or after 2026-06-01.
+
 - Sender name (SMTP "from" name): **dp Ledger Track**
 - Reply-to / support address: `admin@klt.digital-papyrus.com`
 - Brand colour for the button: `#004E98`; text colour `#0D1B32`; background `#F6F5F1`.
