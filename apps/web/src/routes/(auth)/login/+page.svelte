@@ -340,6 +340,59 @@
                 </div>
               </div>
             </div>
+
+            <!-- Windows MSI Download Section.
+                 Mirrors the APK block and sits inside the same demo guard: the MSI shell
+                 opens the live production site, so the demo login printed above would fail
+                 inside it (CLT-T-100 rule). -->
+            <div class="mt-3" data-testid="msi-block">
+              <div
+                class="p-3.5 rounded-2xl bg-white/40 dark:bg-black/20 border border-[var(--pearl-border)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div
+                    class="w-9 h-9 rounded-xl bg-[var(--accent-2)] text-white flex items-center justify-center shrink-0 shadow-sm"
+                  >
+                    <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24L10.949 22.8z"
+                      />
+                    </svg>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-[var(--ink)] leading-snug break-words">
+                      {messages.login.windowsTitle}
+                    </div>
+                    <div class="text-[11px] text-[var(--muted)] leading-snug break-words">
+                      {messages.login.windowsMeta}
+                    </div>
+                  </div>
+                </div>
+
+                <a
+                  href="/downloads/dp-ledger-track.msi"
+                  download="dp-ledger-track.msi"
+                  class="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--ink)] text-[var(--bg)] hover:opacity-90 font-semibold text-xs transition-opacity shadow-sm shrink-0 min-h-[44px] self-start sm:self-auto"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    class="w-3.5 h-3.5"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
+                    />
+                  </svg>
+                  <span>{messages.login.downloadMsi}</span>
+                </a>
+              </div>
+            </div>
           {/if}
         </div>
 
@@ -433,37 +486,34 @@
             </div>
           </div>
 
-          <!-- New Center Sign Up Requirements -->
-          <div class="mt-4 pt-3 border-t border-[var(--pearl-border)]">
+          <!-- New Center Onboarding -->
+          <div
+            class="mt-4 pt-3 border-t border-[var(--pearl-border)]"
+            data-testid="onboarding-panel"
+          >
             <h3 class="text-xs font-bold uppercase tracking-wider text-[var(--muted)] mb-2">
-              {messages.login.registrationTitle}
+              {messages.login.onboardingTitle}
             </h3>
             <p class="text-xs text-[var(--muted)] mb-2">
-              {messages.login.registrationBody}
+              {messages.login.onboardingIntro}
             </p>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-[var(--ink)]">
-              <div class="flex items-start gap-1.5">
+            <ol class="flex flex-col gap-1.5 text-xs text-[var(--ink)]">
+              <li class="flex items-start gap-1.5">
                 <span class="text-[var(--accent)] font-bold">1.</span>
-                <span>{messages.login.registrationSteps.centerCode}</span>
-              </div>
-              <div class="flex items-start gap-1.5">
+                <span>{messages.login.onboardingSteps.contact}</span>
+              </li>
+              <li class="flex items-start gap-1.5">
                 <span class="text-[var(--accent)] font-bold">2.</span>
-                <span>{messages.login.registrationSteps.address}</span>
-              </div>
-              <div class="flex items-start gap-1.5">
+                <span>{messages.login.onboardingSteps.create}</span>
+              </li>
+              <li class="flex items-start gap-1.5">
                 <span class="text-[var(--accent)] font-bold">3.</span>
-                <span>{messages.login.registrationSteps.owner}</span>
-              </div>
-              <div class="flex items-start gap-1.5">
-                <span class="text-[var(--accent)] font-bold">4.</span>
-                <span
-                  >{messages.login.registrationSteps.license}
-                  <span class="text-[var(--muted)]"
-                    >{messages.login.registrationSteps.optional}</span
-                  ></span
-                >
-              </div>
-            </div>
+                <span>{messages.login.onboardingSteps.setup}</span>
+              </li>
+            </ol>
+            <p class="mt-2 text-[11px] text-[var(--muted)]">
+              {messages.login.onboardingContact}
+            </p>
           </div>
         </div>
 

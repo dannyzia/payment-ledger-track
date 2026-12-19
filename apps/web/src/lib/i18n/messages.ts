@@ -353,6 +353,48 @@ export const messages = {
       noData: 'নির্বাচিত সময়ে কোনো তথ্য নেই।',
     },
   },
+  landing: {
+    pageTitle: 'dp Ledger Track — Payment ledger for tutoring centers',
+    badge: 'Payment ledger',
+    aboutTitle: 'About dp Ledger Track',
+    about:
+      'dp Ledger Track is an offline-capable payment ledger for tutoring and franchise centers. Staff record each payment as it is received, and the app keeps entries, receipts, pending dues and monthly reports in one place. Each center has its own isolated data in a multi-center setup, and the interface is available in Bangla and English.',
+    downloadsTitle: 'Downloads and sign-in',
+    android: {
+      title: 'Android App (APK)',
+      meta: 'Direct install for Android phones and tablets.',
+      action: 'Download APK',
+    },
+    windows: {
+      title: 'Windows App (MSI)',
+      meta: 'Desktop shell that opens the live web version.',
+      action: 'Download MSI',
+    },
+    loginTitle: 'Center sign-in',
+    loginMeta: 'Sign in to your center ledger with your staff or owner account.',
+    loginAction: 'Login',
+    bn: {
+      pageTitle: 'dp লেজার ট্র্যাক — শিক্ষা সেন্টারের পেমেন্ট খতিয়ান',
+      badge: 'পেমেন্ট খতিয়ান',
+      aboutTitle: 'dp লেজার ট্র্যাক সম্পর্কে',
+      about:
+        'dp লেজার ট্র্যাক শিক্ষা ও ফ্রাঞ্চাইজি সেন্টারের জন্য অফলাইনে চলা পেমেন্ট খতিয়ান। স্টাফ প্রতিটি পেমেন্ট পাওয়া মাত্র লিখে রাখে, আর অ্যাপ একই জায়গায় এন্ট্রি, রসিদ, বাকি বকেয়া ও মাসিক রিপোর্ট রাখে। একাধিক সেন্টারের মধ্যে প্রতিটি সেন্টারের তথ্য আলাদা থাকে, আর ইন্টারফেস বাংলা ও ইংরেজি দুটোতেই আছে।',
+      downloadsTitle: 'ডাউনলোড ও সাইন-ইন',
+      android: {
+        title: 'অ্যান্ড্রয়েড অ্যাপ (APK)',
+        meta: 'অ্যান্ড্রয়েড ফোন ও ট্যাবলেটে সরাসরি ইনস্টল।',
+        action: 'APK ডাউনলোড',
+      },
+      windows: {
+        title: 'উইন্ডোজ অ্যাপ (MSI)',
+        meta: 'ডেস্কটপ শেল, সরাসরি লাইভ ওয়েব সংস্করণ খোলে।',
+        action: 'MSI ডাউনলোড',
+      },
+      loginTitle: 'সেন্টারে সাইন-ইন',
+      loginMeta: 'আপনার স্টাফ বা মালিক অ্যাকাউন্ট দিয়ে সেন্টারের খতিয়ানে সাইন ইন করুন।',
+      loginAction: 'লগইন',
+    },
+  },
   login: {
     tab: 'Sign In',
     heading: 'Sign In to Center',
@@ -371,6 +413,9 @@ export const messages = {
     // Read from the shipped APK at build time (vite.config.ts `clt-apk-size`).
     apkMeta: `Direct Install · ${APK_SIZE_LABEL}`,
     downloadApk: 'Download APK',
+    windowsTitle: 'Windows App (MSI)',
+    windowsMeta: 'Desktop shell that always opens the latest web version',
+    downloadMsi: 'Download MSI',
     qrAlt: 'Scan QR code to download Android App',
     qrTitle: 'Scan to Download on Phone',
     qrBody: 'Point your phone camera to download and install the offline ledger app directly.',
@@ -391,16 +436,16 @@ export const messages = {
       reconciliation: 'Reconciliation',
       reconciliationValue: 'Monthly statements',
     },
-    registrationTitle: 'New Center Registration Details',
-    registrationBody:
-      'Accounts are created per center to guarantee complete data isolation. To onboard your center, please send:',
-    registrationSteps: {
-      centerCode: 'Center Code (e.g. MHK) & Name',
-      address: 'Center Address & Phone Number',
-      owner: 'Center Owner / Admin Name & Email',
-      license: 'BIN / Trade License',
-      optional: '(optional)',
+    onboardingTitle: 'New center onboarding',
+    onboardingIntro: 'A new center joins in three steps:',
+    onboardingSteps: {
+      contact: 'Contact the platform administrator to register your center.',
+      create:
+        'The platform administrator creates your center and issues the owner account (center ID and sign-in).',
+      setup:
+        'Sign in, set your fee heads and rates in the rate panel, and start enrolling students.',
     },
+    onboardingContact: 'Contact the platform administrator.',
     supportTitle: 'Send Info or Request Support:',
     supportMeta: 'For new center creation or technical issues',
     bn: {
@@ -420,6 +465,9 @@ export const messages = {
       apkTitle: 'অ্যান্ড্রয়েড অ্যাপ (APK)',
       apkMeta: `সরাসরি ইনস্টল · ${APK_SIZE_LABEL}`,
       downloadApk: 'APK ডাউনলোড',
+      windowsTitle: 'উইন্ডোজ অ্যাপ (MSI)',
+      windowsMeta: 'ডেস্কটপ শেল, সবসময় সর্বশেষ ওয়েব সংস্করণ খোলে',
+      downloadMsi: 'MSI ডাউনলোড',
       qrAlt: 'অ্যান্ড্রয়েড অ্যাপ ডাউনলোড করতে QR কোড স্ক্যান করুন',
       qrTitle: 'ফোনে ডাউনলোড করতে স্ক্যান করুন',
       qrBody:
@@ -441,16 +489,16 @@ export const messages = {
         reconciliation: 'মিলকরণ',
         reconciliationValue: 'মাসিক স্টেটমেন্ট',
       },
-      registrationTitle: 'নতুন সেন্টার নিবন্ধনের তথ্য',
-      registrationBody:
-        'তথ্য সম্পূর্ণ আলাদা রাখতে প্রতিটি সেন্টারের জন্য অ্যাকাউন্ট তৈরি হয়। আপনার সেন্টার যুক্ত করতে অনুগ্রহ করে পাঠান:',
-      registrationSteps: {
-        centerCode: 'সেন্টার কোড (যেমন MHK) ও নাম',
-        address: 'সেন্টারের ঠিকানা ও ফোন নম্বর',
-        owner: 'সেন্টার মালিক / অ্যাডমিনের নাম ও ইমেইল',
-        license: 'BIN / ট্রেড লাইসেন্স',
-        optional: '(ঐচ্ছিক)',
+      onboardingTitle: 'নতুন সেন্টার অনবোর্ডিং',
+      onboardingIntro: 'নতুন সেন্টার তিন ধাপে যুক্ত হয়:',
+      onboardingSteps: {
+        contact: 'আপনার সেন্টার নিবন্ধন করতে প্ল্যাটফর্ম অ্যাডমিনিস্ট্রেটরের সাথে যোগাযোগ করুন।',
+        create:
+          'প্ল্যাটফর্ম অ্যাডমিনিস্ট্রেটর আপনার সেন্টার তৈরি করেন এবং মালিক অ্যাকাউন্ট (সেন্টার আইডি ও সাইন-ইন) দেন।',
+        setup:
+          'সাইন ইন করুন, রেট প্যানেলে আপনার ফি খাত ও রেট সেট করুন, তারপর শিক্ষার্থী ভর্তি শুরু করুন।',
       },
+      onboardingContact: 'প্ল্যাটফর্ম অ্যাডমিনিস্ট্রেটরের সাথে যোগাযোগ করুন।',
       supportTitle: 'তথ্য পাঠান বা সহায়তা চান:',
       supportMeta: 'নতুন সেন্টার তৈরি বা কারিগরি সমস্যার জন্য',
     },

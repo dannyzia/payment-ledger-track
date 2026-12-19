@@ -47,8 +47,9 @@ export function handleClientGuard(toUrl: URL, cancel: () => void): void {
     return;
   }
 
-  // The download landing page is accessible to everyone (signed-in or signed-out)
-  if (pathname.startsWith('/download')) {
+  // The public landing page and download page are accessible to everyone (signed-in
+  // or signed-out). The root page redirects signed-in seats itself.
+  if (pathname === '/' || pathname.startsWith('/download')) {
     return;
   }
 
