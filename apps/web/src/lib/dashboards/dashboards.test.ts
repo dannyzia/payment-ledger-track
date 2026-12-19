@@ -10,8 +10,20 @@ import {
   filterPendingVoidRequests,
   filterDuplicateTxnEntries,
   computeExecutiveDeltas,
+  calcPercentChange,
+  computeMonthCost,
+  buildMonthOptions,
+  shouldShowPriorDelta,
+  deltaToneClass,
 } from './metrics';
-import type { LocalEntry, CachedPaymentMethod, LocalOutboxOp, CachedRejectedOp } from '$lib/db';
+import { computeMonthlyAggregates } from '$lib/reports/aggregates';
+import type {
+  LocalEntry,
+  LocalExpenseEntry,
+  CachedPaymentMethod,
+  LocalOutboxOp,
+  CachedRejectedOp,
+} from '$lib/db';
 
 describe('Dashboard Metrics & Asia/Dhaka Timezone Boundaries', () => {
   it('computes Asia/Dhaka date correctly across UTC boundaries with zero host DST drift (PRD §12, Test #27)', () => {
@@ -687,5 +699,172 @@ describe('Dashboard Metrics & Asia/Dhaka Timezone Boundaries', () => {
     );
     expect(flaggedDevices).toHaveLength(1);
     expect(flaggedDevices[0].device_id).toBe('d-1');
+  });
+});
+
+describe('Owner dashboard metrics (owner-dashboard-redesign §5.2, §5.5)', () => {
+  function makeEntry(overrides: Partial<LocalEntry> = {}): LocalEntry {
+    return {
+      id: crypto.randomUUID(),
+      local_id: '#LOCAL-1',
+      entry_date: '2026-12-05',
+      customer_name: 'Student',
+      sub_qty: 1,
+      method_id: 'm1',
+      gross_poisha: '2400000',
+      vat_poisha: '400000',
+      commission_poisha: '1008000',
+      charge_poisha: '27600',
+      business_charge_poisha: '27600',
+      customer_charge_poisha: '0',
+      net_poisha: '964400',
+      status: 'active',
+      sync_status: 'synced',
+      created_by: 'u1',
+      created_at: '2026-12-05T08:00:00.000Z',
+      stale_rates: false,
+      rate_profile_id: 'p1',
+      ...overrides,
+    };
+  }
+
+  function makeExpense(overrides: Partial<LocalExpenseEntry> = {}): LocalExpenseEntry {
+    return {
+      id: crypto.randomUUID(),
+      local_id: '#LOCAL-E1',
+      expense_head_id: 'h1',
+      entry_date: '2026-12-03',
+      amount_poisha: '1000000',
+      vat_poisha: '60000',
+      method_id: 'm1',
+      charge_poisha: '15000',
+      total_outflow_poisha: '1015000',
+      remark: '',
+      status: 'active',
+      created_at: '2026-12-03T08:00:00.000Z',
+      sync_status: 'synced',
+      ...overrides,
+    };
+  }
+
+  describe('buildMonthOptions', () => {
+    it('returns only the current month for an empty center and accepts YYYY-MM-01', () => {
+      expect(buildMonthOptions(null, '2026-12')).toEqual(['2026-12']);
+      expect(buildMonthOptions('2026-10-01', '2026-12')).toEqual(['2026-12', '2026-11', '2026-10']);
+      expect(buildMonthOptions('2026-10', '2026-12')).toEqual(['2026-12', '2026-11', '2026-10']);
+    });
+
+    it('crosses year boundaries descending and caps at 60 months', () => {
+      expect(buildMonthOptions('2025-12-01', '2026-02')).toEqual(['2026-02', '2026-01', '2025-12']);
+      const capped = buildMonthOptions('2020-01-01', '2026-12');
+      expect(capped).toHaveLength(60);
+      expect(capped[0]).toBe('2026-12');
+      expect(capped[59]).toBe('2022-01');
+    });
+  });
+
+  describe('computeMonthCost', () => {
+    it('sums active expenses (amount + charge), commission and method charges; excludes others', () => {
+      const entries: LocalEntry[] = [
+        makeEntry(),
+        makeEntry({
+          gross_poisha: '1000000',
+          vat_poisha: '0',
+          commission_poisha: '420000',
+          charge_poisha: '61500',
+          business_charge_poisha: '11500',
+          customer_charge_poisha: '50000',
+          net_poisha: '568500',
+        }),
+        makeEntry({ status: 'voided' }),
+        makeEntry({ status: 'superseded' }),
+        makeEntry({ sync_status: 'rejected' }),
+        makeEntry({ entry_date: '2026-11-30' }),
+      ];
+      const expenses: LocalExpenseEntry[] = [
+        makeExpense(),
+        makeExpense({ entry_date: '2026-11-28' }),
+        makeExpense({ status: 'voided' }),
+        makeExpense({ sync_status: 'rejected' }),
+      ];
+
+      const cost = computeMonthCost(expenses, entries, '2026-12');
+      expect(cost.expensesCashPoisha).toBe(1015000n);
+      expect(cost.commissionPoisha).toBe(1428000n);
+      expect(cost.methodChargePoisha).toBe(39100n);
+      expect(cost.totalCostPoisha).toBe(2482100n);
+    });
+
+    it('returns zeroes for an empty month', () => {
+      const cost = computeMonthCost([], [], '2026-12');
+      expect(cost.expensesCashPoisha).toBe(0n);
+      expect(cost.commissionPoisha).toBe(0n);
+      expect(cost.methodChargePoisha).toBe(0n);
+      expect(cost.totalCostPoisha).toBe(0n);
+    });
+
+    it('reconciliation identity: Revenue − Cost − VAT === Σ net_poisha − Σ(expense amount + charge)', () => {
+      const entries: LocalEntry[] = [
+        makeEntry(),
+        makeEntry({
+          gross_poisha: '1000000',
+          vat_poisha: '0',
+          commission_poisha: '420000',
+          charge_poisha: '61500',
+          business_charge_poisha: '11500',
+          customer_charge_poisha: '50000',
+          net_poisha: '568500',
+        }),
+        makeEntry({ status: 'voided', gross_poisha: '9999999', net_poisha: '9999999' }),
+        makeEntry({ sync_status: 'rejected' }),
+      ];
+      const expenses: LocalExpenseEntry[] = [
+        makeExpense(),
+        makeExpense({ amount_poisha: '250000', charge_poisha: '3750', vat_poisha: '15000' }),
+        makeExpense({ entry_date: '2026-10-01' }),
+      ];
+
+      const agg = computeMonthlyAggregates(entries, '2026-12');
+      const cost = computeMonthCost(expenses, entries, '2026-12');
+      const revenue = agg.totalGrossPoisha;
+      const vat = agg.totalVatPoisha;
+      const netEarning = revenue - cost.totalCostPoisha - vat;
+
+      const expenseOutflow = expenses
+        .filter(
+          (x) =>
+            x.status === 'active' &&
+            x.sync_status !== 'rejected' &&
+            x.entry_date.startsWith('2026-12'),
+        )
+        .reduce((sum, x) => sum + BigInt(x.amount_poisha) + BigInt(x.charge_poisha), 0n);
+      const viaNet = agg.totalNetPoisha - expenseOutflow;
+
+      expect(netEarning).toBe(viaNet);
+      expect(netEarning).toBe(264150n);
+    });
+  });
+
+  describe('cost delta and prior-month range', () => {
+    it('keeps the percent convention and inverts the color mapping for cost', () => {
+      expect(calcPercentChange(200n, 100n)).toBe('+100.0%');
+      expect(calcPercentChange(100n, 0n)).toBe('+100.0%');
+      expect(calcPercentChange(100n, 100n)).toBe('0.0%');
+      expect(calcPercentChange(50n, 100n)).toBe('-50.0%');
+
+      expect(deltaToneClass(100n)).toBe('text-emerald-600');
+      expect(deltaToneClass(-100n)).toBe('text-red-600');
+      expect(deltaToneClass(100n, true)).toBe('text-red-600');
+      expect(deltaToneClass(-100n, true)).toBe('text-emerald-600');
+    });
+
+    it('suppresses deltas when the prior month precedes the data range', () => {
+      expect(shouldShowPriorDelta(null, '2026-11')).toBe(false);
+      expect(shouldShowPriorDelta('2026-12', '2026-11')).toBe(false);
+      expect(shouldShowPriorDelta('2026-12-01', '2026-11')).toBe(false);
+      expect(shouldShowPriorDelta('2026-10', '2026-11')).toBe(true);
+      expect(shouldShowPriorDelta('2026-11', '2026-10')).toBe(false);
+      expect(shouldShowPriorDelta('2026-12', '2026-12')).toBe(true);
+    });
   });
 });

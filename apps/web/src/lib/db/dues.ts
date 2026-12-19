@@ -509,4 +509,101 @@ export async function loadMonthDues(
   return rows;
 }
 
+/** Display cap for the owner dashboard Pending Dues list (§4). */
+export const OPEN_DUES_DISPLAY_CAP = 8;
+
+const OPEN_DUE_STATE_ORDER: Record<string, number> = {
+  overdue: 0,
+  pending: 1,
+  upcoming: 2,
+};
+
+/**
+ * Owner dashboard Pending Dues (§5.4): live current state over `fee_dues` with status
+ * `pending`, joined to local students, fee heads and the latest communication log.
+ * An active fee entry held on this device hides the due instantly. Keeps only
+ * `overdue | pending | upcoming` rows (scheduled/done/waived live on `/pending`).
+ * Returns all matching rows sorted (state priority → due_date → student name); the
+ * caller applies `OPEN_DUES_DISPLAY_CAP` and shows the true total in the badge.
+ */
+export async function loadOpenDues(
+  todayDhaka: string = todayDhakaDate(),
+  database: typeof db = db,
+): Promise<LocalDueRow[]> {
+  const [feeDues, students, heads, logs, entries] = await Promise.all([
+    database.feeDues.where('status').equals('pending').toArray(),
+    database.localStudents.toArray(),
+    database.feeHeads.toArray(),
+    database.communicationLogs.toArray(),
+    database.entries.toArray(),
+  ]);
+
+  const studentById = new Map(students.map((student) => [student.id, student]));
+  const headById = new Map(heads.map((head) => [head.id, head]));
+
+  const paidKeys = new Set<string>();
+  for (const entry of entries as LocalEntry[]) {
+    if (entry.status !== 'active' || entry.sync_status === 'rejected' || !entry.student_id) {
+      continue;
+    }
+    const month = normalizePeriodMonth(entry.period_month);
+    if (month) paidKeys.add(entryKey(entry.student_id, month));
+  }
+
+  const rows: LocalDueRow[] = [];
+  for (const due of feeDues) {
+    const periodMonth = normalizePeriodMonth(due.period_month);
+    if (!periodMonth) continue;
+    if (paidKeys.has(entryKey(due.student_id, periodMonth))) continue;
+
+    const displayState = computeDueDisplayState(
+      {
+        status: 'pending',
+        upcoming_from: due.upcoming_from,
+        due_date: due.due_date,
+        last_payment_date: due.last_payment_date,
+      },
+      todayDhaka,
+    );
+    if (displayState !== 'overdue' && displayState !== 'pending' && displayState !== 'upcoming') {
+      continue;
+    }
+
+    rows.push({
+      id: due.id,
+      centerId: due.center_id,
+      studentId: due.student_id,
+      feeHeadId: due.fee_head_id,
+      periodMonth,
+      amountPoisha: due.amount_poisha,
+      dueDate: due.due_date,
+      lastPaymentDate: due.last_payment_date,
+      upcomingFrom: due.upcoming_from,
+      isOneTimeHalfMonth: due.is_one_time_half_month,
+      status: 'pending',
+      paidEntryId: null,
+      paidAt: null,
+      waiveReason: null,
+      displayState,
+      student: studentView(studentById.get(due.student_id)),
+      feeHead: headView(headById.get(due.fee_head_id)),
+      latestCommunication: latestLogForDue(logs, due.id),
+      localPayment: false,
+    });
+  }
+
+  rows.sort((a, b) => {
+    const stateDiff =
+      (OPEN_DUE_STATE_ORDER[a.displayState] ?? 99) - (OPEN_DUE_STATE_ORDER[b.displayState] ?? 99);
+    if (stateDiff !== 0) return stateDiff;
+    const byDueDate = a.dueDate.localeCompare(b.dueDate);
+    if (byDueDate !== 0) return byDueDate;
+    const left = a.student?.name ?? a.id;
+    const right = b.student?.name ?? b.id;
+    return left.localeCompare(right);
+  });
+
+  return rows;
+}
+
 export { entryKey };
