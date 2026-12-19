@@ -7,6 +7,7 @@
   import CommandPalette from '$lib/ui/CommandPalette.svelte';
   import Button from '$lib/ui/Button.svelte';
   import { session } from '$lib/auth/session.svelte';
+  import { franchisorConfinementTarget } from '$lib/auth/guard';
   import { syncRunner } from '$lib/sync/runner.svelte';
   import { invalidateInFlightPull, resetSuperCenterCache } from '$lib/sync/pull';
   import { authFetch } from '$lib/api/client';
@@ -46,40 +47,24 @@
   // own security screen; every other `(app)` route sends it back to `/franchisor`. Center
   // roles are kept out of `/franchisor/*` (the API routes refuse them too). Decided by
   // the franchisor capability, never by comparing the role string (§6.1).
+  // CLT-T-155: wait for the hydrated effective role — the token role on a hard load is
+  // provisional (a franchisor reads as `staff` until `/api/v1/auth/session` answers).
   function confineFranchisor(pathname: string): boolean {
-    if (!session.user) return false;
-    const callerRole = session.user.role;
-    const onFranchisor = pathname === '/franchisor' || pathname.startsWith('/franchisor/');
-    const onSecurity = pathname.startsWith('/admin/super/security');
-    if (hasCapability(callerRole, 'franchisor.view')) {
-      if (!onFranchisor && !onSecurity) {
-        goto('/franchisor');
-        return true;
-      }
-      return false;
-    }
-    if (onFranchisor) {
-      goto('/dashboard');
+    if (!session.user || !session.roleHydrated) return false;
+    const target = franchisorConfinementTarget(session.user.role, pathname);
+    if (target) {
+      goto(target);
       return true;
     }
     return false;
   }
 
   beforeNavigate(({ to, cancel }) => {
-    if (!to || !session.user) return;
-    const onFranchisor =
-      to.url.pathname === '/franchisor' || to.url.pathname.startsWith('/franchisor/');
-    const onSecurity = to.url.pathname.startsWith('/admin/super/security');
-    if (hasCapability(session.user.role, 'franchisor.view')) {
-      if (!onFranchisor && !onSecurity) {
-        cancel();
-        confineFranchisor(to.url.pathname);
-      }
-      return;
-    }
-    if (onFranchisor) {
+    if (!to || !session.user || !session.roleHydrated) return;
+    const target = franchisorConfinementTarget(session.user.role, to.url.pathname);
+    if (target) {
       cancel();
-      confineFranchisor(to.url.pathname);
+      goto(target);
     }
   });
 

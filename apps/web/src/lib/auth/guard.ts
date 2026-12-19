@@ -1,6 +1,8 @@
 // apps/web/src/lib/auth/guard.ts
 import { session } from '$lib/auth/session.svelte';
 import { isAuthRoute } from '$lib/auth/routes';
+import { hasCapability } from '$lib/capabilities';
+import type { UserRole } from '@clt/shared';
 import { goto } from '$app/navigation';
 
 export interface GuardNavigationEvent {
@@ -76,15 +78,24 @@ export function handleClientGuard(toUrl: URL, cancel: () => void): void {
     return;
   }
 
+  // CLT-T-155: a role refusal is final only on the hydrated effective role. On a
+  // hard load the session first publishes a provisional role from the token
+  // (an owner has no `app_metadata.role`, so it reads as `staff`) before
+  // `/api/v1/auth/session` answers. Denying on that provisional role sent an owner
+  // deep-linking `/admin*` to Access Denied. While `roleHydrated` is false the
+  // refusal is postponed; the root layout's `$effect` re-runs the guard when the
+  // role settles, so a real staff/admin denial still happens.
+  const roleSettled = isSignedIn && session.roleHydrated;
+
   // 3. Role-based client navigation gating: Staff blocked from restricted routes (PRD §3, Rule R10)
-  if (isSignedIn && session.user?.role === 'staff' && isStaffRestricted) {
+  if (roleSettled && session.user?.role === 'staff' && isStaffRestricted) {
     cancel();
     goto(accessDeniedUrl(pathname));
     return;
   }
 
   // 4. Role-based client navigation gating: Admin blocked from Owner-only month close
-  if (isSignedIn && session.user?.role === 'admin' && pathname.startsWith('/months/close')) {
+  if (roleSettled && session.user?.role === 'admin' && pathname.startsWith('/months/close')) {
     cancel();
     goto(accessDeniedUrl(pathname));
     return;
@@ -101,4 +112,21 @@ export function handleClientGuard(toUrl: URL, cancel: () => void): void {
  */
 export function accessDeniedUrl(pathname: string): string {
   return `/access-denied?from=${encodeURIComponent(pathname)}`;
+}
+
+/**
+ * Plan 027 §5: where the franchisor confinement sends this role standing on
+ * `pathname`, or `null` when the role may stay. The franchisor may stand only on
+ * `/franchisor/*` and its own security screen; center roles are kept out of
+ * `/franchisor/*`. Decided by the franchisor capability, never by comparing the
+ * role string (§6.1). Pure so the hard-load confinement is unit-testable
+ * (CLT-T-155).
+ */
+export function franchisorConfinementTarget(role: UserRole, pathname: string): string | null {
+  const onFranchisor = pathname === '/franchisor' || pathname.startsWith('/franchisor/');
+  const onSecurity = pathname.startsWith('/admin/super/security');
+  if (hasCapability(role, 'franchisor.view')) {
+    return onFranchisor || onSecurity ? null : '/franchisor';
+  }
+  return onFranchisor ? '/dashboard' : null;
 }

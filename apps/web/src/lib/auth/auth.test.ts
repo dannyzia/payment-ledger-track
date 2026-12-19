@@ -4,7 +4,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { isValidDeviceId, getOrGenerateDeviceId } from './device';
-import { accessDeniedUrl, handleClientGuard } from './guard';
+import { accessDeniedUrl, franchisorConfinementTarget, handleClientGuard } from './guard';
 import { session, PROFILE_CACHE_KEY } from './session.svelte';
 
 // SvelteKit's goto() only runs inside the app browser runtime; in unit tests we
@@ -17,6 +17,9 @@ describe('Auth & Client Guard Suite (PRD §9.3, §16.2 Tests #10, #22, #30, #59,
     session.user = null;
     session.isOnline = true;
     session.loading = false;
+    // Existing cases model a session whose effective role is already settled.
+    // CLT-T-155 hard-load cases below set this false to model pending hydration.
+    session.roleHydrated = true;
     session.authMissing = false;
     session.withheldReason = null;
     session.aal = null;
@@ -306,10 +309,212 @@ describe('Auth & Client Guard Suite (PRD §9.3, §16.2 Tests #10, #22, #30, #59,
       role: 'owner',
       active: true,
     };
+    session.roleHydrated = true;
 
     await session.signOut();
 
     expect(session.user).toBeNull();
+    expect(session.roleHydrated).toBe(false);
     expect(localStorage.getItem(PROFILE_CACHE_KEY)).toBeNull();
+  });
+
+  describe('CLT-T-155 role hydration on hard load', () => {
+    type SbSession = Parameters<typeof session.syncFromSupabaseSession>[0];
+    const fakeTokenSession = (role?: string): SbSession =>
+      ({
+        user: {
+          id: 'usr-hard-load',
+          email: 'user@example.com',
+          app_metadata: role ? { role } : { provider: 'email', providers: ['email'] },
+          user_metadata: {},
+        },
+        access_token: 'test-token',
+      }) as unknown as SbSession;
+
+    const visit = (path: string) => {
+      let cancelled = false;
+      handleClientGuard(new URL(`http://localhost${path}`), () => {
+        cancelled = true;
+      });
+      return cancelled;
+    };
+
+    const asRole = (role: 'owner' | 'staff' | 'admin' | 'franchisor') => {
+      session.user = {
+        id: 'usr-hard-load',
+        email: 'user@example.com',
+        role,
+        active: true,
+      };
+    };
+
+    it('does not deny an owner hard-loading /admin/rates on the provisional staff role', () => {
+      // Hard load: the token carries no app_metadata.role, so the session is first
+      // published as `staff` while /api/v1/auth/session is still in flight.
+      asRole('staff');
+      session.roleHydrated = false;
+
+      expect(visit('/admin/rates')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+
+      // The server answers `owner`: the guard re-runs (root layout $effect) and allows.
+      asRole('owner');
+      session.roleHydrated = true;
+
+      expect(visit('/admin/rates')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+    });
+
+    it('does not deny an owner hard-loading /admin on the provisional staff role', () => {
+      asRole('staff');
+      session.roleHydrated = false;
+
+      expect(visit('/admin')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+
+      asRole('owner');
+      session.roleHydrated = true;
+
+      expect(visit('/admin')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+    });
+
+    it('still denies staff on a restricted hard load once the role is hydrated', () => {
+      asRole('staff');
+      session.roleHydrated = false;
+
+      // Pending hydration: no final denial on the provisional role.
+      expect(visit('/admin/rates')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+
+      // Hydration confirms `staff`: the guard re-runs and refuses the screen.
+      session.roleHydrated = true;
+
+      expect(visit('/admin/rates')).toBe(true);
+      expect(goto).toHaveBeenCalledWith(accessDeniedUrl('/admin/rates'));
+    });
+
+    it('still denies staff on every restricted route once hydrated', () => {
+      asRole('staff');
+      session.roleHydrated = false;
+      for (const path of ['/reports', '/settlements', '/reconcile', '/months/close', '/admin']) {
+        expect(visit(path)).toBe(false);
+      }
+      session.roleHydrated = true;
+      for (const path of ['/reports', '/settlements', '/reconcile', '/months/close', '/admin']) {
+        vi.mocked(goto).mockClear();
+        expect(visit(path)).toBe(true);
+        expect(goto).toHaveBeenCalledWith(accessDeniedUrl(path));
+      }
+    });
+
+    it('still denies an admin on /months/close once the role is hydrated', () => {
+      asRole('admin');
+      session.roleHydrated = false;
+      expect(visit('/months/close')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+
+      session.roleHydrated = true;
+      expect(visit('/months/close')).toBe(true);
+      expect(goto).toHaveBeenCalledWith(accessDeniedUrl('/months/close'));
+    });
+
+    it('keeps the unauthenticated redirect while hydration is pending', () => {
+      session.user = null;
+      session.roleHydrated = false;
+
+      expect(visit('/admin/rates')).toBe(true);
+      expect(goto).toHaveBeenCalledWith('/login');
+    });
+
+    it('keeps the Access Denied screen reachable while hydration is pending', () => {
+      asRole('staff');
+      session.roleHydrated = false;
+
+      expect(visit('/access-denied?from=%2Fadmin')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+    });
+
+    it('confinement keeps a franchisor on /franchisor/* and sends it off other routes', () => {
+      expect(franchisorConfinementTarget('franchisor', '/franchisor')).toBeNull();
+      expect(franchisorConfinementTarget('franchisor', '/franchisor/students')).toBeNull();
+      expect(franchisorConfinementTarget('franchisor', '/admin/super/security')).toBeNull();
+      expect(franchisorConfinementTarget('franchisor', '/dashboard')).toBe('/franchisor');
+      expect(franchisorConfinementTarget('franchisor', '/admin')).toBe('/franchisor');
+    });
+
+    it('confinement keeps center roles out of /franchisor/* and leaves them alone elsewhere', () => {
+      for (const role of ['owner', 'admin', 'staff'] as const) {
+        expect(franchisorConfinementTarget(role, '/franchisor')).toBe('/dashboard');
+        expect(franchisorConfinementTarget(role, '/franchisor/students')).toBe('/dashboard');
+        expect(franchisorConfinementTarget(role, '/dashboard')).toBeNull();
+        expect(franchisorConfinementTarget(role, '/admin/rates')).toBeNull();
+      }
+    });
+
+    it('hard load of an owner token waits for /api/v1/auth/session, then allows /admin/rates', async () => {
+      vi.spyOn(session, 'refreshAssurance').mockResolvedValue(null);
+      let answerFetch!: (res: Response) => void;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(
+        () =>
+          new Promise<Response>((resolve) => {
+            answerFetch = resolve;
+          }),
+      );
+
+      const pending = session.syncFromSupabaseSession(fakeTokenSession());
+
+      // Provisional state: no app_metadata.role -> `staff`, not yet hydrated.
+      expect(session.user?.role).toBe('staff');
+      expect(session.roleHydrated).toBe(false);
+      expect(visit('/admin/rates')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+
+      await vi.waitFor(() => expect(answerFetch).toBeDefined());
+      answerFetch(new Response(JSON.stringify({ role: 'owner', active: true }), { status: 200 }));
+      await pending;
+
+      expect(session.user?.role).toBe('owner');
+      expect(session.roleHydrated).toBe(true);
+      expect(visit('/admin/rates')).toBe(false);
+      expect(goto).not.toHaveBeenCalled();
+    });
+
+    it('hard load of a staff token denies /admin/rates only after the server answer', async () => {
+      vi.spyOn(session, 'refreshAssurance').mockResolvedValue(null);
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(JSON.stringify({ role: 'staff', active: true }), { status: 200 }),
+      );
+
+      await session.syncFromSupabaseSession(fakeTokenSession());
+
+      expect(session.user?.role).toBe('staff');
+      expect(session.roleHydrated).toBe(true);
+      expect(visit('/admin/rates')).toBe(true);
+      expect(goto).toHaveBeenCalledWith(accessDeniedUrl('/admin/rates'));
+    });
+
+    it('offline token-only session settles on the token role instead of staying pending', async () => {
+      vi.spyOn(session, 'refreshAssurance').mockResolvedValue(null);
+      session.isOnline = false;
+
+      await session.syncFromSupabaseSession(fakeTokenSession('staff'));
+
+      expect(session.roleHydrated).toBe(true);
+      expect(visit('/admin')).toBe(true);
+      expect(goto).toHaveBeenCalledWith(accessDeniedUrl('/admin'));
+    });
+
+    it('a failed server lookup settles on the cached/provisional role rather than hanging', async () => {
+      asRole('staff');
+      session.roleHydrated = false;
+      vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('network down'));
+
+      await session.revalidateActiveProfile('test-token');
+
+      expect(session.user?.role).toBe('staff');
+      expect(session.roleHydrated).toBe(true);
+      expect(visit('/admin')).toBe(true);
+    });
   });
 });
