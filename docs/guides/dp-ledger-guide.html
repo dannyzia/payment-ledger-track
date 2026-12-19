@@ -396,7 +396,6 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
       <tr><td>Receipt PDF does not open after Share PDF</td><td>In a browser, allow downloads for the site; the block is a browser download or pop-up setting. On the Android app, choose a PDF viewer or save from the share sheet.</td></tr>
       <tr><td>Forgot password</td><td>Contact the platform admin: <strong>admin@klt.digital-papyrus.com</strong> or WhatsApp <strong>+8801613249520</strong>. The platform admin resets the password.</td></tr>
       <tr><td>Rate does not pre-fill in the fee form</td><td>Ask an admin to open Admin → Rate Profiles &amp; Rules and check that a published profile exists, that its effective date is today or earlier, and that the fee head has a row in that profile. Sync the device, then open the fee form again.</td></tr>
-      <tr><td>Admin page shows “Access Denied” after a direct link or page reload</td><td>Open the Admin panel from the sidebar link instead of reloading a deep link. This is a known cold-load behaviour recorded during the launch test (CLT-T-154).</td></tr>
     </tbody>
   </table>
   <div class="open">
@@ -404,7 +403,6 @@ footer{color:var(--muted);font-size:12px;text-align:center;margin-top:30px}
     <ul>
       <li>Screenshots come from the Production walkthrough of 2026-12-19 and use synthetic “Launch Test / Device Test” rows. Real centre names and student data will differ.</li>
       <li>The Dashboard screenshot is the Owner view. An Admin view can differ in the month-close controls.</li>
-      <li>Cold-loading <code>/admin</code> or <code>/admin/rates</code> directly can show Access Denied while sidebar navigation works (recorded as an open Production defect in CLT-T-154).</li>
       <li>Where the brief asked for a <code>pw04_dashboard_after</code> image, the library has only <code>pw01_dashboard_rmp.png</code>; it is used for the Dashboard section.</li>
       <li>Device offline screenshots are shown in the phone (portrait) orientation; labels inside them may be small on paper.</li>
       <li>The receipt PDF is described from the evidence run; this guide embeds the receipt screen image, not the PDF file.</li>
