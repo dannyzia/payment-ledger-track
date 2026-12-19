@@ -28,6 +28,7 @@ const FIXTURE = vi.hoisted(() => {
     id: string;
     center_number: number;
     code: string;
+    franchise_code: string | null;
     name: string;
     legal_entity_name: string;
     bin_number: string | null;
@@ -72,6 +73,7 @@ const FIXTURE = vi.hoisted(() => {
           id: RMP,
           center_number: 2,
           code: 'RMP',
+          franchise_code: null,
           name: 'Rampura',
           legal_entity_name: 'Rampura Learning Centre',
           bin_number: null,
@@ -85,6 +87,7 @@ const FIXTURE = vi.hoisted(() => {
           id: MHK,
           center_number: 1,
           code: 'MHK',
+          franchise_code: null,
           name: 'Mohakhali',
           legal_entity_name: 'Mohakhali Learning Centre',
           bin_number: 'BIN-1',
@@ -551,6 +554,44 @@ describe('PATCH /api/v1/admin/super/centers/[id]', () => {
       body: { message: 'capability_denied' },
     });
     expect(state.audit).toHaveLength(0);
+  });
+
+  it('sets a NULL center ID once, then refuses any change to it', async () => {
+    const set = await centerRoute.PATCH(
+      requestEvent({ franchiseCode: 'bans2' }, { id: FIXTURE.RMP }),
+    );
+    expect(set.status).toBe(200);
+    // Uppercased by the route schema before it reaches the row.
+    expect(state.centers.find((c) => c.id === FIXTURE.RMP)!.franchise_code).toBe('BANS2');
+    expect(state.audit).toHaveLength(1);
+    expect((state.audit[0].after as { franchise_code: string }).franchise_code).toBe('BANS2');
+
+    const again = await centerRoute.PATCH(
+      requestEvent({ franchiseCode: 'DHAK3' }, { id: FIXTURE.RMP }),
+    );
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toBe('franchise_code_immutable');
+    expect(state.centers.find((c) => c.id === FIXTURE.RMP)!.franchise_code).toBe('BANS2');
+    // A refused change writes no audit row.
+    expect(state.audit).toHaveLength(1);
+  });
+
+  it('accepts the same center ID on a repeat save and rejects a malformed one', async () => {
+    const first = await centerRoute.PATCH(
+      requestEvent({ franchiseCode: 'BANS2' }, { id: FIXTURE.RMP }),
+    );
+    expect(first.status).toBe(200);
+
+    const same = await centerRoute.PATCH(
+      requestEvent({ franchiseCode: 'BANS2' }, { id: FIXTURE.RMP }),
+    );
+    expect(same.status).toBe(200);
+
+    const bad = await centerRoute.PATCH(
+      requestEvent({ franchiseCode: 'BANS' }, { id: FIXTURE.MHK }),
+    );
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toBe('invalid_payload');
   });
 
   it('keeps `code` out of the update even when the body carries it', async () => {
