@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { liveQuery } from 'dexie';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$lib/supabase/client', () => ({
@@ -8,7 +9,7 @@ vi.mock('$lib/api/client', () => ({ authFetch: vi.fn() }));
 
 const { db } = await import('$lib/db');
 const { authFetch } = await import('$lib/api/client');
-const { refreshStudentsFromServer, studentFromPull, upsertLocalStudent } =
+const { listLocalStudents, refreshStudentsFromServer, studentFromPull, upsertLocalStudent } =
   await import('$lib/db/students');
 
 /**
@@ -127,5 +128,61 @@ describe('student local data', () => {
     expect(row?.guardian_phone_2).toBe('01711000002');
     expect(row?.guardian_email).toBe('kamal@example.test');
     expect(row?.guardian_address).toBe('House 1, Dhanmondi, Dhaka');
+  });
+
+  it('updates a live student list with the synced roll without a remount (CLT-T-156)', async () => {
+    // The register saved a student offline: roll is null and the row shows #PENDING.
+    await db.localStudents.put({
+      id: STUDENT_ID,
+      roll_no: null,
+      name: 'Ayesha Rahman',
+      guardian_name: 'Kamal Rahman',
+      guardian_phone_1: '01711000001',
+      enrolled_on: '2026-12-14',
+      status: 'active',
+      sync_status: 'pending',
+      created_at: '2026-12-14T09:00:00.000Z',
+    });
+
+    const seen: Array<{ roll: string | null; status: string }> = [];
+    let resolveSynced: (() => void) | undefined;
+    const synced = new Promise<void>((resolve) => {
+      resolveSynced = resolve;
+    });
+
+    // One subscription stands in for the mounted register screen.
+    const sub = liveQuery(() => listLocalStudents()).subscribe((rows) => {
+      const row = rows.find((candidate) => candidate.id === STUDENT_ID);
+      if (!row) return;
+      seen.push({ roll: row.roll_no, status: row.sync_status });
+      if (row.roll_no === 'DUPS2261214001' && row.sync_status === 'synced') {
+        resolveSynced?.();
+      }
+    });
+
+    try {
+      await vi.waitFor(() => {
+        expect(seen.at(-1)).toEqual({ roll: null, status: 'pending' });
+      });
+
+      // The push response (or sync pull) writes the server roll into Dexie.
+      await upsertLocalStudent(
+        studentFromPull({
+          id: STUDENT_ID,
+          roll_no: 'DUPS2261214001',
+          name: 'Ayesha Rahman',
+          guardian_name: 'Kamal Rahman',
+          guardian_phone_1: '01711000001',
+          enrolled_on: '2026-12-14',
+          status: 'active',
+          created_at: '2026-12-14T09:00:00.000Z',
+        }),
+      );
+
+      await synced;
+      expect(seen.at(-1)).toEqual({ roll: 'DUPS2261214001', status: 'synced' });
+    } finally {
+      sub.unsubscribe();
+    }
   });
 });

@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { liveQuery } from 'dexie';
   import Card from '$lib/ui/Card.svelte';
   import Button from '$lib/ui/Button.svelte';
   import CouponHead from '$lib/ui/CouponHead.svelte';
   import { messages } from '$lib/i18n/messages';
   import { session } from '$lib/auth/session.svelte';
+  import { db } from '$lib/db';
   import {
-    listLocalStudents,
+    filterLocalStudents,
     refreshStudentsFromServer,
     retryRejectedStudent,
   } from '$lib/db/students';
@@ -35,7 +37,8 @@
 
   let query = $state('');
   let statusFilter = $state<'active' | 'all' | 'withdrawn'>('active');
-  let students = $state<LocalStudent[]>([]);
+  let allStudents = $state<LocalStudent[]>([]);
+  const students = $derived(filterLocalStudents(allStudents, query));
   let heads = $state<CachedFeeHead[]>([]);
   let loading = $state(true);
   let retrying = $state<string | null>(null);
@@ -125,16 +128,6 @@
     }
   }
 
-  async function load(): Promise<void> {
-    students = await listLocalStudents(query);
-    loading = false;
-    void ensurePhotoUrls();
-  }
-
-  async function search(): Promise<void> {
-    await load();
-  }
-
   async function pickPhoto(student: LocalStudent, event: Event): Promise<void> {
     const input = event.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -153,7 +146,6 @@
           isError: false,
         };
         clearStudentPhotoUrl(student.id);
-        await load();
       } else {
         photoFeedback = {
           studentId: student.id,
@@ -178,23 +170,33 @@
     try {
       const queued = await retryRejectedStudent(studentId);
       retryMessage = queued ? labels.retryQueued : labels.rejectedUnknown;
-      await load();
     } finally {
       retrying = null;
     }
   }
 
   onMount(() => {
+    // CLT-T-156: a live Query keeps the list in step with sync. When push assigns the
+    // roll number (or pull writes a synced student), the row updates in place.
+    const sub = liveQuery(() => db.localStudents.toArray()).subscribe({
+      next: (rows) => {
+        allStudents = rows;
+        loading = false;
+        void ensurePhotoUrls();
+      },
+      error: () => {
+        loading = false;
+      },
+    });
     void (async () => {
       heads = await cachedFeeHeads();
-      await load();
       // Online-only top-up: one failure is offline, not an error the user must act on.
       await Promise.all([refreshFeeCatalog(), refreshStudentsFromServer()]);
       // CLT-T-111: photos saved offline upload once their student rows are synced.
       await flushPendingStudentPhotos();
       heads = await cachedFeeHeads();
-      await load();
     })();
+    return () => sub.unsubscribe();
   });
 </script>
 
@@ -215,7 +217,6 @@
           id="student-search"
           type="search"
           bind:value={query}
-          oninput={search}
           placeholder={labels.searchPlaceholder}
           class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
         />
