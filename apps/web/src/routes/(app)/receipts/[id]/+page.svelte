@@ -57,7 +57,7 @@
           periodMonth: entry.period_month ?? null,
           periodLabel: periodLabelFor(entry.period_month, head?.kind),
           amountPoisha: entry.gross_poisha,
-          vatPoisha: entry.vat_poisha,
+          // CLT-T-150 (CLT-D-056): the customer receipt is all-charges-inclusive; no VAT row.
           methodName: methodLabel(entry.method_id),
           txnRef: entry.txn_ref ?? null,
           issuedBy: profile?.display_name ?? '',
@@ -208,6 +208,11 @@
           </div>
         {/each}
       </dl>
+
+      <p class="mt-3 text-center text-xs text-[var(--muted)]">
+        <span class="block">{labels.bn.inclusiveNote}</span>
+        {labels.inclusiveNote}
+      </p>
 
       {#if model?.pendingNumber}
         <p class="mt-3 text-[11px] text-[var(--muted)]">{labels.pendingNumber}</p>
