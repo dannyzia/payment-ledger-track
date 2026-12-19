@@ -946,7 +946,7 @@
               <DuplicateWarning visible={duplicateVisible} />
 
               <!-- CLT-T-105 (plan 024 §3.4): a fee payment names a student and a head. -->
-              <div class="rounded-xl border border-black/10 dark:border-white/10 p-3">
+              <div class="card-inner p-3">
                 <label class="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
                   <input
                     type="checkbox"

@@ -402,9 +402,7 @@
       </p>
       <div class="flex flex-col gap-1.5 mt-1">
         {#each closedMonthRejectedOps as item (item.opId)}
-          <div
-            class="flex items-center justify-between p-2 rounded-lg bg-white/60 dark:bg-black/20 text-xs"
-          >
+          <div class="card-inner flex items-center justify-between p-2 rounded-lg text-xs">
             <span class="font-medium text-slate-800 dark:text-slate-200">
               {item.customerName} ({formatPoishaToBdt(BigInt(item.grossPoisha))}) — Staff: {item.staffName}
             </span>
@@ -576,9 +574,7 @@
     {:else}
       <div class="flex flex-col gap-2">
         {#each currentSettlements as s (s.id)}
-          <div
-            class="flex items-center justify-between p-3 rounded-xl bg-white/40 border border-black/5 text-sm"
-          >
+          <div class="card-inner flex items-center justify-between p-3 text-sm">
             <div>
               <span class="font-bold">{s.payableName}</span>
               <span class="text-xs text-[var(--muted)] ml-2"
@@ -628,9 +624,7 @@
     {:else}
       <div class="flex flex-col gap-2">
         {#each staffActivity as act (act.id)}
-          <div
-            class="flex items-center justify-between p-2.5 rounded-xl bg-white/40 border border-black/5 text-sm"
-          >
+          <div class="card-inner flex items-center justify-between p-2.5 text-sm">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold text-slate-700">{act.staffName}:</span>
               <span class="font-medium text-[var(--ink)]">{act.customerName}</span>

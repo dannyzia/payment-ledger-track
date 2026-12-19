@@ -546,9 +546,7 @@
     </div>
 
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div
-        class="p-4 rounded-xl bg-white/40 border border-black/5 flex flex-col justify-between gap-3"
-      >
+      <div class="card-inner p-4 flex flex-col justify-between gap-3">
         <div>
           <div class="font-bold text-sm">Overpayment Approvals</div>
           <div class="text-xs text-[var(--muted)] mt-1">
@@ -572,9 +570,7 @@
         </a>
       </div>
 
-      <div
-        class="p-4 rounded-xl bg-white/40 border border-black/5 flex flex-col justify-between gap-3"
-      >
+      <div class="card-inner p-4 flex flex-col justify-between gap-3">
         <div>
           <div class="font-bold text-sm">High-Value Stale Reviews</div>
           <div class="text-xs text-[var(--muted)] mt-1">
@@ -598,9 +594,7 @@
         </a>
       </div>
 
-      <div
-        class="p-4 rounded-xl bg-white/40 border border-black/5 flex flex-col justify-between gap-3"
-      >
+      <div class="card-inner p-4 flex flex-col justify-between gap-3">
         <div>
           <div class="font-bold text-sm">Month Close Readiness</div>
           <div class="text-xs text-[var(--muted)] mt-1">

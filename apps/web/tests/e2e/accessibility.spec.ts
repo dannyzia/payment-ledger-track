@@ -54,7 +54,8 @@ const BUTTON_VARIANTS = ['commission', 'vat', 'bkash', 'visa', 'mastercard'] as 
 // (The frosted build measured two gradient stops, --c1/--c2, against both the glass
 // and the surface; that reskin removed the stops and the `.btn-label` span, so those
 // six probes per variant measured a combination no screen renders.)
-const EXPECTED_CONTRAST_COUNT = TOKEN_PAIRS.length + BUTTON_VARIANTS.length;
+// CLT-T-159: the primary `.btn-stamp` label colour is measured on its own fill too.
+const EXPECTED_CONTRAST_COUNT = TOKEN_PAIRS.length + BUTTON_VARIANTS.length + 1;
 
 interface ContrastRequest {
   theme: 'light' | 'dark';
@@ -229,6 +230,25 @@ async function measureContrast(
 
         btn.remove();
       }
+
+      // CLT-T-159: the one primary action (`.btn-stamp`) keeps its white label on the
+      // jet-red plate in both themes, with the top-edge sheen painted as background-image
+      // (the fill colour underneath is what text contrast is measured against).
+      const primary = document.createElement('button');
+      primary.className = 'glass btn-glass btn-stamp';
+      primary.innerHTML = '<span class="btn-label">probe</span>';
+      host.appendChild(primary);
+      {
+        const styles = getComputedStyle(primary);
+        const fill = compositeOver(parseRgba(styles.backgroundColor), baseBg);
+        const labelEl = primary.querySelector('span')!;
+        const label = compositeOver(parseRgba(getComputedStyle(labelEl).color), fill);
+        results.push({
+          label: '.btn-stamp label on its fill',
+          ratio: contrastRatio(label, fill),
+        });
+      }
+      primary.remove();
 
       host.remove();
       if (previous === null) root.removeAttribute('data-theme');

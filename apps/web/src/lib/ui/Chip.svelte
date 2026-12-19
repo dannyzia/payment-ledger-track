@@ -27,7 +27,7 @@
 </script>
 
 <span
-  class="chip inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium {className}"
+  class="chip inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium tabular-nums {className}"
   style={styleMap[variant]}
   {...restProps}
 >

@@ -68,6 +68,20 @@
   --pearl-b: #e9ebee;
   --pearl-c: #ece9e4;
   --pearl-border: rgba(29, 35, 51, 0.16);
+  /* Premium elevation tokens (CLT-T-159): hairline border + faint top inner
+     highlight + soft low-opacity shadow. No heavy drop shadows. */
+  --pearl-border-strong: rgba(29, 35, 51, 0.26);
+  --sheen-top: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --elevation-soft: 0 1px 2px rgba(13, 27, 61, 0.04), 0 8px 22px -14px rgba(13, 27, 61, 0.18);
+  /* Concentric radius: inner = outer - border - padding, floored at outer/2.
+     Card outer radius 10px, border 1px, padding 20px -> formula gives -11px,
+     so the half-radius floor (5px) applies to buttons and inner sections. */
+  --card-pad: 20px;
+  --card-border: 1px;
+  --radius-inner: max(
+    calc(var(--radius) - var(--card-border) - var(--card-pad)),
+    calc(var(--radius) / 2)
+  );
   /* Data-series colours (methods and states) — functional, kept stable. */
   --c-commission: #17694f;
   --c-vat: #8c4f00;
@@ -102,6 +116,9 @@
   --pearl-b: #182340;
   --pearl-c: #1b2038;
   --pearl-border: rgba(233, 237, 246, 0.16);
+  --pearl-border-strong: rgba(233, 237, 246, 0.28);
+  --sheen-top: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --elevation-soft: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 22px -14px rgba(0, 0, 0, 0.45);
   --c-commission: #2ec48e;
   --c-vat: #f5b041;
   --c-vat-bg: #3d2b05;
@@ -163,22 +180,24 @@ select {
   background: var(--surface);
   border: 1px solid var(--pearl-border);
   border-radius: var(--radius);
-  box-shadow:
-    0 1px 2px rgba(13, 27, 61, 0.05),
-    0 12px 28px -16px rgba(13, 27, 61, 0.14);
+  box-shadow: var(--sheen-top), var(--elevation-soft);
 }
 
 [data-theme='dark'] .glass {
   background: var(--surface);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 12px 28px -16px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--sheen-top), var(--elevation-soft);
+}
+
+/* Inner section inside a card: a background shift, never a nested border. */
+.glass-subtle,
+.card-inner {
+  background: color-mix(in oklab, var(--surface) 78%, var(--bg));
+  border: 0;
+  border-radius: var(--radius-inner);
 }
 
 .glass-subtle {
   background: color-mix(in oklab, var(--surface) 62%, transparent);
-  border: 1px solid var(--pearl-border);
-  border-radius: var(--radius);
 }
 
 @supports not (backdrop-filter: blur(1px)) {
@@ -270,30 +289,72 @@ select {
   padding: 4px 12px;
 }
 
-/* Buttons: solid coupon stock, navy ink. The engraved gradient is retired. */
+/* Buttons: solid coupon stock, navy ink. A faint top-edge sheen replaces any
+   loud multi-hue gradient. Five states: default, hover, active, focus-visible,
+   disabled/loading. */
 .btn-glass {
   position: relative;
-  background: var(--surface);
+  background-color: var(--surface);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(255, 255, 255, 0.12) 24%,
+    rgba(255, 255, 255, 0) 46%
+  );
   border: 1px solid var(--pearl-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-inner);
   padding: 10px 18px;
   min-height: 44px;
   min-width: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
   transition:
-    transform 120ms cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 120ms ease;
+    transform 150ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
   user-select: none;
 }
 
+[data-theme='dark'] .btn-glass {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.02) 26%,
+    rgba(255, 255, 255, 0) 48%
+  );
+}
+
 .btn-glass:hover:not(:disabled) {
+  border-color: var(--pearl-border-strong);
+  box-shadow: 0 2px 8px -2px rgba(13, 27, 61, 0.16);
   transform: translateY(-1px);
 }
 
+[data-theme='dark'] .btn-glass:hover:not(:disabled) {
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.45);
+}
+
 .btn-glass:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: scale(0.985);
+}
+
+.btn-glass:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+[data-theme='dark'] .btn-glass:focus-visible {
+  outline-color: var(--carbon);
+}
+
+.btn-glass:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
 }
 
 .btn-label {
@@ -364,10 +425,16 @@ select {
   border-color: var(--c-mastercard);
 }
 
-/* The stamp action: solid jet red, narrow caps — the wallet's one primary.
-   Declared after .btn-glass so the world's fill wins the cascade. */
+/* The stamp action: solid jet red with a crisp top-edge sheen, narrow caps —
+   the wallet's one primary. Declared after .btn-glass so the world's fill wins. */
 .btn-stamp {
-  background: var(--accent-fill);
+  background-color: var(--accent-fill);
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.06) 38%,
+    rgba(255, 255, 255, 0) 52%
+  );
   color: #ffffff;
   border-color: var(--accent-fill);
   font-family: var(--font-narrow);
@@ -376,8 +443,11 @@ select {
   letter-spacing: 0.12em;
 }
 .btn-stamp:hover:not(:disabled) {
-  background: #b81e24;
+  background-color: #b81e24;
   border-color: #b81e24;
+}
+.btn-stamp:active:not(:disabled) {
+  transform: scale(0.985);
 }
 .btn-stamp .btn-label {
   color: #ffffff;
@@ -385,7 +455,7 @@ select {
 /* Dark: the dark .glass rule out-specifies .btn-stamp, so the one red stamp
    primary must re-assert its fill here — solid jet red at night, never outline. */
 [data-theme='dark'] .btn-stamp {
-  background: var(--accent-fill);
+  background-color: var(--accent-fill);
   border-color: var(--accent-fill);
   color: #ffffff;
 }
@@ -395,14 +465,52 @@ select {
 /* Disabled stamp: an ink-starved stamp pad — readable, unmistakably not ready. */
 .btn-stamp:disabled {
   opacity: 1;
-  background: #efc4c6;
+  background-color: #efc4c6;
+  background-image: none;
   border-color: #efc4c6;
   color: #8f3a3e;
+  transform: none;
 }
 [data-theme='dark'] .btn-stamp:disabled {
-  background: #43282d;
+  background-color: #43282d;
   border-color: #43282d;
   color: #d8989c;
+}
+
+/* Semantic variant hover/active luminance shifts. */
+.btn--commission:hover:not(:disabled),
+.btn--vat:hover:not(:disabled),
+.btn--bkash:hover:not(:disabled),
+.btn--visa:hover:not(:disabled),
+.btn--mastercard:hover:not(:disabled) {
+  filter: brightness(0.92);
+}
+[data-theme='dark'] .btn--commission:hover:not(:disabled),
+[data-theme='dark'] .btn--vat:hover:not(:disabled),
+[data-theme='dark'] .btn--bkash:hover:not(:disabled),
+[data-theme='dark'] .btn--visa:hover:not(:disabled),
+[data-theme='dark'] .btn--mastercard:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* Chips: tabular figures, hover/focus aligned with the button states. */
+.chip {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.chip:hover {
+  border-color: var(--pearl-border-strong) !important;
+}
+.chip:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+[data-theme='dark'] .chip:focus-visible {
+  outline-color: var(--carbon);
 }
 
 .tabular-nums {
@@ -416,6 +524,17 @@ select {
 }
 
 /* Accessibility & Adaptive Media Queries (kept from the incumbent contract) */
+/* Press scale and hover lift are disabled under reduced motion; colour and
+   border shifts stay instant. */
+@media (prefers-reduced-motion: reduce) {
+  .btn-glass:hover:not(:disabled),
+  .btn-glass:active:not(:disabled),
+  .btn-stamp:hover:not(:disabled),
+  .btn-stamp:active:not(:disabled) {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

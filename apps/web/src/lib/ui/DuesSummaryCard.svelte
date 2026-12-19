@@ -114,25 +114,25 @@
     <p class="text-sm text-[var(--muted)]">{labels.loading}</p>
   {:else}
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-      <div class="rounded-xl border border-black/10 dark:border-white/10 p-3">
+      <div class="card-inner p-3">
         <p class="text-[11px] uppercase tracking-wider text-[var(--muted)]">
           {labels.summaryDone}
         </p>
         <p class="text-2xl font-bold tabular-nums text-green-700">{currentSummary.done}</p>
       </div>
-      <div class="rounded-xl border border-black/10 dark:border-white/10 p-3">
+      <div class="card-inner p-3">
         <p class="text-[11px] uppercase tracking-wider text-[var(--muted)]">
           {labels.summaryPending}
         </p>
         <p class="text-2xl font-bold tabular-nums text-red-600">{currentSummary.pending}</p>
       </div>
-      <div class="rounded-xl border border-black/10 dark:border-white/10 p-3">
+      <div class="card-inner p-3">
         <p class="text-[11px] uppercase tracking-wider text-[var(--muted)]">
           {labels.summaryOverdue}
         </p>
         <p class="text-2xl font-bold tabular-nums text-red-700">{currentSummary.overdue}</p>
       </div>
-      <div class="rounded-xl border border-black/10 dark:border-white/10 p-3">
+      <div class="card-inner p-3">
         <p class="text-[11px] uppercase tracking-wider text-[var(--muted)]">
           {showNextMonth ? labels.summaryUpcoming : labels.summaryTotal}
         </p>
