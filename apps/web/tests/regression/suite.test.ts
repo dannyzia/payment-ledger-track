@@ -608,17 +608,31 @@ describe('PRD §16.2 Mandatory Critical Regression Test Suite (#1 to #65)', () =
   });
 
   describe('Suite 6: Multi-Tenant Isolation & Zero Data Bleed (Tests #66 to #70)', () => {
-    it('Test #66: Force Row Level Security on All 25 Public Tables', async () => {
+    it('Test #66: Force Row Level Security on All 32 Public Tables', async () => {
+      // 32 public tables, aligned with tests/db/schema.test.ts; migrations 24–26 added
+      // franchisor_grants and franchisor_access_log (student-fees plans added the rest).
       const expectedTables = [
         'app_releases',
+        'expense_entries',
+        'expense_heads',
+        'franchisor_grants',
+        'franchisor_access_log',
         'centers',
         'center_counters',
+        'fee_dues',
+        'message_templates',
+        'communication_log',
+        'fee_head_rates',
+        'fee_heads',
+        'roll_counters',
+        'students',
         'profiles',
+        'devices',
         'payment_methods',
-        'payables',
         'rate_profiles',
         'method_rates',
         'entries',
+        'payables',
         'entry_reconciliation_exceptions',
         'settlements',
         'settlement_payments',
@@ -627,14 +641,9 @@ describe('PRD §16.2 Mandatory Critical Regression Test Suite (#1 to #65)', () =
         'statement_lines',
         'month_closes',
         'month_close_events',
-        'sync_ops',
-        'devices',
-        'app_settings',
         'audit_log',
-        'fee_head_rates',
-        'fee_heads',
-        'roll_counters',
-        'students',
+        'sync_ops',
+        'app_settings',
       ];
       const res = await pgClient.query(`
         SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
@@ -642,7 +651,7 @@ describe('PRD §16.2 Mandatory Critical Regression Test Suite (#1 to #65)', () =
         JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname != 'clt_test_schema'
       `);
-      expect(res.rows.length).toBe(25);
+      expect(res.rows.length).toBe(32);
       const rowMap = new Map(res.rows.map((r) => [r.relname, r]));
       for (const table of expectedTables) {
         expect(rowMap.has(table), `Table ${table} must exist`).toBe(true);

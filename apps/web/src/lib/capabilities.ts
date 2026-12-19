@@ -164,7 +164,19 @@ export function hasCapability(role: UserRole, capability: Capability): boolean {
   return PERMISSIONS[role].has(capability);
 }
 
-/** Center-scoped roles: every role except the platform seat, which holds no center. */
+/**
+ * Platform roles hold no center: the Super Admin seat and the franchisor.
+ */
+export function isPlatformRole(role: UserRole): boolean {
+  return role === 'super_admin' || role === 'franchisor';
+}
+
+/**
+ * Shell gating asks this of every role except the platform seat: everything except
+ * `super_admin` is treated as center-scoped here. The franchisor is a NULL-center
+ * platform role whose franchise surfaces are gated separately via
+ * `hasCapability(role, 'franchisor.view')`.
+ */
 export function isCenterScoped(role: UserRole): boolean {
   return role !== 'super_admin';
 }

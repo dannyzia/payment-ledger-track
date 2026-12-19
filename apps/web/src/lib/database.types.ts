@@ -71,6 +71,9 @@ export type Database = {
           center_id: string;
           created_at: string;
           currency: string;
+          fee_last_payment_day: number;
+          fee_upcoming_notice_day: number;
+          fiscal_year_mode: string;
           locale: string;
           net_label: string;
           reconcile_tolerance_poisha: number;
@@ -81,6 +84,9 @@ export type Database = {
           center_id: string;
           created_at?: string;
           currency?: string;
+          fee_last_payment_day?: number;
+          fee_upcoming_notice_day?: number;
+          fiscal_year_mode?: string;
           locale?: string;
           net_label?: string;
           reconcile_tolerance_poisha?: number;
@@ -91,6 +97,9 @@ export type Database = {
           center_id?: string;
           created_at?: string;
           currency?: string;
+          fee_last_payment_day?: number;
+          fee_upcoming_notice_day?: number;
+          fiscal_year_mode?: string;
           locale?: string;
           net_label?: string;
           reconcile_tolerance_poisha?: number;
@@ -162,14 +171,17 @@ export type Database = {
         Row: {
           center_id: string;
           next_entry_number: number;
+          next_expense_number: number;
         };
         Insert: {
           center_id: string;
           next_entry_number?: number;
+          next_expense_number?: number;
         };
         Update: {
           center_id?: string;
           next_entry_number?: number;
+          next_expense_number?: number;
         };
         Relationships: [
           {
@@ -188,11 +200,14 @@ export type Database = {
           center_number: number;
           code: string;
           created_at: string;
+          franchise_code: string | null;
           id: string;
           legal_entity_name: string;
           name: string;
           phone: string;
+          retention_offset: unknown;
           status: string;
+          suspended_at: string | null;
           trade_license_number: string | null;
           vat_circle: string | null;
         };
@@ -202,11 +217,14 @@ export type Database = {
           center_number?: never;
           code: string;
           created_at?: string;
+          franchise_code?: string | null;
           id?: string;
           legal_entity_name: string;
           name: string;
           phone: string;
+          retention_offset?: unknown;
           status?: string;
+          suspended_at?: string | null;
           trade_license_number?: string | null;
           vat_circle?: string | null;
         };
@@ -216,15 +234,86 @@ export type Database = {
           center_number?: never;
           code?: string;
           created_at?: string;
+          franchise_code?: string | null;
           id?: string;
           legal_entity_name?: string;
           name?: string;
           phone?: string;
+          retention_offset?: unknown;
           status?: string;
+          suspended_at?: string | null;
           trade_license_number?: string | null;
           vat_circle?: string | null;
         };
         Relationships: [];
+      };
+      communication_log: {
+        Row: {
+          center_id: string;
+          channel: string;
+          created_at: string;
+          due_id: string | null;
+          id: string;
+          language: string | null;
+          recipient: string;
+          sent_at: string;
+          sent_by: string;
+          student_id: string;
+        };
+        Insert: {
+          center_id: string;
+          channel: string;
+          created_at?: string;
+          due_id?: string | null;
+          id?: string;
+          language?: string | null;
+          recipient: string;
+          sent_at?: string;
+          sent_by: string;
+          student_id: string;
+        };
+        Update: {
+          center_id?: string;
+          channel?: string;
+          created_at?: string;
+          due_id?: string | null;
+          id?: string;
+          language?: string | null;
+          recipient?: string;
+          sent_at?: string;
+          sent_by?: string;
+          student_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'communication_log_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'communication_log_sent_by_fkey';
+            columns: ['sent_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fk_communication_log_due';
+            columns: ['center_id', 'due_id'];
+            isOneToOne: false;
+            referencedRelation: 'fee_dues';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_communication_log_student';
+            columns: ['center_id', 'student_id'];
+            isOneToOne: false;
+            referencedRelation: 'students';
+            referencedColumns: ['center_id', 'id'];
+          },
+        ];
       };
       devices: {
         Row: {
@@ -297,12 +386,15 @@ export type Database = {
           dup_txn_flag: boolean;
           entry_date: string;
           entry_number: number | null;
+          fee_amount_override_reason: string | null;
+          fee_head_id: string | null;
           gross_poisha: number;
           id: string;
           method_id: string;
           net_poisha: number;
           notes: string | null;
           original_entry_date: string | null;
+          period_month: string | null;
           rate_profile_id: string;
           reassign_reason: string | null;
           server_seq: number;
@@ -312,6 +404,7 @@ export type Database = {
           stale_reviewed_at: string | null;
           stale_reviewed_by: string | null;
           status: Database['public']['Enums']['entry_status'];
+          student_id: string | null;
           sub_description: string | null;
           sub_qty: number;
           superseded_at: string | null;
@@ -345,12 +438,15 @@ export type Database = {
           dup_txn_flag?: boolean;
           entry_date: string;
           entry_number?: number | null;
+          fee_amount_override_reason?: string | null;
+          fee_head_id?: string | null;
           gross_poisha: number;
           id: string;
           method_id: string;
           net_poisha: number;
           notes?: string | null;
           original_entry_date?: string | null;
+          period_month?: string | null;
           rate_profile_id: string;
           reassign_reason?: string | null;
           server_seq: number;
@@ -360,6 +456,7 @@ export type Database = {
           stale_reviewed_at?: string | null;
           stale_reviewed_by?: string | null;
           status?: Database['public']['Enums']['entry_status'];
+          student_id?: string | null;
           sub_description?: string | null;
           sub_qty?: number;
           superseded_at?: string | null;
@@ -393,12 +490,15 @@ export type Database = {
           dup_txn_flag?: boolean;
           entry_date?: string;
           entry_number?: number | null;
+          fee_amount_override_reason?: string | null;
+          fee_head_id?: string | null;
           gross_poisha?: number;
           id?: string;
           method_id?: string;
           net_poisha?: number;
           notes?: string | null;
           original_entry_date?: string | null;
+          period_month?: string | null;
           rate_profile_id?: string;
           reassign_reason?: string | null;
           server_seq?: number;
@@ -408,6 +508,7 @@ export type Database = {
           stale_reviewed_at?: string | null;
           stale_reviewed_by?: string | null;
           status?: Database['public']['Enums']['entry_status'];
+          student_id?: string | null;
           sub_description?: string | null;
           sub_qty?: number;
           superseded_at?: string | null;
@@ -456,9 +557,16 @@ export type Database = {
           },
           {
             foreignKeyName: 'fk_entries_creator';
-            columns: ['center_id', 'created_by'];
+            columns: ['created_by'];
             isOneToOne: false;
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fk_entries_fee_head';
+            columns: ['center_id', 'fee_head_id'];
+            isOneToOne: false;
+            referencedRelation: 'fee_heads';
             referencedColumns: ['center_id', 'id'];
           },
           {
@@ -473,6 +581,13 @@ export type Database = {
             columns: ['center_id', 'rate_profile_id'];
             isOneToOne: false;
             referencedRelation: 'rate_profiles';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_entries_student';
+            columns: ['center_id', 'student_id'];
+            isOneToOne: false;
+            referencedRelation: 'students';
             referencedColumns: ['center_id', 'id'];
           },
           {
@@ -555,6 +670,409 @@ export type Database = {
           },
         ];
       };
+      expense_entries: {
+        Row: {
+          amount_poisha: number;
+          center_id: string;
+          charge_bp: number;
+          charge_poisha: number;
+          created_at: string;
+          created_by: string;
+          entry_date: string;
+          expense_head_id: string;
+          expense_number: number;
+          id: string;
+          method_id: string;
+          rate_profile_id: string;
+          remark: string;
+          status: Database['public']['Enums']['entry_status'];
+          superseded_at: string | null;
+          supersedes_id: string | null;
+          total_outflow_poisha: number;
+          txn_ref: string | null;
+          updated_at: string;
+          vat_poisha: number;
+          void_reason: string | null;
+          void_request_reason: string | null;
+          void_requested_at: string | null;
+          void_requested_by: string | null;
+          voided_at: string | null;
+          voided_by: string | null;
+        };
+        Insert: {
+          amount_poisha: number;
+          center_id: string;
+          charge_bp?: number;
+          charge_poisha: number;
+          created_at?: string;
+          created_by: string;
+          entry_date: string;
+          expense_head_id: string;
+          expense_number: number;
+          id: string;
+          method_id: string;
+          rate_profile_id: string;
+          remark: string;
+          status?: Database['public']['Enums']['entry_status'];
+          superseded_at?: string | null;
+          supersedes_id?: string | null;
+          total_outflow_poisha: number;
+          txn_ref?: string | null;
+          updated_at?: string;
+          vat_poisha?: number;
+          void_reason?: string | null;
+          void_request_reason?: string | null;
+          void_requested_at?: string | null;
+          void_requested_by?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
+        };
+        Update: {
+          amount_poisha?: number;
+          center_id?: string;
+          charge_bp?: number;
+          charge_poisha?: number;
+          created_at?: string;
+          created_by?: string;
+          entry_date?: string;
+          expense_head_id?: string;
+          expense_number?: number;
+          id?: string;
+          method_id?: string;
+          rate_profile_id?: string;
+          remark?: string;
+          status?: Database['public']['Enums']['entry_status'];
+          superseded_at?: string | null;
+          supersedes_id?: string | null;
+          total_outflow_poisha?: number;
+          txn_ref?: string | null;
+          updated_at?: string;
+          vat_poisha?: number;
+          void_reason?: string | null;
+          void_request_reason?: string | null;
+          void_requested_at?: string | null;
+          void_requested_by?: string | null;
+          voided_at?: string | null;
+          voided_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'expense_entries_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'expense_entries_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'expense_entries_void_requested_by_fkey';
+            columns: ['void_requested_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'expense_entries_voided_by_fkey';
+            columns: ['voided_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fk_expense_entries_creator';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fk_expense_entries_head';
+            columns: ['center_id', 'expense_head_id'];
+            isOneToOne: false;
+            referencedRelation: 'expense_heads';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_expense_entries_method';
+            columns: ['center_id', 'method_id'];
+            isOneToOne: false;
+            referencedRelation: 'payment_methods';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_expense_entries_rate_profile';
+            columns: ['center_id', 'rate_profile_id'];
+            isOneToOne: false;
+            referencedRelation: 'rate_profiles';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_expense_entries_supersedes';
+            columns: ['center_id', 'supersedes_id'];
+            isOneToOne: false;
+            referencedRelation: 'expense_entries';
+            referencedColumns: ['center_id', 'id'];
+          },
+        ];
+      };
+      expense_heads: {
+        Row: {
+          active: boolean;
+          center_id: string;
+          code: string;
+          created_at: string;
+          id: string;
+          name: string;
+          sort_order: number;
+          updated_at: string;
+        };
+        Insert: {
+          active?: boolean;
+          center_id: string;
+          code: string;
+          created_at?: string;
+          id?: string;
+          name: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          center_id?: string;
+          code?: string;
+          created_at?: string;
+          id?: string;
+          name?: string;
+          sort_order?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'expense_heads_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      fee_dues: {
+        Row: {
+          amount_poisha: number;
+          center_id: string;
+          created_at: string;
+          created_by: string;
+          due_date: string;
+          fee_head_id: string;
+          id: string;
+          is_one_time_half_month: boolean;
+          last_payment_date: string;
+          paid_at: string | null;
+          paid_entry_id: string | null;
+          period_month: string;
+          status: string;
+          student_id: string;
+          upcoming_from: string;
+          updated_at: string;
+          waive_reason: string | null;
+          waived_at: string | null;
+          waived_by: string | null;
+        };
+        Insert: {
+          amount_poisha: number;
+          center_id: string;
+          created_at?: string;
+          created_by: string;
+          due_date: string;
+          fee_head_id: string;
+          id?: string;
+          is_one_time_half_month?: boolean;
+          last_payment_date: string;
+          paid_at?: string | null;
+          paid_entry_id?: string | null;
+          period_month: string;
+          status?: string;
+          student_id: string;
+          upcoming_from: string;
+          updated_at?: string;
+          waive_reason?: string | null;
+          waived_at?: string | null;
+          waived_by?: string | null;
+        };
+        Update: {
+          amount_poisha?: number;
+          center_id?: string;
+          created_at?: string;
+          created_by?: string;
+          due_date?: string;
+          fee_head_id?: string;
+          id?: string;
+          is_one_time_half_month?: boolean;
+          last_payment_date?: string;
+          paid_at?: string | null;
+          paid_entry_id?: string | null;
+          period_month?: string;
+          status?: string;
+          student_id?: string;
+          upcoming_from?: string;
+          updated_at?: string;
+          waive_reason?: string | null;
+          waived_at?: string | null;
+          waived_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fee_dues_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fee_dues_created_by_fkey';
+            columns: ['created_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fee_dues_waived_by_fkey';
+            columns: ['waived_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fk_fee_dues_entry';
+            columns: ['center_id', 'paid_entry_id'];
+            isOneToOne: false;
+            referencedRelation: 'entries';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_fee_dues_head';
+            columns: ['center_id', 'fee_head_id'];
+            isOneToOne: false;
+            referencedRelation: 'fee_heads';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_fee_dues_student';
+            columns: ['center_id', 'student_id'];
+            isOneToOne: false;
+            referencedRelation: 'students';
+            referencedColumns: ['center_id', 'id'];
+          },
+        ];
+      };
+      fee_head_rates: {
+        Row: {
+          amount_poisha: number;
+          center_id: string;
+          commission_bp: number;
+          fee_head_id: string;
+          rate_profile_id: string;
+          vat_bp: number;
+          vat_mode: string;
+          vat_poisha: number;
+        };
+        Insert: {
+          amount_poisha: number;
+          center_id: string;
+          commission_bp?: number;
+          fee_head_id: string;
+          rate_profile_id: string;
+          vat_bp?: number;
+          vat_mode?: string;
+          vat_poisha?: number;
+        };
+        Update: {
+          amount_poisha?: number;
+          center_id?: string;
+          commission_bp?: number;
+          fee_head_id?: string;
+          rate_profile_id?: string;
+          vat_bp?: number;
+          vat_mode?: string;
+          vat_poisha?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fee_head_rates_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'fk_fee_head_rates_head';
+            columns: ['center_id', 'fee_head_id'];
+            isOneToOne: false;
+            referencedRelation: 'fee_heads';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'fk_fee_head_rates_profile';
+            columns: ['center_id', 'rate_profile_id'];
+            isOneToOne: false;
+            referencedRelation: 'rate_profiles';
+            referencedColumns: ['center_id', 'id'];
+          },
+        ];
+      };
+      fee_heads: {
+        Row: {
+          active: boolean;
+          center_id: string;
+          code: string;
+          created_at: string;
+          id: string;
+          kind: string;
+          name: string;
+          sort_order: number;
+          subjects: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          active?: boolean;
+          center_id: string;
+          code: string;
+          created_at?: string;
+          id?: string;
+          kind: string;
+          name: string;
+          sort_order?: number;
+          subjects?: number | null;
+          updated_at?: string;
+        };
+        Update: {
+          active?: boolean;
+          center_id?: string;
+          code?: string;
+          created_at?: string;
+          id?: string;
+          kind?: string;
+          name?: string;
+          sort_order?: number;
+          subjects?: number | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fee_heads_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       franchisor_access_log: {
         Row: {
           at: string;
@@ -584,6 +1102,7 @@ export type Database = {
           {
             foreignKeyName: 'franchisor_access_log_center_id_fkey';
             columns: ['center_id'];
+            isOneToOne: false;
             referencedRelation: 'centers';
             referencedColumns: ['id'];
           },
@@ -618,12 +1137,65 @@ export type Database = {
           {
             foreignKeyName: 'franchisor_grants_center_id_fkey';
             columns: ['center_id'];
+            isOneToOne: false;
             referencedRelation: 'centers';
             referencedColumns: ['id'];
           },
           {
             foreignKeyName: 'franchisor_grants_franchisor_profile_id_fkey';
             columns: ['franchisor_profile_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      message_templates: {
+        Row: {
+          body: string;
+          center_id: string;
+          channel: string;
+          created_at: string;
+          id: string;
+          language: string;
+          subject: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          body: string;
+          center_id: string;
+          channel: string;
+          created_at?: string;
+          id?: string;
+          language: string;
+          subject?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          body?: string;
+          center_id?: string;
+          channel?: string;
+          created_at?: string;
+          id?: string;
+          language?: string;
+          subject?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'message_templates_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'message_templates_updated_by_fkey';
+            columns: ['updated_by'];
+            isOneToOne: false;
             referencedRelation: 'profiles';
             referencedColumns: ['id'];
           },
@@ -990,6 +1562,32 @@ export type Database = {
           },
         ];
       };
+      roll_counters: {
+        Row: {
+          center_id: string;
+          day: string;
+          next_seq: number;
+        };
+        Insert: {
+          center_id: string;
+          day: string;
+          next_seq?: number;
+        };
+        Update: {
+          center_id?: string;
+          day?: string;
+          next_seq?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'roll_counters_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       settlement_payments: {
         Row: {
           amount_poisha: number;
@@ -1071,6 +1669,7 @@ export type Database = {
         Row: {
           center_id: string;
           created_at: string;
+          due_date: string | null;
           expected_poisha: number;
           id: string;
           month: string;
@@ -1089,6 +1688,7 @@ export type Database = {
         Insert: {
           center_id: string;
           created_at?: string;
+          due_date?: string | null;
           expected_poisha: number;
           id?: string;
           month: string;
@@ -1107,6 +1707,7 @@ export type Database = {
         Update: {
           center_id?: string;
           created_at?: string;
+          due_date?: string | null;
           expected_poisha?: number;
           id?: string;
           month?: string;
@@ -1370,6 +1971,84 @@ export type Database = {
           },
         ];
       };
+      students: {
+        Row: {
+          center_id: string;
+          created_at: string;
+          created_by: string;
+          enrolled_on: string;
+          guardian_address: string | null;
+          guardian_email: string | null;
+          guardian_name: string;
+          guardian_phone_1: string;
+          guardian_phone_2: string | null;
+          guardian_whatsapp: string | null;
+          id: string;
+          name: string;
+          photo_path: string | null;
+          roll_no: string | null;
+          status: string;
+          tuition_fee_head_id: string | null;
+          updated_at: string;
+          withdrawn_at: string | null;
+        };
+        Insert: {
+          center_id: string;
+          created_at?: string;
+          created_by: string;
+          enrolled_on: string;
+          guardian_address?: string | null;
+          guardian_email?: string | null;
+          guardian_name: string;
+          guardian_phone_1: string;
+          guardian_phone_2?: string | null;
+          guardian_whatsapp?: string | null;
+          id: string;
+          name: string;
+          photo_path?: string | null;
+          roll_no?: string | null;
+          status?: string;
+          tuition_fee_head_id?: string | null;
+          updated_at?: string;
+          withdrawn_at?: string | null;
+        };
+        Update: {
+          center_id?: string;
+          created_at?: string;
+          created_by?: string;
+          enrolled_on?: string;
+          guardian_address?: string | null;
+          guardian_email?: string | null;
+          guardian_name?: string;
+          guardian_phone_1?: string;
+          guardian_phone_2?: string | null;
+          guardian_whatsapp?: string | null;
+          id?: string;
+          name?: string;
+          photo_path?: string | null;
+          roll_no?: string | null;
+          status?: string;
+          tuition_fee_head_id?: string | null;
+          updated_at?: string;
+          withdrawn_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'fk_students_head';
+            columns: ['center_id', 'tuition_fee_head_id'];
+            isOneToOne: false;
+            referencedRelation: 'fee_heads';
+            referencedColumns: ['center_id', 'id'];
+          },
+          {
+            foreignKeyName: 'students_center_id_fkey';
+            columns: ['center_id'];
+            isOneToOne: false;
+            referencedRelation: 'centers';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       sync_ops: {
         Row: {
           actor_id: string;
@@ -1508,10 +2187,10 @@ export type Database = {
           },
           {
             foreignKeyName: 'fk_entries_creator';
-            columns: ['center_id', 'created_by'];
+            columns: ['created_by'];
             isOneToOne: false;
             referencedRelation: 'profiles';
-            referencedColumns: ['center_id', 'id'];
+            referencedColumns: ['id'];
           },
         ];
       };
@@ -1561,6 +2240,15 @@ export type Database = {
         };
         Returns: undefined;
       };
+      admin_list_students: {
+        Args: {
+          p_actor_id: string;
+          p_center_id: string;
+          p_query?: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
       admin_manage_device: {
         Args: {
           p_center_id: string;
@@ -1569,6 +2257,29 @@ export type Database = {
           p_actor_id: string;
         };
         Returns: undefined;
+      };
+      admin_manage_expense_head: {
+        Args: {
+          p_actor_id: string;
+          p_center_id: string;
+          p_action: string;
+          p_head_id?: string;
+          p_code?: string;
+          p_name?: string;
+          p_sort_order?: number;
+          p_active?: boolean;
+        };
+        Returns: Json;
+      };
+      admin_manage_fee_head: {
+        Args: {
+          p_actor_id: string;
+          p_center_id: string;
+          p_action: string;
+          p_head_id: string;
+          p_payload: Json;
+        };
+        Returns: Json;
       };
       admin_manage_franchisor: {
         Args: {
@@ -1619,6 +2330,16 @@ export type Database = {
         };
         Returns: string;
       };
+      admin_manage_student: {
+        Args: {
+          p_actor_id: string;
+          p_center_id: string;
+          p_action: string;
+          p_student_id: string;
+          p_payload: Json;
+        };
+        Returns: Json;
+      };
       admin_manage_user: {
         Args: {
           p_center_id: string;
@@ -1646,7 +2367,7 @@ export type Database = {
           p_latest_version: string;
           p_minimum_version: string;
           p_download_url: string;
-          p_notes: string | null;
+          p_notes: string;
           p_actor_id: string;
         };
         Returns: undefined;
@@ -1656,6 +2377,7 @@ export type Database = {
           p_center_id: string;
           p_settings: Json;
           p_actor_id: string;
+          p_fiscal_year_mode?: string;
         };
         Returns: undefined;
       };
@@ -1694,6 +2416,7 @@ export type Database = {
           p_commission_bp: number;
           p_method_rates: Json;
           p_actor_id: string;
+          p_fee_head_rates?: Json;
         };
         Returns: string;
       };
@@ -1712,6 +2435,36 @@ export type Database = {
         };
         Returns: string;
       };
+      fn_center_retention_offset: {
+        Args: {
+          p_center_id: string;
+        };
+        Returns: unknown;
+      };
+      fn_center_writable: {
+        Args: {
+          p_center_id: string;
+        };
+        Returns: boolean;
+      };
+      fn_center_write_block_reason: {
+        Args: {
+          p_center_id: string;
+        };
+        Returns: string;
+      };
+      fn_expense_entry_json: {
+        Args: {
+          p_row: unknown;
+        };
+        Returns: Json;
+      };
+      fn_expense_head_json: {
+        Args: {
+          p_row: unknown;
+        };
+        Returns: Json;
+      };
       fn_franchisor_grant_check: {
         Args: {
           p_profile_id: string;
@@ -1725,6 +2478,30 @@ export type Database = {
           p_center_id: string;
           p_report: string;
           p_filters?: Json;
+        };
+        Returns: undefined;
+      };
+      fn_seed_commission_payable: {
+        Args: {
+          p_center_id: string;
+        };
+        Returns: undefined;
+      };
+      fn_seed_expense_heads: {
+        Args: {
+          p_center_id: string;
+        };
+        Returns: undefined;
+      };
+      fn_seed_fee_heads: {
+        Args: {
+          p_center_id: string;
+        };
+        Returns: undefined;
+      };
+      fn_seed_message_templates: {
+        Args: {
+          p_center_id: string;
         };
         Returns: undefined;
       };
@@ -1805,6 +2582,13 @@ export type Database = {
           bp: number;
         };
         Returns: number;
+      };
+      next_student_roll: {
+        Args: {
+          p_center_id: string;
+          p_day: string;
+        };
+        Returns: string;
       };
       perform_statement_auto_match: {
         Args: {
@@ -1899,8 +2683,84 @@ export type Database = {
           p_phone: string;
           p_owner_email: string;
           p_owner_name: string;
+          p_franchise_code?: string;
         };
         Returns: Json;
+      };
+      rpc_create_expense: {
+        Args: {
+          p_center_id: string;
+          p_actor_id: string;
+          p_id: string;
+          p_expense_head_id: string;
+          p_entry_date: string;
+          p_amount_poisha: number;
+          p_vat_poisha: number;
+          p_method_id: string;
+          p_remark: string;
+          p_txn_ref?: string;
+        };
+        Returns: Json;
+      };
+      rpc_create_half_month_due: {
+        Args: {
+          p_center_id: string;
+          p_student_id: string;
+          p_fee_head_id: string;
+          p_period_month: string;
+          p_actor_id: string;
+        };
+        Returns: {
+          amount_poisha: number;
+          center_id: string;
+          created_at: string;
+          created_by: string;
+          due_date: string;
+          fee_head_id: string;
+          id: string;
+          is_one_time_half_month: boolean;
+          last_payment_date: string;
+          paid_at: string | null;
+          paid_entry_id: string | null;
+          period_month: string;
+          status: string;
+          student_id: string;
+          upcoming_from: string;
+          updated_at: string;
+          waive_reason: string | null;
+          waived_at: string | null;
+          waived_by: string | null;
+        };
+      };
+      rpc_generate_monthly_dues: {
+        Args: {
+          p_center_id: string;
+          p_period_month: string;
+          p_actor_id: string;
+        };
+        Returns: Json;
+      };
+      rpc_log_communication: {
+        Args: {
+          p_center_id: string;
+          p_student_id: string;
+          p_due_id: string;
+          p_channel: string;
+          p_language: string;
+          p_actor_id: string;
+        };
+        Returns: {
+          center_id: string;
+          channel: string;
+          created_at: string;
+          due_id: string | null;
+          id: string;
+          language: string | null;
+          recipient: string;
+          sent_at: string;
+          sent_by: string;
+          student_id: string;
+        };
       };
       rpc_push_sync_op: {
         Args: {
@@ -1912,6 +2772,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      rpc_request_void_expense: {
+        Args: {
+          p_center_id: string;
+          p_actor_id: string;
+          p_expense_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       rpc_supersede_entry: {
         Args: {
           p_center_id: string;
@@ -1920,6 +2789,81 @@ export type Database = {
           p_actor_id: string;
         };
         Returns: Json;
+      };
+      rpc_supersede_expense: {
+        Args: {
+          p_center_id: string;
+          p_actor_id: string;
+          p_original_expense_id: string;
+          p_new_id: string;
+          p_expense_head_id: string;
+          p_entry_date: string;
+          p_amount_poisha: number;
+          p_vat_poisha: number;
+          p_method_id: string;
+          p_remark: string;
+          p_txn_ref?: string;
+        };
+        Returns: Json;
+      };
+      rpc_upsert_message_template: {
+        Args: {
+          p_center_id: string;
+          p_channel: string;
+          p_language: string;
+          p_subject: string;
+          p_body: string;
+          p_actor_id: string;
+        };
+        Returns: {
+          body: string;
+          center_id: string;
+          channel: string;
+          created_at: string;
+          id: string;
+          language: string;
+          subject: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+      };
+      rpc_void_expense: {
+        Args: {
+          p_center_id: string;
+          p_actor_id: string;
+          p_expense_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      rpc_waive_fee_due: {
+        Args: {
+          p_center_id: string;
+          p_due_id: string;
+          p_reason: string;
+          p_actor_id: string;
+        };
+        Returns: {
+          amount_poisha: number;
+          center_id: string;
+          created_at: string;
+          created_by: string;
+          due_date: string;
+          fee_head_id: string;
+          id: string;
+          is_one_time_half_month: boolean;
+          last_payment_date: string;
+          paid_at: string | null;
+          paid_entry_id: string | null;
+          period_month: string;
+          status: string;
+          student_id: string;
+          upcoming_from: string;
+          updated_at: string;
+          waive_reason: string | null;
+          waived_at: string | null;
+          waived_by: string | null;
+        };
       };
       supersede_statement: {
         Args: {
