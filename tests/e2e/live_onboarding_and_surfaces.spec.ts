@@ -537,7 +537,7 @@ test.describe('Live production onboarding', () => {
         timeout: 20000,
       },
     );
-    await expect(page.getByText('Total Shop Gross (MTD)')).toBeVisible();
+    await expect(page.getByText('Monthly Revenue')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Month Close Controls' })).toBeVisible();
 
     // Data-dependent blocks: present only when the centre has open months or

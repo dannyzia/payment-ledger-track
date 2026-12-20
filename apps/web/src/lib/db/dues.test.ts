@@ -50,6 +50,8 @@ const {
   flushPendingCommunicationLogs,
   loadCachedSettings,
   normalizePeriodMonth,
+  loadOpenDues,
+  OPEN_DUES_DISPLAY_CAP,
 } = await import('./dues');
 const { executeIncrementalPull } = await import('$lib/sync/pull');
 const { messages } = await import('$lib/i18n/messages');
@@ -605,6 +607,118 @@ describe('offline-first dues assembly', () => {
     ]);
     const rows = await db.messageTemplates.toArray();
     expect(rows.map((row) => row.id)).toEqual(['t2']);
+  });
+});
+
+describe('loadOpenDues (owner dashboard Pending Dues, §5.4)', () => {
+  const TODAY = '2026-12-16';
+
+  it('keeps only pending rows in overdue/pending/upcoming and drops paid, waived and scheduled', async () => {
+    await db.feeDues.bulkPut([
+      // overdue: due 1 Dec, last payment 10 Dec, today 16 Dec
+      sampleDue({ id: 'due-overdue', period_month: '2026-12-01', due_date: '2026-12-01' }),
+      // pending: today between due date and last payment date
+      sampleDue({
+        id: 'due-pending',
+        period_month: '2026-11-01',
+        due_date: '2026-12-14',
+        last_payment_date: '2026-12-20',
+        upcoming_from: '2026-11-20',
+      }),
+      // upcoming: today >= upcoming_from and before due_date
+      sampleDue({
+        id: 'due-upcoming',
+        period_month: '2027-01-01',
+        due_date: '2027-01-01',
+        last_payment_date: '2027-01-10',
+        upcoming_from: '2026-12-15',
+      }),
+      // scheduled: upcoming_from in the future
+      sampleDue({
+        id: 'due-scheduled',
+        period_month: '2027-01-01',
+        due_date: '2027-02-01',
+        last_payment_date: '2027-02-10',
+        upcoming_from: '2027-01-20',
+      }),
+      sampleDue({ id: 'due-paid', status: 'paid' }),
+      sampleDue({ id: 'due-waived', status: 'waived' }),
+    ]);
+    const rows = await loadOpenDues(TODAY);
+    expect(rows.map((row) => [row.id, row.displayState])).toEqual([
+      ['due-overdue', 'overdue'],
+      ['due-pending', 'pending'],
+      ['due-upcoming', 'upcoming'],
+    ]);
+    expect(rows.every((row) => row.status === 'pending')).toBe(true);
+    expect(rows[0].student?.name).toBe('Ayesha Rahman');
+    expect(rows[0].feeHead?.name).toBe('Tuition 1');
+  });
+
+  it('hides a due instantly when this device holds an active fee entry for it', async () => {
+    await db.feeDues.put(sampleDue({ id: 'due-merged' }));
+    await db.entries.put(sampleEntry({ status: 'active', sync_status: 'pending' }));
+    expect(await loadOpenDues(TODAY)).toEqual([]);
+
+    // A voided entry does not hide the due.
+    await db.entries.clear();
+    await db.entries.put(sampleEntry({ status: 'voided' }));
+    const rows = await loadOpenDues(TODAY);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('due-merged');
+  });
+
+  it('sorts overdue → pending → upcoming, then by due date and student name', async () => {
+    await db.localStudents.put({
+      ...sampleStudent(),
+      id: 'student-2',
+      name: 'Zara Karim',
+      roll_no: 'DP-S002',
+    });
+    await db.feeDues.bulkPut([
+      sampleDue({
+        id: 'up-1',
+        period_month: '2027-01-01',
+        due_date: '2027-01-01',
+        last_payment_date: '2027-01-10',
+        upcoming_from: '2026-12-15',
+      }),
+      sampleDue({
+        id: 'pend-1',
+        period_month: '2026-11-01',
+        due_date: '2026-12-14',
+        last_payment_date: '2026-12-20',
+        upcoming_from: '2026-11-20',
+      }),
+      sampleDue({
+        id: 'over-b',
+        student_id: 'student-2',
+        period_month: '2026-10-01',
+        due_date: '2026-12-01',
+      }),
+      sampleDue({ id: 'over-a', period_month: '2026-09-01', due_date: '2026-12-01' }),
+    ]);
+    const rows = await loadOpenDues(TODAY);
+    // Two overdue rows share due_date 2026-12-01, so Ayesha Rahman sorts before Zara Karim.
+    expect(rows.map((row) => row.id)).toEqual(['over-a', 'over-b', 'pend-1', 'up-1']);
+  });
+
+  it('returns all matching rows sorted so the UI can cap the display at 8', async () => {
+    const dues: CachedFeeDue[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      dues.push(
+        sampleDue({
+          id: `due-${String(i).padStart(2, '0')}`,
+          period_month: '2026-12-01',
+          due_date: `2026-12-${String(i + 1).padStart(2, '0')}`,
+        }),
+      );
+    }
+    await db.feeDues.bulkPut(dues);
+    const rows = await loadOpenDues(TODAY);
+    expect(rows).toHaveLength(10);
+    expect(rows.slice(0, OPEN_DUES_DISPLAY_CAP)).toHaveLength(8);
+    expect(OPEN_DUES_DISPLAY_CAP).toBe(8);
   });
 });
 
