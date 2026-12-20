@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { afterNavigate } from '$app/navigation';
   import { draggable } from './actions/draggable';
   import { MOBILE_DOCK_HEIGHT } from './mobile-dock';
   import { messages } from '../i18n/messages';
@@ -21,6 +22,13 @@
   function toggleMenu() {
     expanded = !expanded;
   }
+
+  // CLT-T-170: the layout keeps this component mounted across navigations, so an open
+  // panel stayed over the dock (and the ☰ button) after a link was tapped. Close it
+  // whenever a navigation commits.
+  afterNavigate(() => {
+    expanded = false;
+  });
 
   async function handleSnap(pos: { source?: string }) {
     // PRD §14.5: buzz only on a physical drag-release snap, never on

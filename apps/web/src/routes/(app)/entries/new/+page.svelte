@@ -912,10 +912,9 @@
   {/if}
 
   <div>
-    <!-- Form Card — the entry stub with its notched tab-cap -->
+    <!-- Form Card — the coupon card below the page's "Entry" coupon head -->
     <div>
       <div class="relative">
-        <span class="coupon-tab absolute -top-[11px] left-6 z-10">Stub</span>
         <Card class="p-6">
           {#if supersedingOriginalId}
             <div

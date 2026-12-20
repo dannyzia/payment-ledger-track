@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { liveQuery } from 'dexie';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LocalStudent } from '$lib/db';
 
 vi.mock('$lib/supabase/client', () => ({
   supabase: { auth: { getSession: vi.fn(async () => ({ data: { session: null } })) } },
@@ -9,8 +10,13 @@ vi.mock('$lib/api/client', () => ({ authFetch: vi.fn() }));
 
 const { db } = await import('$lib/db');
 const { authFetch } = await import('$lib/api/client');
-const { listLocalStudents, refreshStudentsFromServer, studentFromPull, upsertLocalStudent } =
-  await import('$lib/db/students');
+const {
+  filterLocalStudents,
+  listLocalStudents,
+  refreshStudentsFromServer,
+  studentFromPull,
+  upsertLocalStudent,
+} = await import('$lib/db/students');
 
 /**
  * Plan 024 §8.4: the register's refresh and the sync pull must store the same fields, so
@@ -128,6 +134,26 @@ describe('student local data', () => {
     expect(row?.guardian_phone_2).toBe('01711000002');
     expect(row?.guardian_email).toBe('kamal@example.test');
     expect(row?.guardian_address).toBe('House 1, Dhanmondi, Dhaka');
+  });
+
+  it('sorts without mutating the caller array (CLT-T-170 state_unsafe_mutation)', () => {
+    // The register holds its rows in a Svelte `$state` array and filters it inside a
+    // `$derived`. A frozen input stands in for that array: an in-place sort throws here.
+    const row = (id: string, name: string): LocalStudent => ({
+      id,
+      roll_no: null,
+      name,
+      guardian_name: 'Guardian',
+      guardian_phone_1: '01711000001',
+      enrolled_on: '2026-12-14',
+      status: 'active',
+      sync_status: 'pending',
+      created_at: '2026-12-14T09:00:00.000Z',
+    });
+    const input = Object.freeze([row('b', 'Zara'), row('a', 'Amina')]);
+    const sorted = filterLocalStudents(input as LocalStudent[], '');
+    expect(sorted.map((entry) => entry.id)).toEqual(['a', 'b']);
+    expect(input.map((entry) => entry.id)).toEqual(['b', 'a']);
   });
 
   it('updates a live student list with the synced roll without a remount (CLT-T-156)', async () => {
