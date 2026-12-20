@@ -1424,6 +1424,18 @@ export const messages = {
       dismissAria: 'পরের রিলিজ পর্যন্ত আপডেট নোটিশ সরান',
     },
   },
+  rates: {
+    feeHeadsTitle: 'Fee Heads & Rates',
+    feeHead: 'Fee Head',
+    amountBdt: 'Amount (BDT)',
+    vatBdt: 'VAT (BDT)',
+    gross: 'Gross',
+    commissionPct: 'Commission %',
+    commissionBdt: 'Commission (BDT)',
+    percentOfGross: 'Percent of gross',
+    percentInclusive: 'Percent inclusive',
+    defaultCommissionPct: 'Default Commission Rate (%)',
+  },
   pwa: {
     staleRateBadge: 'Stale Rate',
     staleRateTooltip:
