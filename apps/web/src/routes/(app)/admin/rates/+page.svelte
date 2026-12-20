@@ -487,7 +487,9 @@
           >Commission (Platform-Set)</span
         >
         <p class="text-sm text-[var(--ink)]">
-          {storedCommissionBp / 100}% ({commissionBase === 'gross' ? 'Gross Total' : 'Gross Minus VAT'})
+          {storedCommissionBp / 100}% ({commissionBase === 'gross'
+            ? 'Gross Total'
+            : 'Gross Minus VAT'})
         </p>
         <p class="text-[11px] text-[var(--muted)] mt-1">
           Set by the platform/franchisor and shown read-only.
@@ -515,8 +517,8 @@
       <h3 class="text-sm font-bold text-[var(--ink)] mb-1">{messages.rates.feeHeadsTitle}</h3>
       <p class="text-[11px] text-[var(--muted)] mb-4">
         A fee entry takes its amount and VAT from its head. Commission is set by the
-        platform/franchisor and shown read-only. A draft cannot publish until every active head
-        has a row.
+        platform/franchisor and shown read-only. A draft cannot publish until every active head has
+        a row.
       </p>
       {#if feeHeadRows.length === 0}
         <p class="text-xs text-[var(--muted)]">
