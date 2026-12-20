@@ -8,6 +8,8 @@
   import { authFetch } from '$lib/api/client';
   import { adminFetchError } from '$lib/api/offline';
   import { formatPoishaToBdt, parseBdtToPoisha } from '@clt/shared';
+  import { mulBp } from '@clt/calc';
+  import { messages } from '$lib/i18n/messages';
 
   /**
    * CLT-T-105 (plan 024 §7 step 9): the per-head fee table inside the draft. Amounts are
@@ -35,7 +37,7 @@
     vatMode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
     vatBp: number;
     vatAmountInput: string;
-    commissionBp: number;
+    commissionPctInput: string;
   }
 
   interface FeeHeadItem {
@@ -83,10 +85,12 @@
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
   }
   let effectiveFrom = $state(getDhakaToday());
+  // Profile-level VAT defaults are kept as stored (no dropdown is shown). Fee-head VAT
+  // is edited as amounts per head; percent-mode heads stay percent and render read-only.
   let vatMode = $state<'manual' | 'percent_of_gross' | 'percent_inclusive'>('manual');
   let vatBp = $state(0);
   let commissionBase = $state<'gross_minus_vat' | 'gross'>('gross_minus_vat');
-  let commissionBp = $state(4200);
+  let commissionPctInput = $state('42');
   let draftNote = $state('');
   let methodRatesList = $state<MethodRateItem[]>([]);
   let feeHeadRows = $state<FeeHeadRateRow[]>([]);
@@ -100,15 +104,31 @@
   function isValidBp(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10000;
   }
-  let vatBpInvalid = $derived(vatMode !== 'manual' && !isValidBp(vatBp));
-  let commissionBpInvalid = $derived(!isValidBp(commissionBp));
+  // A percent input carries up to 2 decimals; hundredths of a percent are basis points.
+  function parseCommissionPct(value: string): number | null {
+    try {
+      const bp = Number(parseBdtToPoisha(value));
+      return Number.isInteger(bp) && bp >= 0 && bp <= 10000 ? bp : null;
+    } catch {
+      return null;
+    }
+  }
+  function bpToPct(bp: number): string {
+    return (bp / 100).toFixed(2).replace(/\.?0+$/, '');
+  }
+  let commissionBp = $derived(parseCommissionPct(commissionPctInput) ?? 0);
+  let commissionPctInvalid = $derived(parseCommissionPct(commissionPctInput) === null);
   let methodRatesInvalid = $derived(methodRatesList.some((m) => !isValidBp(m.fee_bp)));
-  let ratesInvalid = $derived(vatBpInvalid || commissionBpInvalid || methodRatesInvalid);
+  let ratesInvalid = $derived(commissionPctInvalid || methodRatesInvalid);
 
+  // Loaded inputs carry the taka sign and group separators from formatPoishaToBdt.
+  function parsePanelMoney(value: string): bigint {
+    return parseBdtToPoisha(value.replace(/৳/g, '').replace(/,/g, '').trim());
+  }
   function validMoneyInput(value: string): boolean {
     if (!value.trim()) return false;
     try {
-      return parseBdtToPoisha(value) >= 0n;
+      return parsePanelMoney(value) >= 0n;
     } catch {
       return false;
     }
@@ -119,9 +139,38 @@
       (row) =>
         !validMoneyInput(row.amountInput) ||
         (row.vatMode === 'manual' ? !validMoneyInput(row.vatAmountInput) : !isValidBp(row.vatBp)) ||
-        !isValidBp(row.commissionBp),
+        parseCommissionPct(row.commissionPctInput) === null,
     ),
   );
+
+  function rowGrossPoisha(row: FeeHeadRateRow): bigint | null {
+    if (row.vatMode !== 'manual' || !validMoneyInput(row.amountInput)) return null;
+    if (!validMoneyInput(row.vatAmountInput)) return null;
+    try {
+      return parsePanelMoney(row.amountInput) + parsePanelMoney(row.vatAmountInput);
+    } catch {
+      return null;
+    }
+  }
+  function rowCommissionPoisha(row: FeeHeadRateRow): bigint | null {
+    const bp = parseCommissionPct(row.commissionPctInput);
+    if (bp === null || !validMoneyInput(row.amountInput)) return null;
+    try {
+      return mulBp(parsePanelMoney(row.amountInput), bp);
+    } catch {
+      return null;
+    }
+  }
+  function formatPoishaOrDash(value: bigint | null): string {
+    return value === null ? '—' : formatPoishaToBdt(value);
+  }
+  function vatModeLabel(mode: FeeHeadRateRow['vatMode']): string {
+    return mode === 'percent_of_gross'
+      ? messages.rates.percentOfGross
+      : mode === 'percent_inclusive'
+        ? messages.rates.percentInclusive
+        : messages.rates.vatBdt;
+  }
   // Every active head must appear, or publication is refused by the database.
   let feeHeadsIncomplete = $derived(
     feeHeadRows.length === 0 || feeHeadRows.length < activeHeads.filter((h) => h.active).length,
@@ -148,7 +197,7 @@
           vatMode: rate?.vat_mode ?? 'manual',
           vatBp: rate?.vat_bp ?? 0,
           vatAmountInput: rate ? formatPoishaToBdt(BigInt(rate.vat_poisha)) : '0.00',
-          commissionBp: rate?.commission_bp ?? 0,
+          commissionPctInput: bpToPct(rate?.commission_bp ?? 0),
         };
       });
   }
@@ -196,7 +245,7 @@
           vatMode = draftProfile.vat_mode;
           vatBp = draftProfile.vat_bp;
           commissionBase = draftProfile.commission_base;
-          commissionBp = draftProfile.commission_bp;
+          commissionPctInput = bpToPct(draftProfile.commission_bp);
           draftNote = draftProfile.note ?? '';
           methodRatesList = draftProfile.method_rates ?? [];
         } else if (publishedProfile) {
@@ -204,7 +253,7 @@
           vatMode = publishedProfile.vat_mode;
           vatBp = publishedProfile.vat_bp;
           commissionBase = publishedProfile.commission_base;
-          commissionBp = publishedProfile.commission_bp;
+          commissionPctInput = bpToPct(publishedProfile.commission_bp);
           draftNote = '';
           methodRatesList = publishedProfile.method_rates.map((mr) => ({ ...mr }));
         } else {
@@ -248,15 +297,29 @@
           fee_bp: m.fee_bp,
           charges_borne_by: m.charges_borne_by,
         })),
-        feeHeadRates: feeHeadRows.map((row) => ({
-          fee_head_id: row.fee_head_id,
-          amount_poisha: parseBdtToPoisha(row.amountInput).toString(),
-          vat_mode: row.vatMode,
-          vat_bp: row.vatMode === 'manual' ? 0 : row.vatBp,
-          vat_poisha:
-            row.vatMode === 'manual' ? parseBdtToPoisha(row.vatAmountInput).toString() : '0',
-          commission_bp: row.commissionBp,
-        })),
+        feeHeadRates: feeHeadRows.map((row) => {
+          const commissionBpValue = parseCommissionPct(row.commissionPctInput) ?? 0;
+          if (row.vatMode === 'manual') {
+            return {
+              fee_head_id: row.fee_head_id,
+              amount_poisha: parsePanelMoney(row.amountInput).toString(),
+              vat_mode: 'manual' as const,
+              vat_bp: 0,
+              vat_poisha: parsePanelMoney(row.vatAmountInput).toString(),
+              commission_bp: commissionBpValue,
+            };
+          }
+          // Stored percent-mode heads keep their mode and rate untouched; only Amount and
+          // Commission are editable for them.
+          return {
+            fee_head_id: row.fee_head_id,
+            amount_poisha: parsePanelMoney(row.amountInput).toString(),
+            vat_mode: row.vatMode,
+            vat_bp: row.vatBp,
+            vat_poisha: '0',
+            commission_bp: commissionBpValue,
+          };
+        }),
         note: draftNote || undefined,
       };
 
@@ -432,78 +495,20 @@
 
       <div>
         <label
-          for="vat-mode-select"
+          for="comm-pct-input"
           class="block text-xs font-semibold uppercase tracking-wider text-[var(--muted)] mb-2"
-          >VAT Calculation Mode</label
+          >{messages.rates.defaultCommissionPct}</label
         >
-        <select
-          id="vat-mode-select"
-          bind:value={vatMode}
-          class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
-        >
-          <option value="manual">Manual Entry</option>
-          <option value="percent_of_gross">Percent of Gross</option>
-          <option value="percent_inclusive">Percent Inclusive</option>
-        </select>
-        <p class="text-[11px] text-[var(--muted)] mt-1">
-          {vatMode === 'manual'
-            ? 'Staff inputs exact VAT amount'
-            : vatMode === 'percent_of_gross'
-              ? 'Applied directly to gross'
-              : 'Included in gross amount'}
-        </p>
-      </div>
-
-      {#if vatMode !== 'manual'}
-        <div>
-          <label
-            for="vat-bp-input"
-            class="block text-xs font-semibold uppercase tracking-wider text-[var(--muted)] mb-2"
-            >Default VAT Rate (Basis Points)</label
-          >
-          <div class="flex items-center gap-2">
-            <input
-              id="vat-bp-input"
-              type="number"
-              min="0"
-              max="10000"
-              bind:value={vatBp}
-              class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
-            />
-            <span class="text-sm font-mono text-[var(--muted)]">
-              {vatBpInvalid ? '—' : (vatBp / 100).toFixed(2) + '%'}
-            </span>
-          </div>
-          {#if vatBpInvalid}
-            <p class="mt-1 text-xs text-red-600 dark:text-red-400">
-              Enter a whole number of basis points between 0 and 10000.
-            </p>
-          {/if}
-        </div>
-      {/if}
-
-      <div>
-        <label
-          for="comm-bp-input"
-          class="block text-xs font-semibold uppercase tracking-wider text-[var(--muted)] mb-2"
-          >Default Commission Rate (Basis Points)</label
-        >
-        <div class="flex items-center gap-2">
-          <input
-            id="comm-bp-input"
-            type="number"
-            min="0"
-            max="10000"
-            bind:value={commissionBp}
-            class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
-          />
-          <span class="text-sm font-mono text-[var(--muted)]">
-            {commissionBpInvalid ? '—' : (commissionBp / 100).toFixed(2) + '%'}
-          </span>
-        </div>
-        {#if commissionBpInvalid}
+        <input
+          id="comm-pct-input"
+          type="text"
+          inputmode="decimal"
+          bind:value={commissionPctInput}
+          class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
+        />
+        {#if commissionPctInvalid}
           <p class="mt-1 text-xs text-red-600 dark:text-red-400">
-            Enter a whole number of basis points between 0 and 10000.
+            Enter a percentage between 0 and 100 with up to 2 decimal places.
           </p>
         {/if}
       </div>
@@ -542,7 +547,7 @@
 
     <!-- Fee Head Rates Table (CLT-T-105, plan 024 §7 step 9) -->
     <div class="mt-8 border-t border-black/10 dark:border-white/10 pt-6">
-      <h3 class="text-sm font-bold text-[var(--ink)] mb-1">Fee Heads & Rates</h3>
+      <h3 class="text-sm font-bold text-[var(--ink)] mb-1">{messages.rates.feeHeadsTitle}</h3>
       <p class="text-[11px] text-[var(--muted)] mb-4">
         A fee entry takes its amount, VAT and commission from its head. A draft cannot publish until
         every active head has a row.
@@ -556,12 +561,12 @@
           <table class="w-full text-left text-xs">
             <thead class="border-b border-black/10 dark:border-white/10 text-[var(--muted)]">
               <tr>
-                <th class="py-2 px-3 font-semibold">Fee Head</th>
-                <th class="py-2 px-3 font-semibold">Amount (BDT)</th>
-                <th class="py-2 px-3 font-semibold">VAT Mode</th>
-                <th class="py-2 px-3 font-semibold">VAT</th>
-                <th class="py-2 px-3 font-semibold">Commission (Basis Points)</th>
-                <th class="py-2 px-3 font-semibold">Commission %</th>
+                <th class="py-2 px-3 font-semibold">{messages.rates.feeHead}</th>
+                <th class="py-2 px-3 font-semibold">{messages.rates.amountBdt}</th>
+                <th class="py-2 px-3 font-semibold">{messages.rates.vatBdt}</th>
+                <th class="py-2 px-3 font-semibold">{messages.rates.gross}</th>
+                <th class="py-2 px-3 font-semibold">{messages.rates.commissionPct}</th>
+                <th class="py-2 px-3 font-semibold">{messages.rates.commissionBdt}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-black/5 dark:divide-white/5">
@@ -580,17 +585,6 @@
                     />
                   </td>
                   <td class="py-3 px-3">
-                    <select
-                      bind:value={row.vatMode}
-                      aria-label={`VAT mode for ${row.name}`}
-                      class="px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs"
-                    >
-                      <option value="manual">Manual amount</option>
-                      <option value="percent_of_gross">Percent of gross</option>
-                      <option value="percent_inclusive">Percent inclusive</option>
-                    </select>
-                  </td>
-                  <td class="py-3 px-3">
                     {#if row.vatMode === 'manual'}
                       <input
                         type="text"
@@ -600,28 +594,29 @@
                         class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
                       />
                     {:else}
-                      <input
-                        type="number"
-                        min="0"
-                        max="10000"
-                        aria-label={`VAT basis points for ${row.name}`}
-                        bind:value={row.vatBp}
-                        class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
-                      />
+                      <span
+                        class="font-mono text-[var(--muted)] whitespace-nowrap"
+                        data-testid="vat-readonly"
+                        aria-label={`VAT for ${row.name}`}
+                      >
+                        {vatModeLabel(row.vatMode)}: {bpToPct(row.vatBp)}%
+                      </span>
                     {/if}
+                  </td>
+                  <td class="py-3 px-3 font-mono tabular-nums text-[var(--ink)]">
+                    {formatPoishaOrDash(rowGrossPoisha(row))}
                   </td>
                   <td class="py-3 px-3">
                     <input
-                      type="number"
-                      min="0"
-                      max="10000"
-                      aria-label={`Commission basis points for ${row.name}`}
-                      bind:value={row.commissionBp}
+                      type="text"
+                      inputmode="decimal"
+                      aria-label={`Commission percent for ${row.name}`}
+                      bind:value={row.commissionPctInput}
                       class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
                     />
                   </td>
-                  <td class="py-3 px-3 font-mono text-[var(--muted)]">
-                    {isValidBp(row.commissionBp) ? (row.commissionBp / 100).toFixed(2) + '%' : '—'}
+                  <td class="py-3 px-3 font-mono tabular-nums text-[var(--muted)]">
+                    {formatPoishaOrDash(rowCommissionPoisha(row))}
                   </td>
                 </tr>
               {/each}

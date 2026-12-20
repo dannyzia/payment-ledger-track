@@ -134,8 +134,9 @@ describe('EN/BN catalog parity', () => {
     return keys;
   }
 
-  // CLT-D-060: the owner dashboard namespace is English-only by decision.
-  const ENGLISH_ONLY_SECTIONS = new Set(['dashboard']);
+  // CLT-D-060: the owner dashboard namespace and the CLT-T-174 rate panel labels are
+  // English-only by decision.
+  const ENGLISH_ONLY_SECTIONS = new Set(['dashboard', 'rates']);
 
   it('has the same leaf keys in EN and BN for every section, including landing and login', () => {
     const missingInBn: string[] = [];
