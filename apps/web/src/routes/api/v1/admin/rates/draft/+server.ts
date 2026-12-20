@@ -16,6 +16,11 @@ const methodRateItemSchema = z.object({
  * decimal strings and are sent to Postgres as decimal strings; the database parses them
  * into bigint, so no floating-point conversion ever touches money (Hard Rule 2).
  */
+/**
+ * CLT-T-176 (CLT-D-061): commission is set by the franchisor (platform), not the center.
+ * Center payloads carry no commission fields; Zod strips any that arrive, and the route
+ * reuses the stored commission values below. The database schema is unchanged.
+ */
 const feeHeadRateItemSchema = z.object({
   fee_head_id: z.string().uuid(),
   amount_poisha: z.string().regex(/^\d{1,15}$/),
@@ -25,7 +30,6 @@ const feeHeadRateItemSchema = z.object({
     .string()
     .regex(/^\d{1,15}$/)
     .default('0'),
-  commission_bp: z.number().int().min(0).max(10000).default(0),
 });
 
 const draftRateSchema = z.object({
@@ -34,10 +38,6 @@ const draftRateSchema = z.object({
   vat: z.object({
     mode: z.enum(['manual', 'percent_of_gross', 'percent_inclusive']),
     rateBp: z.number().int().min(0).max(10000).optional(),
-  }),
-  commission: z.object({
-    rateBp: z.number().int().min(0).max(10000),
-    base: z.enum(['gross_minus_vat', 'gross']),
   }),
   methodRates: z.array(methodRateItemSchema).min(1),
   feeHeadRates: z.array(feeHeadRateItemSchema).optional(),
@@ -183,7 +183,53 @@ export const POST: RequestHandler = async (event) => {
     });
   }
 
-  // 100% deduction upper-bound check
+  const supabase = getServiceSupabase();
+  const centerId = caller.centerId;
+  if (!centerId) {
+    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
+  }
+
+  // Center callers cannot change commission. Reuse the stored draft's commission (or the
+  // latest published profile when a new draft is created); the schema stays unchanged.
+  type StoredProfile = { id: string; commission_bp: number; commission_base: string };
+  let storedProfile: StoredProfile | null = null;
+  if (parsed.data.draftId) {
+    const { data } = await looseFrom(supabase, 'rate_profiles')
+      .select('id, commission_bp, commission_base')
+      .eq('center_id', centerId)
+      .eq('id', parsed.data.draftId)
+      .maybeSingle();
+    storedProfile = (data as unknown as StoredProfile | null) ?? null;
+  }
+  if (!storedProfile) {
+    const { data } = await looseFrom(supabase, 'rate_profiles')
+      .select('id, commission_bp, commission_base')
+      .eq('center_id', centerId)
+      .eq('status', 'published')
+      .order('version', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    storedProfile = (data as unknown as StoredProfile | null) ?? null;
+  }
+  // Bootstrap baseline defaults apply only when a center has no profile at all yet.
+  const storedCommissionBp = storedProfile?.commission_bp ?? 4200;
+  const storedCommissionBase = storedProfile?.commission_base ?? 'gross_minus_vat';
+
+  type StoredHeadRate = { fee_head_id: string; commission_bp: number };
+  const headCommissionById = new Map<string, number>();
+  if (storedProfile) {
+    const { data: storedHeadRates } = await looseFrom(supabase, 'fee_head_rates')
+      .select('fee_head_id, commission_bp')
+      .eq('center_id', centerId)
+      .eq('rate_profile_id', storedProfile.id);
+    for (const row of (storedHeadRates as unknown as StoredHeadRate[] | null) ?? []) {
+      headCommissionById.set(row.fee_head_id, row.commission_bp);
+    }
+  }
+  const headCommissionBp = (feeHeadId: string): number =>
+    headCommissionById.get(feeHeadId) ?? storedCommissionBp;
+
+  // 100% deduction upper-bound check (commission uses the stored franchisor values)
   const vatBp = parsed.data.vat.mode === 'manual' ? 0 : (parsed.data.vat.rateBp ?? 0);
   const maxCharge =
     parsed.data.methodRates.length > 0
@@ -200,14 +246,15 @@ export const POST: RequestHandler = async (event) => {
       { status: 422 },
     );
 
-  if (vatBp + parsed.data.commission.rateBp + maxCharge > 10000) {
+  if (vatBp + storedCommissionBp + maxCharge > 10000) {
     return deductionsExceeded();
   }
 
-  // Every fee-head row also carries its own VAT, commission and fixed manual VAT.
+  // Every fee-head row also carries its own VAT, stored commission and fixed manual VAT.
   for (const row of parsed.data.feeHeadRates ?? []) {
+    const rowCommissionBp = headCommissionBp(row.fee_head_id);
     const rowVatBp = row.vat_mode === 'manual' ? 0 : row.vat_bp;
-    if (rowVatBp + row.commission_bp + maxCharge > 10000) {
+    if (rowVatBp + rowCommissionBp + maxCharge > 10000) {
       return deductionsExceeded();
     }
 
@@ -218,7 +265,7 @@ export const POST: RequestHandler = async (event) => {
         return deductionsExceeded();
       }
       if (amount > 0n) {
-        const commission = mulBp(amount, row.commission_bp);
+        const commission = mulBp(amount, rowCommissionBp);
         const charge = mulBp(amount, maxCharge);
         if (manualVat + commission + charge > amount) {
           return deductionsExceeded();
@@ -227,13 +274,8 @@ export const POST: RequestHandler = async (event) => {
     }
   }
 
-  const supabase = getServiceSupabase();
   // p_profile_id defaults to NULL (create); CLI-generated types omit the null union (CLT-D-012).
   const NULL_TEXT = null as unknown as string;
-  const centerId = caller.centerId;
-  if (!centerId) {
-    return new Response(JSON.stringify({ error: 'missing_center_id' }), { status: 400 });
-  }
 
   const { data, error } = await supabase.rpc('create_or_update_draft_rate_profile', {
     p_center_id: centerId,
@@ -241,8 +283,8 @@ export const POST: RequestHandler = async (event) => {
     p_effective_from: parsed.data.effectiveFrom,
     p_vat_mode: parsed.data.vat.mode,
     p_vat_bp: parsed.data.vat.rateBp ?? 0,
-    p_commission_base: parsed.data.commission.base,
-    p_commission_bp: parsed.data.commission.rateBp,
+    p_commission_base: storedCommissionBase,
+    p_commission_bp: storedCommissionBp,
     p_method_rates: parsed.data.methodRates.map((mr) => ({
       method_id: mr.payment_method_id,
       charge_bp: mr.fee_bp,
@@ -256,7 +298,7 @@ export const POST: RequestHandler = async (event) => {
             vat_mode: row.vat_mode,
             vat_bp: row.vat_mode === 'manual' ? 0 : row.vat_bp,
             vat_poisha: row.vat_poisha,
-            commission_bp: row.commission_bp,
+            commission_bp: headCommissionBp(row.fee_head_id),
           })),
         }
       : {}),
