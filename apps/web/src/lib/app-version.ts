@@ -6,7 +6,7 @@
  * `APP_VERSION` when you build a new APK and copy it into `static/downloads/`, then
  * publish the same number from the super-admin release screen.
  */
-export const APP_VERSION = '1.0.2';
+export const APP_VERSION = '1.2.0';
 export const APP_VERSION_LABEL = `v${APP_VERSION} Production`;
 
 /** One published release, as `GET /api/v1/app/version` returns it. */

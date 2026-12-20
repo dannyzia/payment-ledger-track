@@ -201,7 +201,10 @@ export function filterLocalStudents(students: LocalStudent[], query?: string): L
       )
     : students;
 
-  return matched.sort((a, b) => {
+  // Copy before sorting: the caller (the register) passes its `$state` array, and an
+  // in-place sort inside a Svelte 5 derived throws `state_unsafe_mutation`, which aborts
+  // the render and leaves the screen on "Loading…" (CLT-T-170).
+  return [...matched].sort((a, b) => {
     if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
     return a.name.localeCompare(b.name);
   });

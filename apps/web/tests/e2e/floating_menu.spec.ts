@@ -111,6 +111,17 @@ test.describe('CLT-T-050 FloatingMenu real input activation', () => {
     await expect(toggleButton(page)).toHaveAttribute('aria-expanded', 'false');
   });
 
+  test('c2: navigating from the open panel closes it (CLT-T-170)', async ({ page }) => {
+    const panel = page.locator('#mobile-nav-panel');
+    await toggleButton(page).click();
+    await expect(panel).toBeVisible();
+
+    await panel.getByRole('link', { name: /ledger/i }).click();
+    await page.waitForURL('**/ledger', { timeout: 15000 });
+    await expect(panel).toHaveCount(0);
+    await expect(toggleButton(page)).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('d: Enter on the focused toggle expands, then collapses', async ({ page }) => {
     const panel = page.locator('#mobile-nav-panel');
 
