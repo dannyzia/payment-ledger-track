@@ -635,7 +635,6 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     return {
       effectiveFrom: '2027-01-01',
       vat: { mode: 'manual' },
-      commission: { rateBp: 4200, base: 'gross_minus_vat' },
       methodRates: [{ payment_method_id: METHOD_ID, fee_bp: 115, charges_borne_by: 'business' }],
       feeHeadRates: [
         {
@@ -644,7 +643,6 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
           vat_mode: 'manual',
           vat_bp: 0,
           vat_poisha: '5000',
-          commission_bp: 4200,
         },
       ],
       ...overrides,
@@ -672,8 +670,10 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it('returns 422 when a fee head row exceeds 10,000 basis points', async () => {
+  it('returns 422 when stored commission plus VAT exceeds 10,000 basis points', async () => {
     callerRole = 'admin';
+    // Stored head commission (franchisor-set) is 5000 bps; VAT adds 6000 bps.
+    tables.fee_head_rates = [{ ...baseHeadRate, commission_bp: 5000 }];
     const result = await call(
       draftPost,
       draftEvent({
@@ -685,7 +685,6 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
               vat_mode: 'percent_of_gross',
               vat_bp: 6000,
               vat_poisha: '0',
-              commission_bp: 5000,
             },
           ],
         }),
@@ -697,7 +696,7 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it('returns 422 when fixed manual VAT plus deductions exceeds the head amount', async () => {
+  it('returns 422 when fixed manual VAT plus stored deductions exceeds the head amount', async () => {
     callerRole = 'owner';
     const result = await call(
       draftPost,
@@ -709,8 +708,7 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
               amount_poisha: '300000',
               vat_mode: 'manual',
               vat_bp: 0,
-              vat_poisha: '250000',
-              commission_bp: 4200,
+              vat_poisha: '299000',
             },
           ],
         }),
@@ -739,9 +737,43 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
         vat_mode: 'manual',
         vat_bp: 0,
         vat_poisha: '5000',
-        commission_bp: 4200,
+        commission_bp: 1000,
       },
     ]);
+  });
+
+  it('strips commission from center payloads and keeps stored commission unchanged', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          commission: { rateBp: 9999, base: 'gross' },
+          feeHeadRates: [
+            {
+              fee_head_id: FEE_HEAD_ID,
+              amount_poisha: '300000',
+              vat_mode: 'manual',
+              vat_bp: 0,
+              vat_poisha: '5000',
+              commission_bp: 9999,
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    const args = rpcCalls[0]?.args as {
+      p_commission_bp?: number;
+      p_commission_base?: string;
+      p_fee_head_rates?: Array<Record<string, unknown>>;
+    };
+    // Stored profile commission (2000 bps, gross_minus_vat) and head commission (1000 bps)
+    // survive a tampered center payload.
+    expect(args.p_commission_bp).toBe(2000);
+    expect(args.p_commission_base).toBe('gross_minus_vat');
+    expect(args.p_fee_head_rates?.[0]?.commission_bp).toBe(1000);
   });
 
   it('normalizes manual fee head vat_bp to 0 before calling the RPC', async () => {
@@ -757,7 +789,6 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
               vat_mode: 'manual',
               vat_bp: 777,
               vat_poisha: '5000',
-              commission_bp: 4200,
             },
           ],
         }),
