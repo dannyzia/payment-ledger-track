@@ -6,6 +6,7 @@
   import InstallBanner from '$lib/ui/InstallBanner.svelte';
   import UpgradePromptModal from '$lib/ui/UpgradePromptModal.svelte';
   import { initStoragePersistence } from '$lib/pwa/storage';
+  import { runDeadBackendGuard } from '$lib/pwa/update';
   import { initPersistentDeviceId } from '$lib/auth/device';
   import '../app.css';
 
@@ -54,16 +55,33 @@
           return;
         }
         const { registerSW } = await import('virtual:pwa-register');
+        // registerType is 'autoUpdate': a new worker activates (skipWaiting +
+        // clientsClaim) and the virtual module reloads the page once (CLT-R-035).
         registerSW({
           immediate: true,
-          onNeedRefresh() {
-            // Waiting service worker present: prompt the user (non-disruptive)
-            showUpgradeModal = true;
-          },
           onRegisterError(error) {
             console.warn('Service worker registration error:', error);
           },
         });
+
+        // Dead-backend guard (CLT-R-035): if the device is online but the baked
+        // Supabase origin no longer resolves, force one worker update + reload.
+        // Never runs offline (Hard Rule 6) and cannot reload-loop (session flag).
+        const supabaseUrl =
+          (import.meta.env.PUBLIC_SUPABASE_URL as string | undefined) ||
+          (import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
+          '';
+        void runDeadBackendGuard({
+          online: navigator.onLine,
+          supabaseUrl,
+          sessionStorage: window.sessionStorage,
+          getRegistration: () =>
+            'serviceWorker' in navigator
+              ? navigator.serviceWorker.getRegistration()
+              : Promise.resolve(undefined),
+          hasController:
+            'serviceWorker' in navigator && Boolean(navigator.serviceWorker.controller),
+        }).catch((error) => console.warn('Dead-backend update guard failed:', error));
       } catch (error) {
         console.warn('PWA register module unavailable:', error);
       }

@@ -52,7 +52,10 @@ export default defineConfig({
     SvelteKitPWA({
       srcDir: 'src',
       strategies: 'generateSW',
-      registerType: 'prompt', // Non-disruptive update prompt protecting active counter entry
+      // CLT-R-035: a new worker must take control and reload the stale shell once.
+      // With autoUpdate plus skipWaiting/clientsClaim, a returning browser never
+      // keeps serving an old precached bundle (e.g. one baked with a dead backend URL).
+      registerType: 'autoUpdate',
       // SvelteKit builds with relative asset paths (`vite.base = './'`), and the
       // plugin derives the worker URL from that base: `new Workbox("./sw.js")`.
       // Resolved against the current page it asks nested routes for
@@ -71,6 +74,8 @@ export default defineConfig({
         navigateFallback: '/',
         navigateFallbackDenylist: [/^\/api\/.*/, /^\/auth\/.*/],
         cleanupOutdatedCaches: true,
+        skipWaiting: true,
+        clientsClaim: true,
         runtimeCaching: [
           // Never intercept or cache mutating API requests (Hard Rule 6)
           {
@@ -119,6 +124,7 @@ export default defineConfig({
       'tests/reports/**/*.test.ts',
       'tests/regression/**/*.test.ts',
       'tests/receipts/**/*.test.ts',
+      'tests/pwa/**/*.test.ts',
     ],
     exclude: ['tests/e2e/**', 'node_modules/**'],
     environment: 'node',
