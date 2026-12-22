@@ -319,6 +319,15 @@ const DECLARED: Declared[] = [
       expected: ['super_admin'],
     },
   },
+  {
+    file: 'routes/(app)/admin/super/rates/+page.svelte',
+    capability: 'center.edit',
+    coverage: {
+      kind: 'seat-route',
+      apiPath: '/api/v1/admin/super/rates',
+      expected: ['super_admin'],
+    },
+  },
 
   // ---- Shell and navigation gates (no route of their own) -------------------------
   {
@@ -427,6 +436,24 @@ const DECLARED: Declared[] = [
       kind: 'shell',
       expected: ['super_admin'],
       reason: 'platform nav link to the app release screen',
+    },
+  },
+  {
+    file: 'lib/ui/Sidebar.svelte',
+    capability: 'center.edit',
+    coverage: {
+      kind: 'shell',
+      expected: ['super_admin'],
+      reason: 'platform nav link to the seat commission screen (CLT-T-180)',
+    },
+  },
+  {
+    file: 'lib/ui/FloatingMenu.svelte',
+    capability: 'center.edit',
+    coverage: {
+      kind: 'shell',
+      expected: ['super_admin'],
+      reason: 'mobile platform nav link to the seat commission screen (CLT-T-180)',
     },
   },
 
