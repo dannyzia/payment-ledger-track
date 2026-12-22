@@ -275,6 +275,14 @@
           Franchise Centers
         </a>
       {/if}
+      {#if hasCapability(role, 'center.edit')}
+        <a
+          href="/admin/super/rates"
+          class="px-4 py-2.5 rounded-xl hover:bg-white/10 text-sm text-[var(--ink)] min-h-[44px] flex items-center"
+        >
+          Franchise Rates
+        </a>
+      {/if}
       {#if hasCapability(role, 'ledger.read_all')}
         <a
           href="/admin/super/ledger"
