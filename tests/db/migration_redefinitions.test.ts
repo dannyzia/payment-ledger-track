@@ -52,6 +52,8 @@ const REISSUED: Record<
       ['actor_role', 'the actor_role field on the entry.create audit payload'],
     ],
   },
+  // 20261223000028_dual_mode_rates.sql is the surviving owner for these re-issues; its
+  // `public.`-qualified bodies must keep every token below.
   rpc_supersede_entry: {
     requires: [
       ["'super_admin'", 'the seat may supersede (20261029000009)'],
@@ -154,7 +156,7 @@ const REISSUED: Record<
 };
 
 /** The file whose body must be the one that survives for the seat-aware push RPC. */
-const PUSH_RPC_OWNER = '20261214000017_fee_entries_sync.sql';
+const PUSH_RPC_OWNER = '20261223000028_dual_mode_rates.sql';
 
 /**
  * Every file that has ever defined `rpc_push_sync_op`, in order. 0005 wrote it, 0009
@@ -171,6 +173,10 @@ const PUSH_RPC_DEFINITIONS = [
   // 00010 body, so it must keep the suspension guard, the seat allowance and every
   // branch above; the REISSUED list below is what proves it does.
   '20261214000017_fee_entries_sync.sql',
+  // CLT-T-189 adds dual-mode rate support and re-issues the push RPC with `public.`
+  // qualification. It copies the 00017 body, so it must keep every branch above; the
+  // REISSUED list below is what proves it does.
+  '20261223000028_dual_mode_rates.sql',
 ];
 
 /** Whitespace-insensitive comparison: intent, not formatting. */
@@ -182,9 +188,9 @@ function migrationFiles(): string[] {
     .sort();
 }
 
-/** Every `create or replace function <name>` in the migrations, in filename order. */
+/** Every `create or replace function [public.]<name>` in the migrations, in filename order. */
 function definitions(name: string): Definition[] {
-  const pattern = new RegExp(`create or replace function\\s+${name}\\s*\\(`, 'i');
+  const pattern = new RegExp(`create or replace function\\s+(?:public\\.)?${name}\\s*\\(`, 'i');
   const found: Definition[] = [];
 
   for (const file of migrationFiles()) {
