@@ -13,6 +13,10 @@ export function calculateEntry(input: CalcInput): CalcResult {
   if (!Number.isInteger(snapshot.vat.bp) || snapshot.vat.bp < 0 || snapshot.vat.bp > 10000) {
     throw new InvalidCalcInputError('VAT basis points must be an integer between 0 and 10000');
   }
+  const commissionMode = snapshot.commission.mode ?? 'percent';
+  if (commissionMode !== 'percent' && commissionMode !== 'fixed') {
+    throw new InvalidCalcInputError(`Unsupported commission mode: ${String(commissionMode)}`);
+  }
   if (
     !Number.isInteger(snapshot.commission.bp) ||
     snapshot.commission.bp < 0 ||
@@ -22,8 +26,47 @@ export function calculateEntry(input: CalcInput): CalcResult {
       'Commission basis points must be an integer between 0 and 10000',
     );
   }
+  if (commissionMode === 'fixed') {
+    if (snapshot.commission.bp !== 0) {
+      throw new InvalidCalcInputError('Fixed commission mode requires zero basis points');
+    }
+    if (
+      snapshot.commission.fixedPoisha === undefined ||
+      !/^\d+$/.test(snapshot.commission.fixedPoisha)
+    ) {
+      throw new InvalidCalcInputError(
+        'Fixed commission mode requires a non-negative integer fixedPoisha decimal string',
+      );
+    }
+  } else if (
+    snapshot.commission.fixedPoisha !== undefined &&
+    snapshot.commission.fixedPoisha !== '0'
+  ) {
+    throw new InvalidCalcInputError(
+      'Percent commission mode requires fixedPoisha to be omitted or zero',
+    );
+  }
+
+  const chargeMode = snapshot.chargeMode ?? 'percent';
+  if (chargeMode !== 'percent' && chargeMode !== 'fixed') {
+    throw new InvalidCalcInputError(`Unsupported charge mode: ${String(chargeMode)}`);
+  }
   if (!Number.isInteger(snapshot.chargeBp) || snapshot.chargeBp < 0 || snapshot.chargeBp > 10000) {
     throw new InvalidCalcInputError('Charge basis points must be an integer between 0 and 10000');
+  }
+  if (chargeMode === 'fixed') {
+    if (snapshot.chargeBp !== 0) {
+      throw new InvalidCalcInputError('Fixed charge mode requires zero basis points');
+    }
+    if (snapshot.chargeFixedPoisha === undefined || !/^\d+$/.test(snapshot.chargeFixedPoisha)) {
+      throw new InvalidCalcInputError(
+        'Fixed charge mode requires a non-negative integer chargeFixedPoisha decimal string',
+      );
+    }
+  } else if (snapshot.chargeFixedPoisha !== undefined && snapshot.chargeFixedPoisha !== '0') {
+    throw new InvalidCalcInputError(
+      'Percent charge mode requires chargeFixedPoisha to be omitted or zero',
+    );
   }
 
   // 2. Gross Guard (Finding #23)
@@ -113,6 +156,8 @@ export function calculateEntry(input: CalcInput): CalcResult {
   let commissionPoisha: Poisha;
   if (input.commissionOverridePoisha !== undefined && input.commissionOverridePoisha !== null) {
     commissionPoisha = input.commissionOverridePoisha;
+  } else if (commissionMode === 'fixed') {
+    commissionPoisha = BigInt(snapshot.commission.fixedPoisha!);
   } else {
     commissionPoisha = mulBp(commissionBase, snapshot.commission.bp);
   }
@@ -123,7 +168,10 @@ export function calculateEntry(input: CalcInput): CalcResult {
       `Unsupported chargesBorneBy: ${String(snapshot.chargesBorneBy)}`,
     );
   }
-  const chargePoisha = mulBp(grossPoisha, snapshot.chargeBp);
+  const chargePoisha =
+    chargeMode === 'fixed'
+      ? BigInt(snapshot.chargeFixedPoisha!)
+      : mulBp(grossPoisha, snapshot.chargeBp);
   const businessChargePoisha = snapshot.chargesBorneBy === 'business' ? chargePoisha : 0n;
   const customerChargePoisha = snapshot.chargesBorneBy === 'customer' ? chargePoisha : 0n;
 

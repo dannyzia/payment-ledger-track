@@ -72,3 +72,47 @@ export function parseBdtToPoisha(input: string): Poisha {
   const paddedDec = (decPart + '00').slice(0, 2);
   return BigInt(intPart!) * 100n + BigInt(paddedDec);
 }
+
+/**
+ * Pure integer percentage-string parser (CLT-D-062, AGENTS.md Rule 2).
+ * Accepts 0 to 100 inclusive with at most 2 decimal digits and returns integer basis points.
+ * No floating-point arithmetic is used.
+ */
+export function parsePercentToBp(input: string): number {
+  let clean = input.trim();
+  if (clean.endsWith('%')) {
+    clean = clean.slice(0, -1).trimEnd();
+  }
+  if (clean === '') {
+    throw new Error('Percentage cannot be empty');
+  }
+  if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) {
+    throw new Error(`Invalid percentage format: "${input}"`);
+  }
+  const [intPart, decPart = ''] = clean.split('.');
+  const paddedDec = (decPart + '00').slice(0, 2);
+  const bpBig = BigInt(intPart!) * 100n + BigInt(paddedDec);
+  if (bpBig > 10000n) {
+    throw new Error(`Percentage must be between 0 and 100: "${input}"`);
+  }
+  return Number(bpBig);
+}
+
+/**
+ * Pure integer basis-point to percentage-string formatter (CLT-D-062, AGENTS.md Rule 2).
+ * Formats 0..10000 integer basis points as a percentage string without trailing zeros.
+ */
+export function formatBpToPercent(bp: number): string {
+  if (!Number.isInteger(bp) || bp < 0 || bp > 10000) {
+    throw new RangeError(`Basis points must be an integer between 0 and 10000, received: ${bp}`);
+  }
+  const whole = (bp - (bp % 100)) / 100;
+  const rem = bp % 100;
+  if (rem === 0) {
+    return String(whole);
+  }
+  if (rem % 10 === 0) {
+    return `${whole}.${String(rem / 10)}`;
+  }
+  return `${whole}.${String(rem).padStart(2, '0')}`;
+}
