@@ -4,6 +4,7 @@ export type SerializedPoisha = string;
 export type VatMode = 'manual' | 'percent_of_gross' | 'percent_inclusive';
 export type CommissionBase = 'gross' | 'gross_minus_vat';
 export type ChargesBorneBy = 'business' | 'customer';
+export type RateMode = 'percent' | 'fixed';
 
 /**
  * Authoritative calculation engine version (PRD §6.1).
@@ -20,10 +21,14 @@ export interface RateSnapshot {
     bp: number;
   };
   commission: {
+    mode?: RateMode | undefined;
     bp: number;
+    fixedPoisha?: SerializedPoisha | undefined;
     base: CommissionBase;
   };
   chargeBp: number;
+  chargeMode?: RateMode | undefined;
+  chargeFixedPoisha?: SerializedPoisha | undefined;
   chargesBorneBy: ChargesBorneBy;
   rounding: 'half_up';
 }
