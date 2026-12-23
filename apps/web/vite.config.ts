@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
@@ -7,6 +8,7 @@ import { defineConfig } from 'vitest/config';
 import type { Plugin } from 'vite';
 import { devOfflineShell } from './dev-offline-sw';
 
+const require = createRequire(import.meta.url);
 const APK_PATH = fileURLToPath(new URL('./static/downloads/dp-ledger-track.apk', import.meta.url));
 const APK_MODULE_ID = 'virtual:apk-size';
 
@@ -36,6 +38,22 @@ export default defineConfig({
   // dev servers are spawned from apps/web, so the monorepo root is the env
   // base rather than leaving Vite to look for cwd-relative .env files.
   envDir: '../../',
+  // CLT-T-183: Vitest resolves modules through the SSR pipeline, where the `svelte`
+  // package root points at its server build and `mount` is not available. Component
+  // tests need the client entry, so only the bare `svelte` import is pointed at it.
+  // A full `browser` export condition would also pull SvelteKit's client runtime
+  // into the node-environment suites, which needs `window`. Guarded by VITEST so
+  // app builds and the dev server keep their normal resolution.
+  resolve: process.env.VITEST
+    ? {
+        alias: [
+          {
+            find: /^svelte$/,
+            replacement: require.resolve('svelte').replace(/index-server\.js$/, 'index-client.js'),
+          },
+        ],
+      }
+    : undefined,
   // Vite exposes only VITE_* by default. The app reads import.meta.env.PUBLIC_*
   // for the API base and the Supabase URL (src/hooks.client.ts, src/lib/api.ts,
   // src/lib/supabase/client.ts), so without this the packaged native build got

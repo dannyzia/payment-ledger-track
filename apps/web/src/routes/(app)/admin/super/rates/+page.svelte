@@ -129,9 +129,17 @@
     }
   }
 
-  /** Whole basis points only: "4200", never "42.00" or "0.42" (Rule 2, Rule 11). */
-  function parseBp(value: string): number | null {
-    const trimmed = value.trim();
+  /**
+   * Whole basis points only: "4200", never "42.00" or "0.42" (Rule 2, Rule 11).
+   *
+   * CLT-T-183: `value` is typed `unknown` and normalised with `String()` because a
+   * `type="number"` binding hands Svelte-built inputs a number, and the old
+   * `value.trim()` threw `value.trim is not a function` on both save and render.
+   * The inputs are text inputs with a numeric inputmode, so the bound state is a
+   * string as well; this is the second layer of defence.
+   */
+  function parseBp(value: unknown): number | null {
+    const trimmed = String(value ?? '').trim();
     if (!/^\d{1,5}$/.test(trimmed)) return null;
     const bp = Number(trimmed);
     return bp >= 0 && bp <= 10000 ? bp : null;
@@ -268,11 +276,10 @@
           <label class="flex flex-col text-sm text-[var(--ink)]">
             <span>{labels.commissionBp}</span>
             <input
-              type="number"
-              min="0"
-              max="10000"
-              step="1"
+              type="text"
               inputmode="numeric"
+              pattern="[0-9]*"
+              autocomplete="off"
               class="mt-1 w-40 px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums min-h-[44px]"
               data-testid="commission-bp-input"
               bind:value={commissionBp}
@@ -339,11 +346,10 @@
                   </td>
                   <td class="px-4 py-3 text-right">
                     <input
-                      type="number"
-                      min="0"
-                      max="10000"
-                      step="1"
+                      type="text"
                       inputmode="numeric"
+                      pattern="[0-9]*"
+                      autocomplete="off"
                       class="w-28 px-2 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums text-right min-h-[44px]"
                       bind:value={headBp[head.fee_head_id]}
                       aria-label={`${labels.headCommission} ${head.name}`}
