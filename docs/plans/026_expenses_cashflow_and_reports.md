@@ -2,7 +2,7 @@
 
 - **Plan Identifier:** `CLT-PLAN-026`
 - **Revision:** 1.0 — 2026-12-17
-- **Status:** `Implemented — pending Zero-Trust audit (CLT-T-131)`
+- **Status:** `Implemented — merged to main at 27ab7d6 and live on Production & Demo via CLT-REL-007 (2026-12-18); audit CLT-T-131r2 PASS; register: docs/plans/000_TOC.md Rev 3.48`
 - **Dependencies:** `024` (`Implemented` / `382640e`), `025` (`Implemented` / `2e8091d`), Owner Decisions `CLT-D-053` (`Q9=A`, `Q10=A`, `Q11=A`)
 - **Authoritative Sources:** `docs/plans/dp-ledger-track-student-fees-plan.md` (§3.7–§3.8, §4, §7 Phase 3, §9 Q9–Q11), `AGENTS.md`, `docs/orchestration/DECISIONS.md` (`CLT-D-053`)
 

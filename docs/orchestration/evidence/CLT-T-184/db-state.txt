@@ -1,0 +1,74 @@
+== rate_profiles (MHK) ==
+                  id                  | version |  status   | effective_from | commission_bp | commission_base | vat_mode | vat_bp |              center_id               
+--------------------------------------+---------+-----------+----------------+---------------+-----------------+----------+--------+--------------------------------------
+ d70886ae-6aa4-442e-a8b2-0c27ed0868be |       1 | published | 2026-01-01     |          4200 | gross           | manual   |      0 | 50b35b75-107b-4f05-96ab-c7fe0d9186c9
+ f770d5db-99f6-4533-84bb-7575cd9f18b1 |       2 | published | 2026-12-23     |          4300 | gross           | manual   |      0 | 50b35b75-107b-4f05-96ab-c7fe0d9186c9
+(2 rows)
+
+== fee head commissions on the published v2 ==
+ERROR:  column mr.fee_head_id does not exist
+LINE 1: ...ethod_rates mr right join fee_heads fh on fh.id = mr.fee_hea...
+                                                             ^
+== rate_profiles commission columns ==
+   column_name   
+-----------------
+ commission_bp
+ commission_base
+(2 rows)
+
+== audit_log rows for rate profiles ==
+-[ RECORD 1 ]+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+id           | 15
+actor        | cfcfe2ce-b531-4302-a88a-6557f1ab4a55
+action       | rate_profile.platform_commission
+target_table | rate_profiles
+target_id    | f770d5db-99f6-4533-84bb-7575cd9f18b1
+center_id    | 50b35b75-107b-4f05-96ab-c7fe0d9186c9
+at           | 2026-12-23 01:50:21.787886+00
+before       | {"commission_bp": 4200, "commission_base": "gross"}
+after        | {"status": "draft", "commission_bp": 4300, "effective_from": "2026-12-23", "commission_base": "gross", "source_profile_id": "d70886ae-6aa4-442e-a8b2-0c27ed0868be"}
+-[ RECORD 2 ]+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+id           | 16
+actor        | cfcfe2ce-b531-4302-a88a-6557f1ab4a55
+action       | rate_profile.publish
+target_table | rate_profiles
+target_id    | f770d5db-99f6-4533-84bb-7575cd9f18b1
+center_id    | 50b35b75-107b-4f05-96ab-c7fe0d9186c9
+at           | 2026-12-23 01:50:23.665335+00
+before       | {"status": "draft"}
+after        | {"status": "published", "version": 2, "effective_from": "2026-12-23"}
+
+== count of platform_commission rows ==
+     1
+
+
+== NOTE: the fee-head query above used a wrong column name (method_rates has no fee_head_id).
+== Corrected per-head rows from fee_head_rates, v1 vs published v2 (MHK):
+   code    | version | commission_bp | amount_poisha | vat_mode | vat_bp | vat_poisha 
+-----------+---------+---------------+---------------+----------+--------+------------
+ ADMISSION |       1 |          4200 |             0 | manual   |      0 |          0
+ ADMISSION |       2 |          4450 |             0 | manual   |      0 |          0
+ HALF_1    |       1 |          4200 |             0 | manual   |      0 |          0
+ HALF_1    |       2 |          4200 |             0 | manual   |      0 |          0
+ HALF_2    |       1 |          4200 |             0 | manual   |      0 |          0
+ HALF_2    |       2 |          4200 |             0 | manual   |      0 |          0
+ TUITION_1 |       1 |          4200 |             0 | manual   |      0 |          0
+ TUITION_1 |       2 |          4200 |             0 | manual   |      0 |          0
+ TUITION_2 |       1 |          4200 |             0 | manual   |      0 |          0
+ TUITION_2 |       2 |          4200 |             0 | manual   |      0 |          0
+(10 rows)
+
+
+== seat second factor (proves a real TOTP enrolment, no bypass) ==
+               user_id                | factor_type |  status  | friendly_name |          created_at           
+--------------------------------------+-------------+----------+---------------+-------------------------------
+ cfcfe2ce-b531-4302-a88a-6557f1ab4a55 | totp        | verified | Super Admin   | 2026-12-23 01:50:17.425904+00
+(1 row)
+
+== profiles ==
+                  id                  |    role     |              center_id               | active |      full_name       
+--------------------------------------+-------------+--------------------------------------+--------+----------------------
+ cfcfe2ce-b531-4302-a88a-6557f1ab4a55 | super_admin |                                      | t      | Platform Super Admin
+ fe0ccb97-43d8-4887-b828-55384c4aed4a | owner       | 50b35b75-107b-4f05-96ab-c7fe0d9186c9 | t      | owner.mhk
+(2 rows)
+
