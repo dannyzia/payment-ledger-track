@@ -203,11 +203,20 @@ export const GET: RequestHandler = async (event) => {
       effective_from: string;
       vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
       vat_bp: number;
+      vat_poisha?: string | number | null;
       commission_bp: number;
+      commission_mode?: string | null;
+      commission_poisha?: string | number | null;
       commission_base: 'gross_minus_vat' | 'gross';
       charges_borne_by?: string | null;
       note?: string | null;
-      method_rates?: Array<{ method_id: string; charge_bp: number }> | null;
+      method_rates?: Array<{
+        method_id: string;
+        charge_bp: number;
+        charge_mode?: string | null;
+        charge_poisha?: string | number | null;
+        charges_borne_by?: string | null;
+      }> | null;
     };
     type MappedRateProfile = {
       id: string;
@@ -216,11 +225,22 @@ export const GET: RequestHandler = async (event) => {
       effective_from: string;
       vat_mode: string;
       vat_bp: number;
+      vat_poisha: string;
       commission_bp: number;
+      commission_mode: 'percent' | 'fixed';
+      commission_poisha: string;
       commission_base: string;
       charges_borne_by: 'business' | 'customer';
       note?: string | null;
-      method_rates: Record<string, { fee_bp: number; charges_borne_by: 'business' | 'customer' }>;
+      method_rates: Record<
+        string,
+        {
+          fee_bp: number;
+          charge_mode: 'percent' | 'fixed';
+          charge_poisha: string;
+          charges_borne_by: 'business' | 'customer';
+        }
+      >;
     };
     // Plan 024: the fee catalog travels with the metadata, so a fee payment and a
     // receipt work offline. Head rates hang off the published profile they belong to.
@@ -232,6 +252,8 @@ export const GET: RequestHandler = async (event) => {
       vat_bp: number;
       vat_poisha: string | number;
       commission_bp: number;
+      commission_mode?: string | null;
+      commission_poisha?: string | number | null;
     };
     const feeHeads = await selectRows<Record<string, unknown>>(
       supabase,
@@ -254,6 +276,8 @@ export const GET: RequestHandler = async (event) => {
           vat_bp: number;
           vat_poisha: string;
           commission_bp: number;
+          commission_mode: 'percent' | 'fixed';
+          commission_poisha: string;
         }
       >
     >();
@@ -265,6 +289,8 @@ export const GET: RequestHandler = async (event) => {
         vat_bp: row.vat_bp,
         vat_poisha: String(row.vat_poisha),
         commission_bp: row.commission_bp,
+        commission_mode: row.commission_mode === 'fixed' ? 'fixed' : 'percent',
+        commission_poisha: String(row.commission_poisha ?? '0'),
       };
       headRatesByProfile.set(row.rate_profile_id, bucket);
     }
@@ -285,7 +311,12 @@ export const GET: RequestHandler = async (event) => {
       rateProfiles = (rawRateProfiles as RawRateProfile[]).map((p) => {
         const methodRatesMap: Record<
           string,
-          { fee_bp: number; charges_borne_by: 'business' | 'customer' }
+          {
+            fee_bp: number;
+            charge_mode: 'percent' | 'fixed';
+            charge_poisha: string;
+            charges_borne_by: 'business' | 'customer';
+          }
         > = {};
         const profileChargesBorneBy: 'business' | 'customer' =
           p.charges_borne_by === 'customer' ? 'customer' : 'business';
@@ -293,7 +324,14 @@ export const GET: RequestHandler = async (event) => {
           for (const mr of p.method_rates) {
             methodRatesMap[mr.method_id] = {
               fee_bp: mr.charge_bp, // Map Postgres charge_bp to fee_bp basis points
-              charges_borne_by: profileChargesBorneBy,
+              charge_mode: mr.charge_mode === 'fixed' ? 'fixed' : 'percent',
+              charge_poisha: String(mr.charge_poisha ?? '0'),
+              charges_borne_by:
+                mr.charges_borne_by === 'customer'
+                  ? 'customer'
+                  : mr.charges_borne_by === 'business'
+                    ? 'business'
+                    : profileChargesBorneBy,
             };
           }
         }
@@ -304,7 +342,10 @@ export const GET: RequestHandler = async (event) => {
           effective_from: p.effective_from,
           vat_mode: p.vat_mode,
           vat_bp: p.vat_bp,
+          vat_poisha: String(p.vat_poisha ?? '0'),
           commission_bp: p.commission_bp,
+          commission_mode: p.commission_mode === 'fixed' ? 'fixed' : 'percent',
+          commission_poisha: String(p.commission_poisha ?? '0'),
           commission_base: p.commission_base,
           charges_borne_by: profileChargesBorneBy,
           note: p.note,

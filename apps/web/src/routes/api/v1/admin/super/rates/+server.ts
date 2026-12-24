@@ -8,36 +8,88 @@ import { looseFrom } from '$lib/server/loose-db';
 import { feesRpc } from '$lib/server/fees-rpc';
 
 /**
- * CLT-T-180 (CLT-D-061) — the franchisor sets commission.
+ * CLT-T-180 / CLT-T-193 (CLT-D-062 Option A) — optional Super Admin support override.
  *
- * `GET  /api/v1/admin/super/rates?centerId=<uuid>` reads one centre's current commission:
- *        its latest published profile, its open draft (if any) and the per-head rates of
- *        whichever of the two would apply.
- * `POST /api/v1/admin/super/rates` clones that centre's published profile into a draft
- *        (or updates its open draft) with the new commission basis points, through
- *        `rpc_create_center_commission_draft`. Nothing here writes a published row.
+ * `GET  /api/v1/admin/super/rates?centerId=<uuid>` reads one center's current
+ *        commission and per-head commission of its open draft or latest published profile.
+ * `POST /api/v1/admin/super/rates` clones that center's published profile into a draft
+ *        (or updates its open draft) through `rpc_create_center_commission_draft`, now
+ *        with the same dual-mode rules as the center panel: commission is EITHER integer
+ *        basis points (`percent`) OR integer poisha (`fixed`), never both (Hard Rule 2).
  *
  * Publication is a separate call to `/api/v1/admin/super/rates/publish`, which reuses
  * `publish_rate_profile`: draft -> published, today or later in Asia/Dhaka.
- *
- * The seat re-derives its own role and the target centre server-side (Hard Rule 9); the
- * client supplies only the centre id and the basis points.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const POISHA_RE = /^\d{1,15}$/;
+const bpSchema = z.number().int().min(0).max(10000);
+const poishaSchema = z.string().regex(POISHA_RE, 'Must be a non-negative integer string');
 
-/** Integer basis points only: 1.15% arrives as 115, never as 0.0115 (Rule 2, Rule 1). */
-const commissionBpSchema = z.number().int().min(0).max(10000);
+/** Dual-mode commission: percent basis points OR fixed poisha, never both. */
+function withExclusiveRate<T extends z.ZodTypeAny>(schema: T) {
+  return schema.superRefine((value: unknown, ctx: z.RefinementCtx) => {
+    const v = value as {
+      mode?: string;
+      rateBp?: number | undefined;
+      amountPoisha?: string | undefined;
+    };
+    const amount = v.amountPoisha ?? '0';
+    if (v.mode === 'fixed') {
+      if ((v.rateBp ?? 0) !== 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['rateBp'],
+          message: 'Fixed commission mode must carry zero basis points',
+        });
+      }
+      if (v.amountPoisha === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['amountPoisha'],
+          message: 'Fixed commission mode requires amountPoisha',
+        });
+      }
+    } else if (v.mode === 'percent') {
+      if (v.rateBp === undefined) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['rateBp'],
+          message: 'Percent commission mode requires rateBp',
+        });
+      }
+      if (amount !== '0') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['amountPoisha'],
+          message: 'Percent commission mode must carry zero amountPoisha',
+        });
+      }
+    }
+  });
+}
 
-const headCommissionSchema = z.object({
-  feeHeadId: z.string().regex(UUID_RE),
-  commissionBp: commissionBpSchema,
-});
+const commissionSchema = withExclusiveRate(
+  z.object({
+    mode: z.enum(['percent', 'fixed']),
+    rateBp: bpSchema.optional(),
+    amountPoisha: poishaSchema.optional(),
+    base: z.enum(['gross_minus_vat', 'gross']).optional(),
+  }),
+);
+
+const headCommissionSchema = withExclusiveRate(
+  z.object({
+    feeHeadId: z.string().regex(UUID_RE),
+    mode: z.enum(['percent', 'fixed']),
+    rateBp: bpSchema.optional(),
+    amountPoisha: poishaSchema.optional(),
+  }),
+);
 
 const draftBodySchema = z.object({
   centerId: z.string().regex(UUID_RE, 'centerId must be a uuid'),
-  commissionBp: commissionBpSchema,
-  commissionBase: z.enum(['gross_minus_vat', 'gross']).optional(),
+  commission: commissionSchema,
   effectiveFrom: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -52,8 +104,11 @@ interface ProfileRow {
   effective_from: string;
   vat_mode: string;
   vat_bp: number;
+  vat_poisha?: string | number | null;
   commission_base: string;
   commission_bp: number;
+  commission_mode?: string | null;
+  commission_poisha?: string | number | null;
 }
 
 interface HeadRow {
@@ -71,6 +126,8 @@ interface HeadRateRow {
   vat_bp: number;
   vat_poisha: string | number;
   commission_bp: number;
+  commission_mode?: string | null;
+  commission_poisha?: string | number | null;
 }
 
 export const GET: RequestHandler = async (event) => {
@@ -99,7 +156,7 @@ export const GET: RequestHandler = async (event) => {
   const readProfile = async (status: 'published' | 'draft'): Promise<ProfileRow | null> => {
     const query = looseFrom(supabase, 'rate_profiles')
       .select(
-        'id, version, status, effective_from, vat_mode, vat_bp, commission_base, commission_bp',
+        'id, version, status, effective_from, vat_mode, vat_bp, vat_poisha, commission_base, commission_bp, commission_mode, commission_poisha',
       )
       .eq('center_id', centerId)
       .eq('status', status);
@@ -124,7 +181,7 @@ export const GET: RequestHandler = async (event) => {
   if (effectiveProfile) {
     const { data } = await looseFrom(supabase, 'fee_head_rates')
       .select(
-        'rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp',
+        'rate_profile_id, fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp, commission_mode, commission_poisha',
       )
       .eq('center_id', centerId)
       .eq('rate_profile_id', effectiveProfile.id);
@@ -150,6 +207,10 @@ export const GET: RequestHandler = async (event) => {
           vat_bp: rate?.vat_bp ?? null,
           vat_poisha: rate ? String(rate.vat_poisha) : null,
           commission_bp: rate?.commission_bp ?? published?.commission_bp ?? null,
+          commission_mode: rate?.commission_mode ?? published?.commission_mode ?? 'percent',
+          commission_poisha: rate
+            ? String(rate.commission_poisha ?? '0')
+            : String(published?.commission_poisha ?? '0'),
         };
       }),
     },
@@ -174,22 +235,30 @@ export const POST: RequestHandler = async (event) => {
   if (!parsed.success) {
     return json({ error: 'invalid_payload', issues: parsed.error.issues }, 400);
   }
-  const { centerId, commissionBp, commissionBase, effectiveFrom, headCommissions } = parsed.data;
+  const { centerId, commission, effectiveFrom, headCommissions } = parsed.data;
+
+  const commissionMode = commission.mode;
+  const commissionBp = commissionMode === 'percent' ? (commission.rateBp ?? 0) : 0;
+  const commissionPoisha = commissionMode === 'fixed' ? (commission.amountPoisha ?? '0') : '0';
 
   const supabase = getServiceSupabase();
   const { data, error } = await feesRpc(supabase)('rpc_create_center_commission_draft', {
     p_actor_id: caller.userId,
     p_center_id: centerId,
     p_commission_bp: commissionBp,
-    p_commission_base: commissionBase ?? null,
+    p_commission_base: commission.base ?? null,
     p_head_commission_bps:
       headCommissions && headCommissions.length > 0
         ? headCommissions.map((row) => ({
             fee_head_id: row.feeHeadId,
-            commission_bp: row.commissionBp,
+            commission_mode: row.mode,
+            commission_bp: row.mode === 'percent' ? (row.rateBp ?? 0) : 0,
+            commission_poisha: row.mode === 'fixed' ? (row.amountPoisha ?? '0') : '0',
           }))
         : null,
     p_effective_from: effectiveFrom ?? null,
+    p_commission_mode: commissionMode,
+    p_commission_poisha: commissionPoisha,
   });
 
   if (error) {
@@ -214,8 +283,11 @@ function formatProfile(profile: ProfileRow) {
     effective_from: profile.effective_from,
     vat_mode: profile.vat_mode,
     vat_bp: profile.vat_bp,
+    vat_poisha: String(profile.vat_poisha ?? '0'),
     commission_base: profile.commission_base,
     commission_bp: profile.commission_bp,
+    commission_mode: profile.commission_mode ?? 'percent',
+    commission_poisha: String(profile.commission_poisha ?? '0'),
   };
 }
 

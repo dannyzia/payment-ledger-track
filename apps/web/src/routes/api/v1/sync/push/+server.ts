@@ -213,13 +213,34 @@ export const POST: RequestHandler = async (event) => {
         continue;
       }
 
-      // Find applicable method rate
-      const methodRateRow = (
-        effectiveProfile.method_rates as
-          Array<{ method_id: string; charge_bp: number }> | null | undefined
-      )?.find((mr) => mr.method_id === methodId);
+      type EffectiveProfileRow = {
+        commission_base: string;
+        commission_mode?: string | null;
+        commission_poisha?: string | number | null;
+        charges_borne_by?: string | null;
+        method_rates?: Array<{
+          method_id: string;
+          charge_bp: number;
+          charge_mode?: string | null;
+          charge_poisha?: string | number | null;
+          charges_borne_by?: string | null;
+        }> | null;
+      };
+      const profileRow = effectiveProfile as unknown as EffectiveProfileRow;
+
+      // Find applicable method rate (dual-mode charge and per-method bearer).
+      const methodRateRow = profileRow.method_rates?.find((mr) => mr.method_id === methodId);
       const effectiveChargeBp = methodRateRow ? methodRateRow.charge_bp : 0;
-      const effectiveChargesBorneBy = effectiveProfile.charges_borne_by || 'business';
+      const effectiveChargeMode = methodRateRow?.charge_mode === 'fixed' ? 'fixed' : 'percent';
+      const effectiveChargePoisha = String(methodRateRow?.charge_poisha ?? '0');
+      const effectiveChargesBorneBy =
+        methodRateRow?.charges_borne_by === 'customer'
+          ? 'customer'
+          : methodRateRow?.charges_borne_by === 'business'
+            ? 'business'
+            : profileRow.charges_borne_by === 'customer'
+              ? 'customer'
+              : 'business';
 
       // Plan 024 §8.3: a fee entry resolves VAT and commission from its head's rate in the
       // published profile, not from the centre-level defaults.
@@ -245,6 +266,9 @@ export const POST: RequestHandler = async (event) => {
       let expectedVatMode: string = effectiveProfile.vat_mode;
       let expectedVatBp: number = effectiveProfile.vat_bp;
       let expectedCommBp: number = effectiveProfile.commission_bp;
+      let expectedCommMode: 'percent' | 'fixed' =
+        profileRow.commission_mode === 'fixed' ? 'fixed' : 'percent';
+      let expectedCommPoisha: string = String(profileRow.commission_poisha ?? '0');
       let headVatPoisha: bigint | null = null;
 
       if (feeHeadId) {
@@ -252,7 +276,7 @@ export const POST: RequestHandler = async (event) => {
           supabase,
           'fee_head_rates',
         )
-          .select('vat_mode, vat_bp, vat_poisha, commission_bp')
+          .select('vat_mode, vat_bp, vat_poisha, commission_bp, commission_mode, commission_poisha')
           .eq('center_id', effectiveCenterId)
           .eq('rate_profile_id', effectiveProfile.id)
           .eq('fee_head_id', feeHeadId)
@@ -268,10 +292,14 @@ export const POST: RequestHandler = async (event) => {
           vat_bp: number | null;
           vat_poisha: string | number | null;
           commission_bp: number | null;
+          commission_mode: string | null;
+          commission_poisha: string | number | null;
         };
         expectedVatMode = headRate.vat_mode ?? 'manual';
         expectedVatBp = headRate.vat_bp ?? 0;
         expectedCommBp = headRate.commission_bp ?? 0;
+        expectedCommMode = headRate.commission_mode === 'fixed' ? 'fixed' : 'percent';
+        expectedCommPoisha = String(headRate.commission_poisha ?? '0');
         headVatPoisha =
           headRate.vat_poisha === null || headRate.vat_poisha === undefined
             ? 0n
@@ -279,12 +307,20 @@ export const POST: RequestHandler = async (event) => {
       }
 
       // Compare client snapshot rates against the effective profile / fee-head rates
+      const clientCommissionMode = clientSnapshot.commission?.mode ?? 'percent';
+      const clientCommissionFixed = clientSnapshot.commission?.fixedPoisha ?? '0';
+      const clientChargeMode = clientSnapshot.chargeMode ?? 'percent';
+      const clientChargeFixed = clientSnapshot.chargeFixedPoisha ?? '0';
       const rateMismatch =
         clientSnapshot.vat?.mode !== expectedVatMode ||
         clientSnapshot.vat?.bp !== expectedVatBp ||
+        clientCommissionMode !== expectedCommMode ||
         clientSnapshot.commission?.bp !== expectedCommBp ||
+        clientCommissionFixed !== (expectedCommMode === 'fixed' ? expectedCommPoisha : '0') ||
         clientSnapshot.commission?.base !== effectiveProfile.commission_base ||
+        clientChargeMode !== effectiveChargeMode ||
         clientSnapshot.chargeBp !== effectiveChargeBp ||
+        clientChargeFixed !== (effectiveChargeMode === 'fixed' ? effectiveChargePoisha : '0') ||
         clientSnapshot.chargesBorneBy !== effectiveChargesBorneBy;
 
       let isStaleRate = false;

@@ -14,7 +14,11 @@
     vatBp?: number | undefined;
     isVatOverridden?: boolean | undefined;
     commissionBp?: number | undefined;
+    commissionMode?: 'percent' | 'fixed' | undefined;
+    commissionFixedPoisha?: string | undefined;
     chargeBp?: number | undefined;
+    chargeMode?: 'percent' | 'fixed' | undefined;
+    chargeFixedPoisha?: string | undefined;
   }
 
   let {
@@ -29,8 +33,26 @@
     vatBp,
     isVatOverridden = false,
     commissionBp,
+    commissionMode = 'percent',
+    commissionFixedPoisha,
     chargeBp,
+    chargeMode = 'percent',
+    chargeFixedPoisha,
   }: Props = $props();
+
+  function commissionLabel(): string {
+    if (commissionMode === 'fixed') {
+      return `fixed ${commissionFixedPoisha ? formatPoishaToBdt(BigInt(commissionFixedPoisha)) : 'BDT'}`;
+    }
+    return `${commissionBp !== undefined ? (commissionBp / 100).toFixed(2) : '0.00'}%`;
+  }
+
+  function chargeLabel(): string {
+    if (chargeMode === 'fixed') {
+      return `fixed ${chargeFixedPoisha ? formatPoishaToBdt(BigInt(chargeFixedPoisha)) : 'BDT'}`;
+    }
+    return `${chargeBp !== undefined ? (chargeBp / 100).toFixed(2) : '0.00'}%`;
+  }
 </script>
 
 <div class="receipt-breakdown">
@@ -65,11 +87,7 @@
 
       <!-- Commission Deduction (minus sign per PRD §6.3 & §8.1) -->
       <div class="flex justify-between items-center text-[var(--muted)]">
-        <span class="font-sans"
-          >Commission ({commissionBp !== undefined
-            ? (commissionBp / 100).toFixed(2)
-            : '0.00'}%)</span
-        >
+        <span class="font-sans">Commission ({commissionLabel()})</span>
         <span class="text-emerald-800 dark:text-emerald-400">
           {commissionPoisha > 0n
             ? `-${formatPoishaToBdt(commissionPoisha)}`
@@ -80,7 +98,7 @@
       <!-- Provider Charge (deducted if business-borne, excluded if customer-borne) -->
       <div class="flex justify-between items-center text-[var(--muted)]">
         <span class="font-sans">
-          {methodName} ({chargeBp !== undefined ? (chargeBp / 100).toFixed(2) : '0.00'}%)
+          {methodName} ({chargeLabel()})
         </span>
         {#if chargesBorneBy === 'customer'}
           <span class="text-blue-700 dark:text-blue-300">

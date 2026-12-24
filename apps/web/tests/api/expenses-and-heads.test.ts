@@ -1539,6 +1539,107 @@ describe('extended admin payables, admin settings and sync pull', () => {
     expect(JSON.stringify(body)).not.toContain(HEAD_B);
   });
 
+  it('GET /api/v1/sync/pull maps dual-mode rate fields and per-method charges_borne_by', async () => {
+    tables.rate_profiles = [
+      {
+        id: 'rp-dual',
+        center_id: CENTER_A,
+        version: 1,
+        status: 'published',
+        effective_from: '2026-12-01',
+        vat_mode: 'manual',
+        vat_bp: 0,
+        vat_poisha: '5000',
+        commission_base: 'gross',
+        commission_bp: 0,
+        commission_mode: 'fixed',
+        commission_poisha: '25000',
+        charges_borne_by: 'business',
+        note: null,
+        method_rates: [
+          {
+            method_id: METHOD_ID,
+            charge_bp: 0,
+            charge_mode: 'fixed',
+            charge_poisha: '2500',
+            charges_borne_by: 'customer',
+          },
+          {
+            method_id: METHOD_B,
+            charge_bp: 115,
+            charge_mode: 'percent',
+            charge_poisha: '0',
+            charges_borne_by: 'business',
+          },
+        ],
+      },
+    ];
+    tables.fee_heads = [
+      {
+        id: HEAD_A,
+        center_id: CENTER_A,
+        code: 'tuition',
+        name: 'Tuition',
+        kind: 'tuition',
+        active: true,
+        sort_order: 1,
+      },
+    ];
+    tables.fee_head_rates = [
+      {
+        center_id: CENTER_A,
+        rate_profile_id: 'rp-dual',
+        fee_head_id: HEAD_A,
+        amount_poisha: '100000',
+        vat_mode: 'manual',
+        vat_bp: 0,
+        vat_poisha: '5000',
+        commission_bp: 0,
+        commission_mode: 'fixed',
+        commission_poisha: '8000',
+      },
+    ];
+
+    const response = await pullRoute.GET(
+      apiEvent(`/api/v1/sync/pull?since=0&deviceId=${DEVICE_ID}&includeMeta=true`, 'GET'),
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      rateProfiles?: Array<Record<string, unknown>>;
+    };
+    const profile = body.rateProfiles?.[0];
+    expect(profile).toMatchObject({
+      id: 'rp-dual',
+      vat_mode: 'manual',
+      vat_bp: 0,
+      vat_poisha: '5000',
+      commission_mode: 'fixed',
+      commission_poisha: '25000',
+      commission_bp: 0,
+      method_rates: {
+        [METHOD_ID]: {
+          fee_bp: 0,
+          charge_mode: 'fixed',
+          charge_poisha: '2500',
+          charges_borne_by: 'customer',
+        },
+        [METHOD_B]: {
+          fee_bp: 115,
+          charge_mode: 'percent',
+          charge_poisha: '0',
+          charges_borne_by: 'business',
+        },
+      },
+    });
+    const headRates = profile?.fee_head_rates as Record<string, Record<string, unknown>>;
+    expect(headRates[HEAD_A]).toMatchObject({
+      amount_poisha: '100000',
+      vat_poisha: '5000',
+      commission_mode: 'fixed',
+      commission_poisha: '8000',
+    });
+  });
+
   it('GET /api/v1/sync/pull delivers settlement_payments scoped to the center with string poisha', async () => {
     tables.settlement_payments = [
       {

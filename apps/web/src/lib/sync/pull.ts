@@ -106,11 +106,22 @@ export interface PullResponseDto {
     effective_from: string;
     vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
     vat_bp: number;
+    vat_poisha?: string;
     commission_bp: number;
+    commission_mode?: 'percent' | 'fixed';
+    commission_poisha?: string;
     commission_base: 'gross_minus_vat' | 'gross';
     charges_borne_by: 'business' | 'customer';
     note?: string | null;
-    method_rates: Record<string, { fee_bp: number; charges_borne_by: 'business' | 'customer' }>;
+    method_rates: Record<
+      string,
+      {
+        fee_bp: number;
+        charge_mode?: 'percent' | 'fixed';
+        charge_poisha?: string;
+        charges_borne_by: 'business' | 'customer';
+      }
+    >;
     /** Head rates of this profile, keyed by fee head id (plan 024 §8.3). */
     fee_head_rates?: Record<
       string,
@@ -120,6 +131,8 @@ export interface PullResponseDto {
         vat_bp: number;
         vat_poisha: string;
         commission_bp: number;
+        commission_mode?: 'percent' | 'fixed';
+        commission_poisha?: string;
       }
     >;
   }>;
@@ -478,7 +491,10 @@ export async function executeIncrementalPull(): Promise<void> {
           effective_from: p.effective_from,
           vat_mode: p.vat_mode,
           vat_bp: p.vat_bp,
+          vat_poisha: p.vat_poisha ?? '0',
           commission_bp: p.commission_bp,
+          commission_mode: p.commission_mode ?? 'percent',
+          commission_poisha: p.commission_poisha ?? '0',
           commission_base: p.commission_base,
           charges_borne_by: p.charges_borne_by,
           note: p.note ?? undefined,
@@ -500,6 +516,8 @@ export async function executeIncrementalPull(): Promise<void> {
             vat_bp: rate.vat_bp,
             vat_poisha: String(rate.vat_poisha),
             commission_bp: rate.commission_bp,
+            commission_mode: rate.commission_mode ?? 'percent',
+            commission_poisha: String(rate.commission_poisha ?? '0'),
           })),
         );
         if (headRateRows.length > 0) {

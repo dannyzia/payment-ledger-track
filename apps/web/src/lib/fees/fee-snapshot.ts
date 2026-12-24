@@ -22,6 +22,9 @@ export interface FeeHeadRate {
   /** Fixed VAT for `manual` mode, in poisha. */
   vat_poisha: string;
   commission_bp: number;
+  /** CLT-D-062: commission is either percent (`commission_bp`) or fixed poisha. */
+  commission_mode?: 'percent' | 'fixed' | undefined;
+  commission_poisha?: string | undefined;
 }
 
 export interface FeeHeadIdentity {
@@ -38,6 +41,8 @@ export interface FeeProfileIdentity {
 
 export interface FeeMethodRate {
   fee_bp: number;
+  charge_mode?: 'percent' | 'fixed' | undefined;
+  charge_poisha?: string | undefined;
   charges_borne_by: ChargesBorneBy;
 }
 
@@ -69,15 +74,37 @@ export function resolveFeeSnapshot(input: {
   grossPoisha?: bigint | undefined;
 }): ResolvedFee {
   const { profile, headRate, methodRate } = input;
-  const grossPoisha = input.grossPoisha ?? BigInt(headRate.amount_poisha);
+  // CLT-D-062: in fixed (manual) VAT mode the collected Gross is Base + VAT.
+  // An explicit gross override (the counter changed the amount) still wins.
+  const defaultValue =
+    headRate.vat_mode === 'manual'
+      ? BigInt(headRate.amount_poisha) + BigInt(headRate.vat_poisha)
+      : BigInt(headRate.amount_poisha);
+  const grossPoisha = input.grossPoisha ?? defaultValue;
+  const commissionMode = headRate.commission_mode ?? 'percent';
+  const chargeMode = methodRate.charge_mode ?? 'percent';
 
   const snapshot: RateSnapshot = {
     rateProfileId: profile.id,
     version: profile.version,
     engineVersion: 1,
     vat: { mode: headRate.vat_mode, bp: headRate.vat_mode === 'manual' ? 0 : headRate.vat_bp },
-    commission: { bp: headRate.commission_bp, base: profile.commission_base },
-    chargeBp: methodRate.fee_bp,
+    commission:
+      commissionMode === 'fixed'
+        ? {
+            mode: 'fixed' as const,
+            bp: 0,
+            fixedPoisha: String(headRate.commission_poisha ?? '0'),
+            base: profile.commission_base,
+          }
+        : { bp: headRate.commission_bp, base: profile.commission_base },
+    chargeBp: chargeMode === 'fixed' ? 0 : methodRate.fee_bp,
+    ...(chargeMode === 'fixed'
+      ? {
+          chargeMode: 'fixed' as const,
+          chargeFixedPoisha: String(methodRate.charge_poisha ?? '0'),
+        }
+      : {}),
     chargesBorneBy: methodRate.charges_borne_by,
     rounding: 'half_up',
   };

@@ -122,7 +122,12 @@
   let requiresPeriodMonth = $derived(
     selectedHead ? headRequiresPeriodMonth(selectedHead.kind) : false,
   );
-  let scheduledPoisha = $derived(selectedHeadRate ? BigInt(selectedHeadRate.amount_poisha) : 0n);
+  /** CLT-D-062: in fixed (manual) VAT mode, collected Gross = Base + VAT. */
+  function feeScheduledGross(rate: CachedFeeHeadRate): bigint {
+    const base = BigInt(rate.amount_poisha);
+    return rate.vat_mode === 'manual' ? base + BigInt(rate.vat_poisha) : base;
+  }
+  let scheduledPoisha = $derived(selectedHeadRate ? feeScheduledGross(selectedHeadRate) : 0n);
 
   function bdtFromPoisha(poisha: bigint): string {
     const taka = poisha / 100n;
@@ -132,7 +137,42 @@
 
   function applyHeadAmount(): void {
     if (!selectedHeadRate) return;
-    if (!feeAmountTouched) grossInput = bdtFromPoisha(BigInt(selectedHeadRate.amount_poisha));
+    if (!feeAmountTouched) grossInput = bdtFromPoisha(feeScheduledGross(selectedHeadRate));
+  }
+
+  function buildProfileSnapshot(
+    profile: CachedRateProfile,
+    methodRate: CachedRateProfile['method_rates'][string],
+  ): RateSnapshot {
+    const commissionMode = profile.commission_mode ?? 'percent';
+    const chargeMode = methodRate.charge_mode ?? 'percent';
+    return {
+      rateProfileId: profile.id,
+      version: profile.version,
+      engineVersion: 1,
+      vat: {
+        mode: profile.vat_mode,
+        bp: profile.vat_bp ?? 0,
+      },
+      commission:
+        commissionMode === 'fixed'
+          ? {
+              mode: 'fixed' as const,
+              bp: 0,
+              fixedPoisha: String(profile.commission_poisha ?? '0'),
+              base: profile.commission_base,
+            }
+          : { bp: profile.commission_bp, base: profile.commission_base },
+      chargeBp: chargeMode === 'fixed' ? 0 : methodRate.fee_bp,
+      ...(chargeMode === 'fixed'
+        ? {
+            chargeMode: 'fixed' as const,
+            chargeFixedPoisha: String(methodRate.charge_poisha ?? '0'),
+          }
+        : {}),
+      chargesBorneBy: methodRate.charges_borne_by,
+      rounding: 'half_up',
+    };
   }
 
   function handleStudentSelect(student: LocalStudent): void {
@@ -558,22 +598,7 @@
       }
     }
 
-    const snapshot: RateSnapshot = {
-      rateProfileId: activeProfile.id,
-      version: activeProfile.version,
-      engineVersion: 1,
-      vat: {
-        mode: activeProfile.vat_mode,
-        bp: activeProfile.vat_bp ?? 0,
-      },
-      commission: {
-        bp: activeProfile.commission_bp,
-        base: activeProfile.commission_base,
-      },
-      chargeBp: methodRate.fee_bp,
-      chargesBorneBy: methodRate.charges_borne_by,
-      rounding: 'half_up',
-    };
+    const snapshot: RateSnapshot = buildProfileSnapshot(activeProfile, methodRate);
 
     const isOverrideActive =
       activeProfile.vat_mode !== 'manual' && isVatOverridden && vatOverridePoisha !== undefined;
@@ -611,6 +636,16 @@
 
   let calculated = $derived(calculationState);
   let calculationError = $derived(calculationState.error);
+
+  // The snapshot shown on the receipt card follows the fee snapshot in fee mode and
+  // the profile snapshot otherwise, so fixed and percent rates both label correctly.
+  let displaySnapshot = $derived.by<RateSnapshot | null>(() => {
+    if (feeMode) return feeResolved?.snapshot ?? null;
+    if (!activeProfile || !selectedMethodId) return null;
+    const methodRate = activeProfile.method_rates[selectedMethodId];
+    if (!methodRate) return null;
+    return buildProfileSnapshot(activeProfile, methodRate);
+  });
 
   async function triggerDuplicateCheck() {
     if (customerName.trim() && grossPoisha > 0n && selectedMethodId) {
@@ -708,22 +743,7 @@
     const completeSnapshot: RateSnapshot =
       feeMode && feeResolved
         ? feeResolved.snapshot
-        : {
-            rateProfileId: activeProfile.id,
-            version: activeProfile.version,
-            engineVersion: 1,
-            vat: {
-              mode: activeProfile.vat_mode,
-              bp: activeProfile.vat_bp ?? 0,
-            },
-            commission: {
-              bp: activeProfile.commission_bp,
-              base: activeProfile.commission_base,
-            },
-            chargeBp: methodRate.fee_bp,
-            chargesBorneBy: methodRate.charges_borne_by,
-            rounding: 'half_up',
-          };
+        : buildProfileSnapshot(activeProfile, methodRate);
 
     const grossToSave = feeMode && feeResolved ? feeResolved.grossPoisha : grossPoisha;
 
@@ -1389,13 +1409,17 @@
                   chargesBorneBy={activeProfile?.method_rates[selectedMethodId]?.charges_borne_by ??
                     'business'}
                   methodName={currentMethod?.name ?? 'Method Charge'}
-                  vatMode={activeProfile?.vat_mode}
-                  vatBp={activeProfile?.vat_bp}
+                  vatMode={displaySnapshot?.vat.mode ?? activeProfile?.vat_mode}
+                  vatBp={displaySnapshot?.vat.bp ?? activeProfile?.vat_bp}
                   isVatOverridden={activeProfile?.vat_mode !== 'manual' &&
                     isVatOverridden &&
                     vatOverridePoisha !== undefined}
-                  commissionBp={activeProfile?.commission_bp}
-                  chargeBp={activeProfile?.method_rates[selectedMethodId]?.fee_bp}
+                  commissionBp={displaySnapshot?.commission.bp}
+                  commissionMode={displaySnapshot?.commission.mode}
+                  commissionFixedPoisha={displaySnapshot?.commission.fixedPoisha}
+                  chargeBp={displaySnapshot?.chargeBp}
+                  chargeMode={displaySnapshot?.chargeMode}
+                  chargeFixedPoisha={displaySnapshot?.chargeFixedPoisha}
                 />
               </div>
 

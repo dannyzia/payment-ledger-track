@@ -634,7 +634,8 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
   function draftBody(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return {
       effectiveFrom: '2027-01-01',
-      vat: { mode: 'manual' },
+      vat: { mode: 'manual', amountPoisha: '0' },
+      commission: { mode: 'percent', rateBp: 2000, base: 'gross_minus_vat' },
       methodRates: [{ payment_method_id: METHOD_ID, fee_bp: 115, charges_borne_by: 'business' }],
       feeHeadRates: [
         {
@@ -643,6 +644,9 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
           vat_mode: 'manual',
           vat_bp: 0,
           vat_poisha: '5000',
+          commission_mode: 'percent',
+          commission_bp: 1000,
+          commission_poisha: '0',
         },
       ],
       ...overrides,
@@ -670,10 +674,8 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it('returns 422 when stored commission plus VAT exceeds 10,000 basis points', async () => {
+  it('returns 422 when a head percent commission plus VAT exceeds 10,000 basis points', async () => {
     callerRole = 'admin';
-    // Stored head commission (franchisor-set) is 5000 bps; VAT adds 6000 bps.
-    tables.fee_head_rates = [{ ...baseHeadRate, commission_bp: 5000 }];
     const result = await call(
       draftPost,
       draftEvent({
@@ -685,6 +687,9 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
               vat_mode: 'percent_of_gross',
               vat_bp: 6000,
               vat_poisha: '0',
+              commission_mode: 'percent',
+              commission_bp: 4000,
+              commission_poisha: '0',
             },
           ],
         }),
@@ -737,18 +742,30 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
         vat_mode: 'manual',
         vat_bp: 0,
         vat_poisha: '5000',
+        commission_mode: 'percent',
         commission_bp: 1000,
+        commission_poisha: '0',
+      },
+    ]);
+    // Method charges carry dual-mode fields and per-method bearer.
+    expect(rpcCalls[0]?.args.p_method_rates).toEqual([
+      {
+        method_id: METHOD_ID,
+        charge_bp: 115,
+        charge_mode: 'percent',
+        charge_poisha: '0',
+        charges_borne_by: 'business',
       },
     ]);
   });
 
-  it('strips commission from center payloads and keeps stored commission unchanged', async () => {
+  it('lets a center edit its own commission (fixes the CLT-T-176 strip)', async () => {
     callerRole = 'admin';
     const result = await call(
       draftPost,
       draftEvent({
         body: draftBody({
-          commission: { rateBp: 9999, base: 'gross' },
+          commission: { mode: 'percent', rateBp: 5000, base: 'gross' },
           feeHeadRates: [
             {
               fee_head_id: FEE_HEAD_ID,
@@ -756,7 +773,9 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
               vat_mode: 'manual',
               vat_bp: 0,
               vat_poisha: '5000',
-              commission_bp: 9999,
+              commission_mode: 'percent',
+              commission_bp: 6000,
+              commission_poisha: '0',
             },
           ],
         }),
@@ -767,16 +786,133 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     const args = rpcCalls[0]?.args as {
       p_commission_bp?: number;
       p_commission_base?: string;
+      p_commission_mode?: string;
+      p_commission_poisha?: string;
       p_fee_head_rates?: Array<Record<string, unknown>>;
     };
-    // Stored profile commission (2000 bps, gross_minus_vat) and head commission (1000 bps)
-    // survive a tampered center payload.
-    expect(args.p_commission_bp).toBe(2000);
-    expect(args.p_commission_base).toBe('gross_minus_vat');
-    expect(args.p_fee_head_rates?.[0]?.commission_bp).toBe(1000);
+    expect(args.p_commission_bp).toBe(5000);
+    expect(args.p_commission_base).toBe('gross');
+    expect(args.p_commission_mode).toBe('percent');
+    expect(args.p_commission_poisha).toBe('0');
+    expect(args.p_fee_head_rates?.[0]?.commission_bp).toBe(6000);
   });
 
-  it('normalizes manual fee head vat_bp to 0 before calling the RPC', async () => {
+  it('saves fixed BDT profile commission, head commission and method charge', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          commission: { mode: 'fixed', amountPoisha: '15000', base: 'gross' },
+          methodRates: [
+            {
+              payment_method_id: METHOD_ID,
+              charge_mode: 'fixed',
+              fee_bp: 0,
+              charge_poisha: '2500',
+              charges_borne_by: 'customer',
+            },
+          ],
+          feeHeadRates: [
+            {
+              fee_head_id: FEE_HEAD_ID,
+              amount_poisha: '300000',
+              vat_mode: 'manual',
+              vat_bp: 0,
+              vat_poisha: '5000',
+              commission_mode: 'fixed',
+              commission_bp: 0,
+              commission_poisha: '8000',
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(rpcCalls[0]?.args).toMatchObject({
+      p_commission_mode: 'fixed',
+      p_commission_bp: 0,
+      p_commission_poisha: '15000',
+      p_method_rates: [
+        {
+          method_id: METHOD_ID,
+          charge_bp: 0,
+          charge_mode: 'fixed',
+          charge_poisha: '2500',
+          charges_borne_by: 'customer',
+        },
+      ],
+      p_fee_head_rates: [
+        {
+          fee_head_id: FEE_HEAD_ID,
+          amount_poisha: '300000',
+          vat_mode: 'manual',
+          vat_bp: 0,
+          vat_poisha: '5000',
+          commission_mode: 'fixed',
+          commission_bp: 0,
+          commission_poisha: '8000',
+        },
+      ],
+    });
+  });
+
+  it('rejects a profile commission that carries both percent and fixed amount', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          commission: { mode: 'fixed', rateBp: 500, amountPoisha: '15000' },
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(400);
+    expect(result.body).toMatchObject({ error: 'invalid_payload' });
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('rejects a percent commission that also carries a fixed amount', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          commission: { mode: 'percent', rateBp: 500, amountPoisha: '15000' },
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(400);
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('rejects a method charge that carries both percent and fixed amount', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          methodRates: [
+            {
+              payment_method_id: METHOD_ID,
+              charge_mode: 'fixed',
+              fee_bp: 115,
+              charge_poisha: '2500',
+              charges_borne_by: 'business',
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(400);
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('rejects a fee head that carries manual VAT with non-zero basis points', async () => {
     callerRole = 'admin';
     const result = await call(
       draftPost,
@@ -795,11 +931,34 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
       }),
     );
 
-    expect(result.status).toBe(200);
-    const args = rpcCalls[0]?.args as {
-      p_fee_head_rates?: Array<Record<string, unknown>>;
-    };
-    expect(args.p_fee_head_rates?.[0]?.vat_bp).toBe(0);
+    expect(result.status).toBe(400);
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('rejects a fee head commission that carries both percent and fixed amount', async () => {
+    callerRole = 'admin';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          feeHeadRates: [
+            {
+              fee_head_id: FEE_HEAD_ID,
+              amount_poisha: '300000',
+              vat_mode: 'manual',
+              vat_bp: 0,
+              vat_poisha: '5000',
+              commission_mode: 'fixed',
+              commission_bp: 1000,
+              commission_poisha: '8000',
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(400);
+    expect(rpcCalls).toEqual([]);
   });
 
   it('keeps the center isolated to the caller tenant', async () => {

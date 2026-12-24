@@ -56,10 +56,21 @@ export async function saveExpenseOffline(
     throw new Error('no_rate_profile_for_date');
   }
 
-  const chargeBp = profile.method_rates?.[input.methodId]?.fee_bp ?? 0;
+  const methodRate = profile.method_rates?.[input.methodId];
+  const chargeMode = methodRate?.charge_mode ?? 'percent';
+  const chargeBp = chargeMode === 'fixed' ? 0 : (methodRate?.fee_bp ?? 0);
   const amountPoisha = toBigInt(input.amountPoisha, 'amountPoisha');
   const vatPoisha = input.vatPoisha === undefined ? 0n : toBigInt(input.vatPoisha, 'vatPoisha');
-  const { chargePoisha, totalOutflowPoisha } = computeExpenseCharge(amountPoisha, chargeBp);
+  // CLT-D-062: a fixed method charge is an exact poisha amount; a percent charge
+  // keeps the half-up basis-point calculation.
+  const charged =
+    chargeMode === 'fixed'
+      ? (() => {
+          const fixed = toBigInt(methodRate?.charge_poisha ?? '0', 'charge_poisha');
+          return { chargePoisha: fixed, totalOutflowPoisha: amountPoisha + fixed };
+        })()
+      : computeExpenseCharge(amountPoisha, chargeBp);
+  const { chargePoisha, totalOutflowPoisha } = charged;
 
   const id = input.id ?? crypto.randomUUID();
   const now = new Date().toISOString();

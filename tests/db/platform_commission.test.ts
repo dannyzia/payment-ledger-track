@@ -108,9 +108,41 @@ describe('Platform-seat commission control', () => {
     return res.rows[0]!.id;
   }
 
+  async function setFixedCommission(
+    options: {
+      actor?: string;
+      commissionPoisha?: string;
+      headCommissions?: Array<{
+        fee_head_id: string;
+        commission_mode: 'fixed' | 'percent';
+        commission_bp: number;
+        commission_poisha: string;
+      }> | null;
+    } = {},
+  ): Promise<string> {
+    const res = await pool.query<{ id: string }>(
+      `select rpc_create_center_commission_draft(
+         $1::uuid, $2::uuid, $3::int, $4::text, $5::jsonb, $6::date, $7::text, $8::bigint
+       ) as id`,
+      [
+        options.actor ?? SUPER,
+        C,
+        0,
+        null,
+        options.headCommissions === undefined ? null : JSON.stringify(options.headCommissions),
+        null,
+        'fixed',
+        options.commissionPoisha ?? '25000',
+      ],
+    );
+    return res.rows[0]!.id;
+  }
+
   async function profileRow(id: string) {
     const res = await pool.query(
-      'select id, version, status, commission_bp, commission_base from rate_profiles where id = $1',
+      `select id, version, status, commission_bp, commission_base,
+              commission_mode, commission_poisha::text
+         from rate_profiles where id = $1`,
       [id],
     );
     return res.rows[0] as
@@ -120,6 +152,8 @@ describe('Platform-seat commission control', () => {
           status: string;
           commission_bp: number;
           commission_base: string;
+          commission_mode: string;
+          commission_poisha: string;
         }
       | undefined;
   }
@@ -196,6 +230,61 @@ describe('Platform-seat commission control', () => {
     );
     expect(headRates.rows).toEqual([
       { fee_head_id: FEE_HEAD_TUITION, amount_poisha: '500000', commission_bp: 4500 },
+    ]);
+  });
+
+  it('clones the published profile into a draft with a fixed BDT commission (CLT-T-193)', async () => {
+    const draftId = await setFixedCommission({ commissionPoisha: '25000' });
+
+    expect(await profileRow(draftId)).toMatchObject({
+      status: 'draft',
+      commission_mode: 'fixed',
+      commission_poisha: '25000',
+      commission_bp: 0,
+    });
+    // Published row is untouched.
+    expect(await profileRow(PROFILE_V1)).toMatchObject({
+      status: 'published',
+      commission_bp: 4200,
+    });
+  });
+
+  it('refuses a fixed commission that also carries basis points', async () => {
+    const res = await pool
+      .query(
+        `select rpc_create_center_commission_draft(
+           $1::uuid, $2::uuid, $3::int, $4::text, $5::jsonb, $6::date, $7::text, $8::bigint
+         ) as id`,
+        [SUPER, C, 500, null, null, null, 'fixed', '25000'],
+      )
+      .then(
+        () => null,
+        (error: Error) => error,
+      );
+    expect(res).toBeInstanceOf(Error);
+    expect((res as Error).message).toMatch(/422 commission_mode_conflict/);
+  });
+
+  it('applies a fixed per-head commission override to the draft', async () => {
+    const draftId = await setFixedCommission({
+      commissionPoisha: '25000',
+      headCommissions: [
+        {
+          fee_head_id: FEE_HEAD_TUITION,
+          commission_mode: 'fixed',
+          commission_bp: 0,
+          commission_poisha: '12000',
+        },
+      ],
+    });
+
+    const headRates = await pool.query(
+      `select commission_mode, commission_bp, commission_poisha::text
+         from fee_head_rates where rate_profile_id = $1`,
+      [draftId],
+    );
+    expect(headRates.rows).toEqual([
+      { commission_mode: 'fixed', commission_bp: 0, commission_poisha: '12000' },
     ]);
   });
 
