@@ -68,14 +68,17 @@ alter table expense_entries add constraint chk_expense_charge_math check (
 );
 
 -- Backfill per-method bearer from the parent profile once. No entry row is touched.
--- Published profile rates are normally immutable, so the draft/publish lock is
--- paused only for this one-time data backfill.
+-- Published profile rates are normally immutable, and archived or suspended centers
+-- keep historical method_rates rows, so both guards are paused only for this one-time
+-- data backfill and restored before the migration commits.
 alter table method_rates disable trigger trg_method_rates_draft_publish_lock;
+alter table method_rates disable trigger trg_method_rates_center_writable;
 update method_rates mr
 set charges_borne_by = rp.charges_borne_by
 from rate_profiles rp
 where rp.id = mr.rate_profile_id
   and rp.center_id = mr.center_id;
+alter table method_rates enable trigger trg_method_rates_center_writable;
 alter table method_rates enable trigger trg_method_rates_draft_publish_lock;
 
 -- 2. Seed trigger carries the new columns into new drafts -------------------
