@@ -701,7 +701,7 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     expect(rpcCalls).toEqual([]);
   });
 
-  it('returns 422 when fixed manual VAT plus stored deductions exceeds the head amount', async () => {
+  it('returns 422 when a fixed commission exceeds the base amount in manual VAT mode', async () => {
     callerRole = 'owner';
     const result = await call(
       draftPost,
@@ -713,7 +713,10 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
               amount_poisha: '300000',
               vat_mode: 'manual',
               vat_bp: 0,
-              vat_poisha: '299000',
+              vat_poisha: '5000',
+              commission_mode: 'fixed',
+              commission_bp: 0,
+              commission_poisha: '300001',
             },
           ],
         }),
@@ -723,6 +726,77 @@ describe('POST /api/v1/admin/rates/draft — m6 and m7', () => {
     expect(result.status).toBe(422);
     expect(result.body).toMatchObject({ error: 'deductions_exceed_100_percent' });
     expect(rpcCalls).toEqual([]);
+  });
+
+  it('returns 422 when a fixed business method charge exceeds the head amount', async () => {
+    callerRole = 'owner';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          methodRates: [
+            {
+              payment_method_id: METHOD_ID,
+              charge_mode: 'fixed',
+              fee_bp: 0,
+              charge_poisha: '300001',
+              charges_borne_by: 'business',
+            },
+          ],
+          feeHeadRates: [
+            {
+              fee_head_id: FEE_HEAD_ID,
+              amount_poisha: '300000',
+              vat_mode: 'manual',
+              vat_bp: 0,
+              vat_poisha: '5000',
+              commission_mode: 'percent',
+              commission_bp: 0,
+              commission_poisha: '0',
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(422);
+    expect(result.body).toMatchObject({ error: 'deductions_exceed_100_percent' });
+    expect(rpcCalls).toEqual([]);
+  });
+
+  it('accepts a fixed customer-borne method charge larger than the head amount', async () => {
+    callerRole = 'owner';
+    const result = await call(
+      draftPost,
+      draftEvent({
+        body: draftBody({
+          methodRates: [
+            {
+              payment_method_id: METHOD_ID,
+              charge_mode: 'fixed',
+              fee_bp: 0,
+              charge_poisha: '500000',
+              charges_borne_by: 'customer',
+            },
+          ],
+          feeHeadRates: [
+            {
+              fee_head_id: FEE_HEAD_ID,
+              amount_poisha: '300000',
+              vat_mode: 'manual',
+              vat_bp: 0,
+              vat_poisha: '5000',
+              commission_mode: 'percent',
+              commission_bp: 0,
+              commission_poisha: '0',
+            },
+          ],
+        }),
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(rpcCalls).toHaveLength(1);
   });
 
   it('passes fee head poisha to the RPC as decimal strings, never floats', async () => {

@@ -1,6 +1,7 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { z } from 'zod';
-import { mulBp } from '@clt/calc';
+import { calculateEntry, DeductionsExceedGrossError } from '@clt/calc';
+import { resolveFeeSnapshot } from '$lib/fees/fee-snapshot';
 import { getCallerContext, requireRole } from '$lib/server/auth';
 import { getServiceSupabase } from '$lib/server/supabase';
 import { looseFrom } from '$lib/server/loose-db';
@@ -154,13 +155,6 @@ const commissionSchema = z
           code: z.ZodIssueCode.custom,
           path: ['amountPoisha'],
           message: 'Percent commission mode must carry zero amountPoisha',
-        });
-      }
-      if (value.amountPoisha !== undefined && value.amountPoisha !== '0') {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['amountPoisha'],
-          message: 'Percent commission mode must not carry a fixed amount',
         });
       }
     }
@@ -370,7 +364,10 @@ export const POST: RequestHandler = async (event) => {
     return deductionsExceeded();
   }
 
-  // Every fee-head row carries its own dual-mode VAT and commission.
+  // Every fee-head row carries its own dual-mode VAT and commission. The calc
+  // engine applies the same snapshot resolution and per-entry deduction guard
+  // as the entry save path, so percent and fixed components are checked
+  // together against every method rate.
   for (const row of parsed.data.feeHeadRates ?? []) {
     const rowCommissionBp = row.commission_mode === 'fixed' ? 0 : row.commission_bp;
     const rowVatBp = row.vat_mode === 'manual' ? 0 : row.vat_bp;
@@ -378,21 +375,44 @@ export const POST: RequestHandler = async (event) => {
       return deductionsExceeded();
     }
 
-    if (row.vat_mode === 'manual') {
-      const amount = BigInt(row.amount_poisha);
-      const manualVat = BigInt(row.vat_poisha);
-      if (manualVat > amount) {
-        return deductionsExceeded();
-      }
-      if (amount > 0n) {
-        const commission =
-          row.commission_mode === 'fixed'
-            ? BigInt(row.commission_poisha)
-            : mulBp(amount, row.commission_bp);
-        const charge = mulBp(amount, maxCharge);
-        if (manualVat + commission + charge > amount) {
+    for (const method of parsed.data.methodRates) {
+      const resolved = resolveFeeSnapshot({
+        profile: {
+          id: parsed.data.draftId ?? '00000000-0000-0000-0000-000000000000',
+          version: 0,
+          commission_base: commissionBase,
+        },
+        headRate: {
+          fee_head_id: row.fee_head_id,
+          amount_poisha: row.amount_poisha,
+          vat_mode: row.vat_mode,
+          vat_bp: rowVatBp,
+          vat_poisha: row.vat_poisha,
+          commission_bp: rowCommissionBp,
+          commission_mode: row.commission_mode,
+          commission_poisha: row.commission_poisha,
+        },
+        methodRate: {
+          fee_bp: method.fee_bp,
+          charge_mode: method.charge_mode,
+          charge_poisha: method.charge_poisha,
+          charges_borne_by: method.charges_borne_by,
+        },
+      });
+
+      if (resolved.grossPoisha <= 0n) continue;
+
+      try {
+        calculateEntry({
+          grossPoisha: resolved.grossPoisha,
+          snapshot: resolved.snapshot,
+          vatInputPoisha: resolved.vatInputPoisha,
+        });
+      } catch (error) {
+        if (error instanceof DeductionsExceedGrossError) {
           return deductionsExceeded();
         }
+        throw error;
       }
     }
   }
