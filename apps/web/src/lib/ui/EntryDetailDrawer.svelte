@@ -291,11 +291,18 @@
               </div>
               <div>
                 Commission: <span class="text-[var(--ink)]"
-                  >{entry.snapshot.commission.bp / 100}% ({entry.snapshot.commission.base})</span
+                  >{entry.snapshot.commission.mode === 'fixed'
+                    ? `fixed ${formatPoishaToBdt(BigInt(entry.snapshot.commission.fixedPoisha ?? '0'))}`
+                    : `${entry.snapshot.commission.bp / 100}%`} ({entry.snapshot.commission
+                    .base})</span
                 >
               </div>
               <div>
-                Method Fee: <span class="text-[var(--ink)]">{entry.snapshot.chargeBp / 100}%</span>
+                Method Fee: <span class="text-[var(--ink)]"
+                  >{entry.snapshot.chargeMode === 'fixed'
+                    ? `fixed ${formatPoishaToBdt(BigInt(entry.snapshot.chargeFixedPoisha ?? '0'))}`
+                    : `${entry.snapshot.chargeBp / 100}%`}</span
+                >
               </div>
               <div>
                 Borne By: <span class="text-[var(--ink)] capitalize"

@@ -203,6 +203,8 @@
 
     // 2. Build canonical RateSnapshot (@clt/calc schema) and re-calculate entry amounts
     const methodRate = profile.method_rates?.[localEntry.method_id];
+    const commissionMode = profile.commission_mode ?? 'percent';
+    const chargeMode = methodRate?.charge_mode ?? 'percent';
     const snapshot: RateSnapshot = {
       rateProfileId: profile.id,
       version: profile.version,
@@ -211,11 +213,22 @@
         mode: profile.vat_mode,
         bp: profile.vat_bp,
       },
-      commission: {
-        bp: profile.commission_bp,
-        base: profile.commission_base ?? 'gross_minus_vat',
-      },
-      chargeBp: methodRate?.fee_bp ?? 0,
+      commission:
+        commissionMode === 'fixed'
+          ? {
+              mode: 'fixed' as const,
+              bp: 0,
+              fixedPoisha: String(profile.commission_poisha ?? '0'),
+              base: profile.commission_base ?? 'gross_minus_vat',
+            }
+          : { bp: profile.commission_bp, base: profile.commission_base ?? 'gross_minus_vat' },
+      chargeBp: chargeMode === 'fixed' ? 0 : (methodRate?.fee_bp ?? 0),
+      ...(chargeMode === 'fixed'
+        ? {
+            chargeMode: 'fixed' as const,
+            chargeFixedPoisha: String(methodRate?.charge_poisha ?? '0'),
+          }
+        : {}),
       chargesBorneBy: methodRate?.charges_borne_by ?? profile.charges_borne_by ?? 'business',
       rounding: 'half_up',
     };

@@ -64,11 +64,15 @@ export const GET: RequestHandler = async (event) => {
     vat_bp: number;
     vat_poisha: string | number;
     commission_bp: number;
+    commission_mode?: string | null;
+    commission_poisha?: string | number | null;
   };
   let rates: RateRow[] = [];
   if (profile) {
     const { data: rateData } = await looseFrom(supabase, 'fee_head_rates')
-      .select('fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp')
+      .select(
+        'fee_head_id, amount_poisha, vat_mode, vat_bp, vat_poisha, commission_bp, commission_mode, commission_poisha',
+      )
       .eq('center_id', centerId)
       .eq('rate_profile_id', profile.id);
     rates = (rateData ?? []) as RateRow[];
@@ -90,6 +94,8 @@ export const GET: RequestHandler = async (event) => {
               vat_bp: row.vat_bp,
               vat_poisha: String(row.vat_poisha),
               commission_bp: row.commission_bp,
+              commission_mode: row.commission_mode === 'fixed' ? 'fixed' : 'percent',
+              commission_poisha: String(row.commission_poisha ?? '0'),
             })),
           }
         : null,

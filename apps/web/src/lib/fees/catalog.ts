@@ -22,6 +22,8 @@ export interface CatalogResponse {
       vat_bp: number;
       vat_poisha: string;
       commission_bp: number;
+      commission_mode?: 'percent' | 'fixed';
+      commission_poisha?: string;
     }>;
   } | null;
 }
@@ -56,6 +58,8 @@ export async function storeCatalog(data: CatalogResponse): Promise<boolean> {
       vat_bp: rate.vat_bp,
       vat_poisha: String(rate.vat_poisha),
       commission_bp: rate.commission_bp,
+      commission_mode: rate.commission_mode === 'fixed' ? 'fixed' : 'percent',
+      commission_poisha: String(rate.commission_poisha ?? '0'),
     }));
     if (rows.length > 0) await db.feeHeadRates.bulkPut(rows);
   }

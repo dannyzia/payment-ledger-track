@@ -79,11 +79,22 @@ export interface CachedRateProfile {
   effective_from: string; // YYYY-MM-DD
   vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
   vat_bp: number;
+  vat_poisha?: string | undefined;
   commission_bp: number;
+  commission_mode?: 'percent' | 'fixed' | undefined;
+  commission_poisha?: string | undefined;
   commission_base: 'gross_minus_vat' | 'gross';
   charges_borne_by?: 'business' | 'customer' | undefined;
   note?: string | undefined;
-  method_rates: Record<string, { fee_bp: number; charges_borne_by: 'business' | 'customer' }>;
+  method_rates: Record<
+    string,
+    {
+      fee_bp: number;
+      charge_mode?: 'percent' | 'fixed' | undefined;
+      charge_poisha?: string | undefined;
+      charges_borne_by: 'business' | 'customer';
+    }
+  >;
 }
 
 export interface CachedPaymentMethod {
@@ -388,6 +399,8 @@ export interface CachedFeeHeadRate {
   vat_bp: number;
   vat_poisha: string;
   commission_bp: number;
+  commission_mode?: 'percent' | 'fixed' | undefined;
+  commission_poisha?: string | undefined;
 }
 
 /**

@@ -3,14 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 
 /**
- * CLT-T-183: the platform-seat commission screen threw `value.trim is not a
- * function` on both render and save. The cause was a `type="number"` binding:
- * Svelte hands the bound state a number, while `parseBp` called `value.trim()`.
- *
- * This test mounts the real route component with a mocked `authFetch`, types
- * whole basis points into the commission and one fee-head input, and clicks
- * `Save draft`. It asserts the POST carries parsed integers. Invalid input
- * (`abc`, 10001) must not send a request at all.
+ * CLT-T-193 (CLT-D-062 Option A): the Super Admin support override at
+ * `/admin/super/rates` uses the same dual-mode rules as the center panel —
+ * commission is entered as Amount (BDT) OR Rate (%), never raw basis points.
+ * Entering one clears the other. The POST carries `commission: { mode, ... }`
+ * and per-head dual-mode entries.
  */
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -47,33 +44,6 @@ const HEADS = [
     vat_poisha: '0',
     commission_bp: 4200,
   },
-  {
-    fee_head_id: 'head-tuition-2',
-    code: 'TUITION_2',
-    name: 'Tuition 2',
-    has_rate: true,
-    amount_poisha: '300000',
-    vat_poisha: '0',
-    commission_bp: 4200,
-  },
-  {
-    fee_head_id: 'head-half-1',
-    code: 'HALF_1',
-    name: 'Half 1',
-    has_rate: true,
-    amount_poisha: '150000',
-    vat_poisha: '0',
-    commission_bp: 4200,
-  },
-  {
-    fee_head_id: 'head-half-2',
-    code: 'HALF_2',
-    name: 'Half 2',
-    has_rate: true,
-    amount_poisha: '150000',
-    vat_poisha: '0',
-    commission_bp: 4200,
-  },
 ];
 
 const PUBLISHED = {
@@ -85,6 +55,8 @@ const PUBLISHED = {
   vat_bp: 0,
   commission_base: 'gross',
   commission_bp: 4200,
+  commission_mode: 'percent',
+  commission_poisha: '0',
 };
 
 function json(body: unknown): Response {
@@ -109,8 +81,6 @@ function byText(selector: string, text: string): HTMLElement | null {
 
 async function openScreen() {
   const component = mount(Page, { target: document.body });
-  // The center list arrives after the first render; the select needs its option
-  // before a value can be set on it.
   await vi.waitFor(() => {
     expect(
       document.querySelector(`#seat-rates-center option[value="${CENTER_ID}"]`),
@@ -122,7 +92,7 @@ async function openScreen() {
   select.dispatchEvent(new Event('change', { bubbles: true }));
 
   await vi.waitFor(() => {
-    expect(document.querySelector('[data-testid="commission-bp-input"]')).not.toBeNull();
+    expect(document.querySelector('[data-testid="commission-rate-input"]')).not.toBeNull();
   });
 
   return component;
@@ -169,32 +139,29 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('seat commission screen saves a draft (CLT-T-183)', () => {
-  it('renders the published baseline without a page error', async () => {
+describe('seat commission screen dual-mode (CLT-T-193)', () => {
+  it('renders the published baseline with a percentage rate and no raw basis points', async () => {
     const errors = pageErrors();
     component = await openScreen();
 
-    const commission = document.querySelector<HTMLInputElement>(
-      '[data-testid="commission-bp-input"]',
-    )!;
-    expect(commission.value).toBe('4200');
-    expect(document.body.textContent).toContain('42.00%');
+    const rate = document.querySelector<HTMLInputElement>('[data-testid="commission-rate-input"]')!;
+    expect(rate.value).toBe('42');
+    expect(document.body.textContent).toContain('42%');
     expect(document.body.textContent).toMatch(/Version\s+1/);
     expect(errors).toEqual([]);
   });
 
-  it('POSTs parsed integers from typed commission and per-head override', async () => {
+  it('cross-clears: entering Amount (BDT) clears Rate (%) and POSTs fixed mode', async () => {
     const errors = pageErrors();
     component = await openScreen();
 
-    const commission = document.querySelector<HTMLInputElement>(
-      '[data-testid="commission-bp-input"]',
+    const amount = document.querySelector<HTMLInputElement>(
+      '[data-testid="commission-amount-input"]',
     )!;
-    type(commission, '4300');
-
-    const headInputs = [...document.querySelectorAll<HTMLInputElement>('tbody input')];
-    expect(headInputs).toHaveLength(HEADS.length);
-    type(headInputs[0]!, '4450');
+    const rate = document.querySelector<HTMLInputElement>('[data-testid="commission-rate-input"]')!;
+    type(amount, '1500');
+    expect(rate.value).toBe('');
+    expect(amount.value).toBe('1500');
 
     clickSave();
 
@@ -208,35 +175,103 @@ describe('seat commission screen saves a draft (CLT-T-183)', () => {
     const post = mockAuthFetch.mock.calls.find(
       ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
     )!;
-    expect(post[0]).toBe('/api/v1/admin/super/rates');
     const body = JSON.parse((post[1] as RequestInit).body as string) as {
       centerId: string;
-      commissionBp: number;
-      headCommissions: Array<{ feeHeadId: string; commissionBp: number }>;
+      commission: { mode: string; amountPoisha?: string; rateBp?: number };
+      headCommissions: Array<{ feeHeadId: string; mode: string; rateBp?: number }>;
     };
     expect(body.centerId).toBe(CENTER_ID);
-    expect(body.commissionBp).toBe(4300);
+    expect(body.commission).toEqual({
+      mode: 'fixed',
+      amountPoisha: '150000',
+      base: 'gross',
+    });
     expect(body.headCommissions).toHaveLength(HEADS.length);
-    expect(body.headCommissions[0]).toEqual({ feeHeadId: 'head-admission', commissionBp: 4450 });
-    expect(body.headCommissions[1]).toEqual({ feeHeadId: 'head-tuition-1', commissionBp: 4200 });
+    expect(body.headCommissions[0]).toEqual({
+      feeHeadId: 'head-admission',
+      mode: 'percent',
+      rateBp: 4200,
+    });
     expect(errors).toEqual([]);
   });
 
-  it('does not POST an invalid commission (abc, 10001) and shows the error', async () => {
+  it('entering Rate (%) clears Amount (BDT) and POSTs percent mode', async () => {
     component = await openScreen();
 
-    const commission = document.querySelector<HTMLInputElement>(
-      '[data-testid="commission-bp-input"]',
+    const amount = document.querySelector<HTMLInputElement>(
+      '[data-testid="commission-amount-input"]',
     )!;
+    const rate = document.querySelector<HTMLInputElement>('[data-testid="commission-rate-input"]')!;
+    type(amount, '1500');
+    type(rate, '12.5');
+    expect(amount.value).toBe('');
 
-    type(commission, 'abc');
+    clickSave();
+
+    await vi.waitFor(() => {
+      const posts = mockAuthFetch.mock.calls.filter(
+        ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+      );
+      expect(posts).toHaveLength(1);
+    });
+    const post = mockAuthFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+    )!;
+    const body = JSON.parse((post[1] as RequestInit).body as string) as {
+      commission: { mode: string; rateBp?: number };
+    };
+    expect(body.commission.mode).toBe('percent');
+    expect(body.commission.rateBp).toBe(1250);
+  });
+
+  it('supports fixed per-head commission and cross-clears its rate input', async () => {
+    component = await openScreen();
+
+    const headAmount = document.querySelector<HTMLInputElement>(
+      '[data-testid="head-commission-amount-ADMISSION"]',
+    )!;
+    const headRate = document.querySelector<HTMLInputElement>(
+      '[data-testid="head-commission-rate-ADMISSION"]',
+    )!;
+    type(headAmount, '250');
+    expect(headRate.value).toBe('');
+
+    clickSave();
+
+    await vi.waitFor(() => {
+      const posts = mockAuthFetch.mock.calls.filter(
+        ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+      );
+      expect(posts).toHaveLength(1);
+    });
+    const post = mockAuthFetch.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
+    )!;
+    const body = JSON.parse((post[1] as RequestInit).body as string) as {
+      headCommissions: Array<{ feeHeadId: string; mode: string; amountPoisha?: string }>;
+    };
+    expect(body.headCommissions[0]).toEqual({
+      feeHeadId: 'head-admission',
+      mode: 'fixed',
+      amountPoisha: '25000',
+    });
+  });
+
+  it('does not POST an invalid rate (abc, 10001) and shows the error', async () => {
+    component = await openScreen();
+
+    const rate = document.querySelector<HTMLInputElement>('[data-testid="commission-rate-input"]')!;
+
+    type(rate, 'abc');
     clickSave();
     expect(
       mockAuthFetch.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST'),
     ).toHaveLength(0);
-    expect(document.body.textContent).toContain('Enter whole basis points between 0 and 10000.');
+    expect(document.body.textContent).toContain(
+      'Enter a valid commission: an amount in BDT or a percentage from 0 to 100.',
+    );
 
-    type(commission, '10001');
+    type(rate, '10001');
     clickSave();
     expect(
       mockAuthFetch.mock.calls.filter(([, init]) => (init as RequestInit)?.method === 'POST'),

@@ -98,6 +98,46 @@ describe('resolveFeeSnapshot', () => {
     expect(snapshot.commission.base).toBe('gross');
   });
 
+  it('fixed (manual) VAT mode makes Gross = Base + VAT', () => {
+    const { grossPoisha, vatInputPoisha } = resolveFeeSnapshot({
+      profile: PROFILE,
+      headRate: rate({ amount_poisha: '250000', vat_mode: 'manual', vat_poisha: '37500' }),
+      methodRate: BKASH,
+    });
+    expect(grossPoisha).toBe(287500n);
+    expect(vatInputPoisha).toBe(37500n);
+  });
+
+  it('keeps a fixed commission in poisha in the snapshot', () => {
+    const { snapshot } = resolveFeeSnapshot({
+      profile: PROFILE,
+      headRate: rate({ commission_mode: 'fixed', commission_bp: 0, commission_poisha: '5000' }),
+      methodRate: BKASH,
+    });
+    expect(snapshot.commission).toEqual({
+      mode: 'fixed',
+      bp: 0,
+      fixedPoisha: '5000',
+      base: 'gross_minus_vat',
+    });
+  });
+
+  it('keeps a fixed method charge in poisha in the snapshot', () => {
+    const { snapshot } = resolveFeeSnapshot({
+      profile: PROFILE,
+      headRate: rate(),
+      methodRate: {
+        fee_bp: 0,
+        charge_mode: 'fixed',
+        charge_poisha: '2500',
+        charges_borne_by: 'business',
+      },
+    });
+    expect(snapshot.chargeBp).toBe(0);
+    expect(snapshot.chargeMode).toBe('fixed');
+    expect(snapshot.chargeFixedPoisha).toBe('2500');
+  });
+
   it('asks for a period month on tuition and half heads only', () => {
     expect(headRequiresPeriodMonth('tuition')).toBe(true);
     expect(headRequiresPeriodMonth('half')).toBe(true);

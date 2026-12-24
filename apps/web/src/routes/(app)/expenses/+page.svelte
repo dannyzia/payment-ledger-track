@@ -177,10 +177,19 @@
       );
     return candidates[0] ?? null;
   });
-  const previewChargeBp = $derived(applicableProfile?.method_rates?.[methodId]?.fee_bp ?? 0);
-  const preview = $derived(
-    parsedAmount !== null ? computeExpenseCharge(parsedAmount, previewChargeBp) : null,
+  const previewMethodRate = $derived(applicableProfile?.method_rates?.[methodId]);
+  const previewChargeMode = $derived(previewMethodRate?.charge_mode ?? 'percent');
+  const previewChargeBp = $derived(
+    previewChargeMode === 'fixed' ? 0 : (previewMethodRate?.fee_bp ?? 0),
   );
+  const preview = $derived.by(() => {
+    if (parsedAmount === null) return null;
+    if (previewChargeMode === 'fixed') {
+      const fixed = BigInt(previewMethodRate?.charge_poisha ?? '0');
+      return { chargePoisha: fixed, totalOutflowPoisha: parsedAmount + fixed };
+    }
+    return computeExpenseCharge(parsedAmount, previewChargeBp);
+  });
 
   async function submitExpense() {
     formError = '';

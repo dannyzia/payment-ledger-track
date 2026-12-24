@@ -1,7 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { formatPoishaToBdt } from '@clt/shared';
+  import {
+    formatPoishaToBdt,
+    parseBdtToPoisha,
+    parsePercentToBp,
+    formatBpToPercent,
+  } from '@clt/shared';
   import { hasCapability } from '$lib/capabilities';
   import { session } from '$lib/auth/session.svelte';
   import { authFetch } from '$lib/api/client';
@@ -13,13 +18,13 @@
   import CouponHead from '$lib/ui/CouponHead.svelte';
 
   /**
-   * CLT-T-180 (CLT-D-061) — the franchisor sets commission.
+   * CLT-T-180 / CLT-T-193 (CLT-D-062 Option A) — optional Super Admin support override.
    *
-   * Center admins edit Base and VAT amounts on their own rate panel; commission is set
-   * here, by the platform seat, as integer basis points per rate profile and per fee
-   * head. Saving writes a draft through `/api/v1/admin/super/rates`; publishing is a
-   * second, explicit step. A published profile is never edited in place: the draft
-   * becomes the next version.
+   * Every center owns its own commission on /admin/rates. This screen stays as an
+   * optional platform support override with the same dual-mode rules: commission is
+   * entered as an amount in BDT OR a percentage (one clears the other), never raw
+   * basis points. Saving writes a draft through `/api/v1/admin/super/rates`;
+   * publishing is a second, explicit step.
    */
 
   interface CenterOption {
@@ -38,6 +43,8 @@
     vat_bp: number;
     commission_base: 'gross_minus_vat' | 'gross';
     commission_bp: number;
+    commission_mode?: 'percent' | 'fixed';
+    commission_poisha?: string;
   }
 
   interface HeadRow {
@@ -48,6 +55,8 @@
     amount_poisha: string | null;
     vat_poisha: string | null;
     commission_bp: number | null;
+    commission_mode?: 'percent' | 'fixed';
+    commission_poisha?: string | null;
   }
 
   const labels = messages.seatRates;
@@ -58,8 +67,11 @@
   let published = $state<ProfileSummary | null>(null);
   let draft = $state<ProfileSummary | null>(null);
   let heads = $state<HeadRow[]>([]);
-  let headBp = $state<Record<string, string>>({});
-  let commissionBp = $state('');
+  let commissionAmount = $state('0.00');
+  let commissionRate = $state('');
+  let commissionBase = $state<'gross_minus_vat' | 'gross'>('gross_minus_vat');
+  let headAmounts = $state<Record<string, string>>({});
+  let headRates = $state<Record<string, string>>({});
   let loading = $state(false);
   let saving = $state(false);
   let publishing = $state(false);
@@ -70,9 +82,30 @@
   const activeProfile = $derived(published);
   const profileForHeads = $derived(draft ?? published);
 
-  function pctText(bp: number | null): string {
-    if (bp === null) return '—';
-    return `${(bp / 100).toFixed(2)}%`;
+  function tryMoney(value: string): bigint | null {
+    const clean = value.replace(/৳/g, '').replace(/,/g, '').trim();
+    if (!clean) return null;
+    try {
+      const amount = parseBdtToPoisha(clean);
+      return amount >= 0n ? amount : null;
+    } catch {
+      return null;
+    }
+  }
+  function tryPct(value: string): number | null {
+    const clean = value.trim();
+    if (!clean) return null;
+    try {
+      return parsePercentToBp(clean);
+    } catch {
+      return null;
+    }
+  }
+  function commissionLabel(profile: ProfileSummary): string {
+    if ((profile.commission_mode ?? 'percent') === 'fixed') {
+      return formatPoishaToBdt(BigInt(profile.commission_poisha ?? '0'));
+    }
+    return `${formatBpToPercent(profile.commission_bp)}%`;
   }
 
   async function ensureOk(res: Response): Promise<boolean> {
@@ -118,9 +151,29 @@
       draft = body.draft ?? null;
       heads = body.feeHeads ?? [];
       const source = draft ?? published;
-      commissionBp = String(source?.commission_bp ?? 0);
-      headBp = Object.fromEntries(
-        heads.map((head) => [head.fee_head_id, String(head.commission_bp ?? 0)]),
+      commissionBase = source?.commission_base ?? 'gross_minus_vat';
+      if ((source?.commission_mode ?? 'percent') === 'fixed') {
+        commissionRate = '';
+        commissionAmount = formatPoishaToBdt(BigInt(source?.commission_poisha ?? '0'));
+      } else {
+        commissionAmount = '';
+        commissionRate = source ? formatBpToPercent(source.commission_bp) : '0';
+      }
+      headAmounts = Object.fromEntries(
+        heads.map((head) => [
+          head.fee_head_id,
+          (head.commission_mode ?? 'percent') === 'fixed'
+            ? formatPoishaToBdt(BigInt(head.commission_poisha ?? '0'))
+            : '0.00',
+        ]),
+      );
+      headRates = Object.fromEntries(
+        heads.map((head) => [
+          head.fee_head_id,
+          (head.commission_mode ?? 'percent') === 'percent'
+            ? formatBpToPercent(head.commission_bp ?? 0)
+            : '',
+        ]),
       );
     } catch (e) {
       errorMessage = adminFetchError(e);
@@ -129,39 +182,45 @@
     }
   }
 
-  /**
-   * Whole basis points only: "4200", never "42.00" or "0.42" (Rule 2, Rule 11).
-   *
-   * CLT-T-183: `value` is typed `unknown` and normalised with `String()` because a
-   * `type="number"` binding hands Svelte-built inputs a number, and the old
-   * `value.trim()` threw `value.trim is not a function` on both save and render.
-   * The inputs are text inputs with a numeric inputmode, so the bound state is a
-   * string as well; this is the second layer of defence.
-   */
-  function parseBp(value: unknown): number | null {
-    const trimmed = String(value ?? '').trim();
-    if (!/^\d{1,5}$/.test(trimmed)) return null;
-    const bp = Number(trimmed);
-    return bp >= 0 && bp <= 10000 ? bp : null;
-  }
-
   async function saveDraft(): Promise<void> {
     errorMessage = '';
     actionMessage = '';
-    const bp = parseBp(commissionBp);
-    if (bp === null) {
+    const profileIsFixed = commissionRate.trim() === '';
+    const profileBp = profileIsFixed ? 0 : tryPct(commissionRate);
+    const profilePoisha = profileIsFixed ? tryMoney(commissionAmount) : null;
+    if ((profileIsFixed && profilePoisha === null) || (!profileIsFixed && profileBp === null)) {
       errorMessage = labels.invalidCommission;
       return;
     }
 
-    const headCommissions: Array<{ feeHeadId: string; commissionBp: number }> = [];
+    const headCommissions: Array<Record<string, unknown>> = [];
     for (const head of heads) {
-      const headValue = parseBp(headBp[head.fee_head_id] ?? '');
-      if (headValue === null) {
-        errorMessage = labels.invalidCommission;
-        return;
+      const rateInput = headRates[head.fee_head_id] ?? '';
+      const amountInput = headAmounts[head.fee_head_id] ?? '';
+      const isFixed = rateInput.trim() === '';
+      if (isFixed) {
+        const amount = tryMoney(amountInput);
+        if (amount === null) {
+          errorMessage = labels.invalidCommission;
+          return;
+        }
+        headCommissions.push({
+          feeHeadId: head.fee_head_id,
+          mode: 'fixed',
+          amountPoisha: amount.toString(),
+        });
+      } else {
+        const bp = tryPct(rateInput);
+        if (bp === null) {
+          errorMessage = labels.invalidCommission;
+          return;
+        }
+        headCommissions.push({
+          feeHeadId: head.fee_head_id,
+          mode: 'percent',
+          rateBp: bp,
+        });
       }
-      headCommissions.push({ feeHeadId: head.fee_head_id, commissionBp: headValue });
     }
 
     saving = true;
@@ -171,7 +230,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           centerId,
-          commissionBp: bp,
+          commission: profileIsFixed
+            ? { mode: 'fixed', amountPoisha: profilePoisha!.toString(), base: commissionBase }
+            : { mode: 'percent', rateBp: profileBp, base: commissionBase },
           headCommissions,
         }),
       });
@@ -264,7 +325,7 @@
             {activeProfile.version ?? '—'}
           </Chip>
           <Chip variant="commission" class="tabular-nums">
-            {pctText(activeProfile.commission_bp)}
+            {commissionLabel(activeProfile)}
           </Chip>
           <span class="text-xs text-[var(--muted)]">
             {labels.effectiveFrom}: {activeProfile.effective_from}
@@ -274,24 +335,45 @@
 
         <div class="mt-4 flex flex-col sm:flex-row gap-3 sm:items-end">
           <label class="flex flex-col text-sm text-[var(--ink)]">
-            <span>{labels.commissionBp}</span>
+            <span>{labels.commissionAmount}</span>
             <input
               type="text"
-              inputmode="numeric"
-              pattern="[0-9]*"
+              inputmode="decimal"
               autocomplete="off"
-              class="mt-1 w-40 px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums min-h-[44px]"
-              data-testid="commission-bp-input"
-              bind:value={commissionBp}
+              class="mt-1 w-44 px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums min-h-[44px]"
+              data-testid="commission-amount-input"
+              value={commissionAmount}
+              oninput={(e) => {
+                commissionAmount = e.currentTarget.value;
+                if (commissionAmount.trim() !== '') commissionRate = '';
+              }}
             />
           </label>
-          <div class="text-sm text-[var(--muted)]">
-            {labels.commissionPct}: {pctText(parseBp(commissionBp))} ·
-            {labels.commissionBase}:
-            {activeProfile.commission_base === 'gross'
-              ? labels.baseGross
-              : labels.baseGrossMinusVat}
-          </div>
+          <label class="flex flex-col text-sm text-[var(--ink)]">
+            <span>{labels.commissionRate}</span>
+            <input
+              type="text"
+              inputmode="decimal"
+              autocomplete="off"
+              class="mt-1 w-44 px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums min-h-[44px]"
+              data-testid="commission-rate-input"
+              value={commissionRate}
+              oninput={(e) => {
+                commissionRate = e.currentTarget.value;
+                if (commissionRate.trim() !== '') commissionAmount = '';
+              }}
+            />
+          </label>
+          <label class="flex flex-col text-sm text-[var(--ink)]">
+            <span>{labels.commissionBase}</span>
+            <select
+              class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+              bind:value={commissionBase}
+            >
+              <option value="gross_minus_vat">{labels.baseGrossMinusVat}</option>
+              <option value="gross">{labels.baseGross}</option>
+            </select>
+          </label>
         </div>
 
         <div class="mt-4 flex flex-wrap gap-2">
@@ -324,7 +406,8 @@
                 <th class="px-4 py-3">{labels.headName}</th>
                 <th class="px-4 py-3 text-right">{labels.headAmount}</th>
                 <th class="px-4 py-3 text-right">{labels.headVat}</th>
-                <th class="px-4 py-3 text-right">{labels.headCommission}</th>
+                <th class="px-4 py-3 text-right">{labels.headCommissionAmount}</th>
+                <th class="px-4 py-3 text-right">{labels.headCommissionRate}</th>
               </tr>
             </thead>
             <tbody>
@@ -347,12 +430,37 @@
                   <td class="px-4 py-3 text-right">
                     <input
                       type="text"
-                      inputmode="numeric"
-                      pattern="[0-9]*"
+                      inputmode="decimal"
                       autocomplete="off"
                       class="w-28 px-2 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums text-right min-h-[44px]"
-                      bind:value={headBp[head.fee_head_id]}
-                      aria-label={`${labels.headCommission} ${head.name}`}
+                      data-testid={`head-commission-amount-${head.code}`}
+                      value={headAmounts[head.fee_head_id] ?? ''}
+                      oninput={(e) => {
+                        const value = e.currentTarget.value;
+                        headAmounts = { ...headAmounts, [head.fee_head_id]: value };
+                        if (value.trim() !== '') {
+                          headRates = { ...headRates, [head.fee_head_id]: '' };
+                        }
+                      }}
+                      aria-label={`${labels.headCommissionAmount} ${head.name}`}
+                    />
+                  </td>
+                  <td class="px-4 py-3 text-right">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      class="w-28 px-2 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm tabular-nums text-right min-h-[44px]"
+                      data-testid={`head-commission-rate-${head.code}`}
+                      value={headRates[head.fee_head_id] ?? ''}
+                      oninput={(e) => {
+                        const value = e.currentTarget.value;
+                        headRates = { ...headRates, [head.fee_head_id]: value };
+                        if (value.trim() !== '') {
+                          headAmounts = { ...headAmounts, [head.fee_head_id]: '' };
+                        }
+                      }}
+                      aria-label={`${labels.headCommissionRate} ${head.name}`}
                     />
                   </td>
                 </tr>

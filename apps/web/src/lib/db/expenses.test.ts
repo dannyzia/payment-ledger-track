@@ -194,6 +194,46 @@ describe('offline expense persistence (Plan 026 v5)', () => {
     expect(cash.total_outflow_poisha).toBe('5000');
   });
 
+  it('computes a fixed BDT method charge directly when charge_mode is fixed', async () => {
+    await database.rateProfiles.put(
+      sampleProfile({
+        id: 'rp-fixed',
+        version: 2,
+        effective_from: '2026-12-01',
+        method_rates: {
+          'm-bkash': {
+            fee_bp: 0,
+            charge_mode: 'fixed',
+            charge_poisha: '2500',
+            charges_borne_by: 'business',
+          },
+          'm-cash': {
+            fee_bp: 0,
+            charge_mode: 'percent',
+            charge_poisha: '0',
+            charges_borne_by: 'business',
+          },
+        },
+      }),
+    );
+
+    const row = await saveExpenseOffline(
+      {
+        expenseHeadId: 'head-rent',
+        entryDate: '2026-12-10',
+        amountPoisha: '100000',
+        methodId: 'm-bkash',
+        remark: 'Fixed charge item',
+      },
+      database,
+    );
+
+    expect(row.charge_bp).toBe(0);
+    expect(row.charge_poisha).toBe('2500');
+    expect(row.total_outflow_poisha).toBe('102500');
+    expect(row.rate_profile_id).toBe('rp-fixed');
+  });
+
   it('uses the latest published profile effective on or before the entry date', async () => {
     await database.rateProfiles.put(
       sampleProfile({

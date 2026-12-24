@@ -495,7 +495,15 @@ export async function retryRejectedOp(
         const profile = await db.rateProfiles.get(snapshot.rateProfileId);
         const methodRate = profile?.method_rates[patchedPayload.methodId as string];
         if (methodRate) {
-          snapshot.chargeBp = methodRate.fee_bp;
+          const chargeMode = methodRate.charge_mode ?? 'percent';
+          snapshot.chargeBp = chargeMode === 'fixed' ? 0 : methodRate.fee_bp;
+          if (chargeMode === 'fixed') {
+            snapshot.chargeMode = 'fixed';
+            snapshot.chargeFixedPoisha = String(methodRate.charge_poisha ?? '0');
+          } else {
+            delete snapshot.chargeMode;
+            delete snapshot.chargeFixedPoisha;
+          }
           snapshot.chargesBorneBy = methodRate.charges_borne_by;
         }
       }

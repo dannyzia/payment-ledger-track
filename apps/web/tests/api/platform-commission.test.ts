@@ -244,7 +244,7 @@ describe('POST /api/v1/admin/super/rates (platform seat sets commission)', () =>
       draftRoute.POST as Handler,
       apiEvent('POST', {
         centerId: CENTER_A,
-        commissionBp: 4500,
+        commission: { mode: 'percent', rateBp: 4500 },
       }),
     );
 
@@ -255,9 +255,43 @@ describe('POST /api/v1/admin/super/rates (platform seat sets commission)', () =>
     expect(rpcCalls[0]?.args).toMatchObject({
       p_center_id: CENTER_A,
       p_commission_bp: 4500,
+      p_commission_mode: 'percent',
+      p_commission_poisha: '0',
     });
     // Integer basis points on the wire, never a float percentage (Rule 2).
     expect(Number.isInteger(rpcCalls[0]?.args.p_commission_bp)).toBe(true);
+  });
+
+  it('saves a fixed BDT commission through the seat RPC', async () => {
+    const result = await outcome(
+      draftRoute.POST as Handler,
+      apiEvent('POST', {
+        centerId: CENTER_A,
+        commission: { mode: 'fixed', amountPoisha: '25000', base: 'gross' },
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(rpcCalls[0]?.args).toMatchObject({
+      p_commission_mode: 'fixed',
+      p_commission_bp: 0,
+      p_commission_poisha: '25000',
+      p_commission_base: 'gross',
+    });
+  });
+
+  it('refuses a payload that carries both percent and fixed commission', async () => {
+    const result = await outcome(
+      draftRoute.POST as Handler,
+      apiEvent('POST', {
+        centerId: CENTER_A,
+        commission: { mode: 'fixed', rateBp: 100, amountPoisha: '25000' },
+      }),
+    );
+
+    expect(result.status).toBe(400);
+    expect(result.body?.error).toBe('invalid_payload');
+    expect(rpcCalls).toEqual([]);
   });
 
   it('passes per-head commission basis points when the seat sets them', async () => {
@@ -265,14 +299,40 @@ describe('POST /api/v1/admin/super/rates (platform seat sets commission)', () =>
       draftRoute.POST as Handler,
       apiEvent('POST', {
         centerId: CENTER_A,
-        commissionBp: 4500,
-        headCommissions: [{ feeHeadId: HEAD_ID, commissionBp: 3000 }],
+        commission: { mode: 'percent', rateBp: 4500 },
+        headCommissions: [{ feeHeadId: HEAD_ID, mode: 'percent', rateBp: 3000 }],
       }),
     );
 
     expect(result.status).toBe(200);
     expect(rpcCalls[0]?.args.p_head_commission_bps).toEqual([
-      { fee_head_id: HEAD_ID, commission_bp: 3000 },
+      {
+        fee_head_id: HEAD_ID,
+        commission_mode: 'percent',
+        commission_bp: 3000,
+        commission_poisha: '0',
+      },
+    ]);
+  });
+
+  it('passes a fixed per-head commission when the seat sets one', async () => {
+    const result = await outcome(
+      draftRoute.POST as Handler,
+      apiEvent('POST', {
+        centerId: CENTER_A,
+        commission: { mode: 'percent', rateBp: 4500 },
+        headCommissions: [{ feeHeadId: HEAD_ID, mode: 'fixed', amountPoisha: '15000' }],
+      }),
+    );
+
+    expect(result.status).toBe(200);
+    expect(rpcCalls[0]?.args.p_head_commission_bps).toEqual([
+      {
+        fee_head_id: HEAD_ID,
+        commission_mode: 'fixed',
+        commission_bp: 0,
+        commission_poisha: '15000',
+      },
     ]);
   });
 
@@ -281,7 +341,7 @@ describe('POST /api/v1/admin/super/rates (platform seat sets commission)', () =>
       draftRoute.POST as Handler,
       apiEvent('POST', {
         centerId: CENTER_A,
-        commissionBp: 42.5,
+        commission: { mode: 'percent', rateBp: 42.5 },
       }),
     );
 
@@ -295,7 +355,7 @@ describe('POST /api/v1/admin/super/rates (platform seat sets commission)', () =>
       draftRoute.POST as Handler,
       apiEvent('POST', {
         centerId: CENTER_A,
-        commissionBp: 10001,
+        commission: { mode: 'percent', rateBp: 10001 },
       }),
     );
 
@@ -311,7 +371,7 @@ describe('POST /api/v1/admin/super/rates (platform seat sets commission)', () =>
         draftRoute.POST as Handler,
         apiEvent('POST', {
           centerId: CENTER_A,
-          commissionBp: 4500,
+          commission: { mode: 'percent', rateBp: 4500 },
         }),
       );
 
@@ -366,7 +426,7 @@ describe('seat commission routes never edit a published profile in place', () =>
       draftRoute.POST as Handler,
       apiEvent('POST', {
         centerId: CENTER_A,
-        commissionBp: 4600,
+        commission: { mode: 'percent', rateBp: 4600 },
       }),
     );
     await outcome(
@@ -390,11 +450,23 @@ describe('GET /api/v1/admin/super/rates', () => {
     const result = await outcome(draftRoute.GET as Handler, apiEvent('GET'));
 
     expect(result.status).toBe(200);
-    expect(result.body?.published).toMatchObject({ commission_bp: 4200 });
-    expect(result.body?.draft).toMatchObject({ id: DRAFT_ID, commission_bp: 4500 });
+    expect(result.body?.published).toMatchObject({
+      commission_bp: 4200,
+      commission_mode: 'percent',
+      commission_poisha: '0',
+      vat_poisha: '0',
+    });
+    expect(result.body?.draft).toMatchObject({
+      id: DRAFT_ID,
+      commission_bp: 4500,
+      commission_mode: 'percent',
+      commission_poisha: '0',
+    });
     expect((result.body?.feeHeads as Row[])[0]).toMatchObject({
       fee_head_id: HEAD_ID,
       commission_bp: 4500,
+      commission_mode: 'percent',
+      commission_poisha: '0',
     });
   });
 

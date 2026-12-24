@@ -7,14 +7,20 @@
   import Chip from '$lib/ui/Chip.svelte';
   import { authFetch } from '$lib/api/client';
   import { adminFetchError } from '$lib/api/offline';
-  import { formatPoishaToBdt, parseBdtToPoisha } from '@clt/shared';
-  import { mulBp } from '@clt/calc';
+  import {
+    formatPoishaToBdt,
+    parseBdtToPoisha,
+    parsePercentToBp,
+    formatBpToPercent,
+  } from '@clt/shared';
+  import { mulBp, roundHalfUp } from '@clt/calc';
   import { messages } from '$lib/i18n/messages';
 
   /**
-   * CLT-T-105 (plan 024 §7 step 9): the per-head fee table inside the draft. Amounts are
-   * entered in BDT and stored as integer poisha; a draft cannot publish until every active
-   * head has a row, which the database enforces with `422 fee_head_rates_incomplete`.
+   * CLT-D-062 (CLT-T-193): every center owns its own Commission, VAT and Payment
+   * Method Charge. Each is entered as EITHER a fixed BDT amount OR a percentage.
+   * Entering an amount clears the percentage and entering a percentage clears the
+   * amount, so a component is never both (Hard Rule 2: integer poisha or integer bp).
    */
   interface FeeHeadRateItem {
     fee_head_id: string;
@@ -25,7 +31,9 @@
     vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
     vat_bp: number;
     vat_poisha: string;
+    commission_mode?: 'percent' | 'fixed';
     commission_bp: number;
+    commission_poisha?: string;
   }
 
   interface FeeHeadRateRow {
@@ -34,11 +42,11 @@
     name: string;
     kind: string;
     amountInput: string;
-    vatMode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
-    vatBp: number;
+    vatPercentMode: 'percent_of_gross' | 'percent_inclusive';
+    vatRateInput: string;
     vatAmountInput: string;
-    /** Stored franchisor-set commission basis points; read-only in the center panel. */
-    commissionBp: number;
+    commissionRateInput: string;
+    commissionAmountInput: string;
   }
 
   interface FeeHeadItem {
@@ -55,6 +63,17 @@
     code: string;
     name: string;
     fee_bp: number;
+    charge_mode?: 'percent' | 'fixed';
+    charge_poisha?: string;
+    charges_borne_by: 'business' | 'customer';
+  }
+
+  interface MethodRateRow {
+    payment_method_id: string;
+    code: string;
+    name: string;
+    amountInput: string;
+    rateInput: string;
     charges_borne_by: 'business' | 'customer';
   }
 
@@ -64,8 +83,11 @@
     effective_from: string;
     vat_mode: 'manual' | 'percent_of_gross' | 'percent_inclusive';
     vat_bp: number;
+    vat_poisha?: string;
     commission_base: 'gross_minus_vat' | 'gross';
     commission_bp: number;
+    commission_mode?: 'percent' | 'fixed';
+    commission_poisha?: string;
     note?: string;
     method_rates: MethodRateItem[];
     fee_head_rates?: FeeHeadRateItem[];
@@ -81,91 +103,148 @@
   let showPublishModal = $state(false);
   let errorMessage = $state('');
 
-  // Draft editing state
   function getDhakaToday(): string {
     return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
   }
   let effectiveFrom = $state(getDhakaToday());
-  // Profile-level VAT defaults are kept as stored (no dropdown is shown). Fee-head VAT
-  // is edited as amounts per head; percent-mode heads stay percent and render read-only.
-  let vatMode = $state<'manual' | 'percent_of_gross' | 'percent_inclusive'>('manual');
-  let vatBp = $state(0);
-  // Commission is franchisor-set (CLT-D-061): loaded from the stored profile and shown
-  // read-only. Center saves carry no commission fields.
-  let commissionBase = $state<'gross_minus_vat' | 'gross'>('gross_minus_vat');
-  let storedCommissionBp = $state(0);
   let draftNote = $state('');
-  let methodRatesList = $state<MethodRateItem[]>([]);
+
+  // Profile-level VAT: Amount (BDT) OR Rate (%).
+  let vatAmountInput = $state('0.00');
+  let vatRateInput = $state('');
+  let vatPercentMode = $state<'percent_of_gross' | 'percent_inclusive'>('percent_of_gross');
+
+  // Profile-level Commission: Amount (BDT) OR Rate (%).
+  let commissionAmountInput = $state('0.00');
+  let commissionRateInput = $state('');
+  let commissionBase = $state<'gross_minus_vat' | 'gross'>('gross_minus_vat');
+
+  let methodRatesList = $state<MethodRateRow[]>([]);
   let feeHeadRows = $state<FeeHeadRateRow[]>([]);
   let activeHeads = $state<FeeHeadItem[]>([]);
 
-  // Computed total deductions
-  let maxMethodCharge = $derived(
-    methodRatesList.length > 0 ? Math.max(...methodRatesList.map((m) => m.fee_bp)) : 0,
-  );
-  // Basis points must be whole numbers in 0..10000; an empty number input binds undefined.
-  function isValidBp(value: unknown): value is number {
-    return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 10000;
+  function stripMoney(value: string): string {
+    return value.replace(/৳/g, '').replace(/,/g, '').trim();
   }
-  function bpToPct(bp: number): string {
-    return (bp / 100).toFixed(2).replace(/\.?0+$/, '');
-  }
-  let methodRatesInvalid = $derived(methodRatesList.some((m) => !isValidBp(m.fee_bp)));
-  let ratesInvalid = $derived(methodRatesInvalid);
-
-  // Loaded inputs carry the taka sign and group separators from formatPoishaToBdt.
-  function parsePanelMoney(value: string): bigint {
-    return parseBdtToPoisha(value.replace(/৳/g, '').replace(/,/g, '').trim());
-  }
-  function validMoneyInput(value: string): boolean {
-    if (!value.trim()) return false;
+  function tryMoney(value: string): bigint | null {
+    const clean = stripMoney(value);
+    if (!clean) return null;
     try {
-      return parsePanelMoney(value) >= 0n;
+      const amount = parseBdtToPoisha(clean);
+      return amount >= 0n ? amount : null;
     } catch {
-      return false;
+      return null;
     }
   }
+  function tryPct(value: string): number | null {
+    const clean = value.trim();
+    if (!clean) return null;
+    try {
+      return parsePercentToBp(clean);
+    } catch {
+      return null;
+    }
+  }
+  // Profile VAT/commission derived modes from the non-empty input.
+  const vatIsPercent = $derived(vatRateInput.trim() !== '');
+  const profileVatBp = $derived(vatIsPercent ? tryPct(vatRateInput) : 0);
+  const profileCommissionIsPercent = $derived(commissionRateInput.trim() !== '');
+  const profileCommissionBp = $derived(
+    profileCommissionIsPercent ? tryPct(commissionRateInput) : 0,
+  );
 
-  // Commission is not center-editable, so it no longer participates in center validation.
-  let feeHeadsInvalid = $derived(
-    feeHeadRows.some(
-      (row) =>
-        !validMoneyInput(row.amountInput) ||
-        (row.vatMode === 'manual' ? !validMoneyInput(row.vatAmountInput) : !isValidBp(row.vatBp)),
+  const methodRowsInvalid = $derived(
+    methodRatesList.some((m) =>
+      m.rateInput.trim() !== '' ? tryPct(m.rateInput) === null : tryMoney(m.amountInput) === null,
     ),
   );
+  const profileRatesInvalid = $derived(
+    (vatIsPercent ? profileVatBp === null : tryMoney(vatAmountInput) === null) ||
+      (profileCommissionIsPercent
+        ? profileCommissionBp === null
+        : tryMoney(commissionAmountInput) === null),
+  );
+
+  let maxMethodChargePct = $derived.by(() => {
+    let max = 0;
+    for (const m of methodRatesList) {
+      if (m.rateInput.trim() !== '') {
+        const bp = tryPct(m.rateInput);
+        if (bp !== null) max = Math.max(max, bp);
+      }
+    }
+    return max;
+  });
+
+  let totalDeductionsBp = $derived(
+    (vatIsPercent ? (profileVatBp ?? 0) : 0) +
+      (profileCommissionIsPercent ? (profileCommissionBp ?? 0) : 0) +
+      maxMethodChargePct,
+  );
+  let exceeds100Percent = $derived(totalDeductionsBp > 10000);
+
+  function rowVatInvalid(row: FeeHeadRateRow): boolean {
+    return row.vatRateInput.trim() === ''
+      ? tryMoney(row.vatAmountInput) === null
+      : tryPct(row.vatRateInput) === null;
+  }
+  function rowCommissionInvalid(row: FeeHeadRateRow): boolean {
+    return row.commissionRateInput.trim() === ''
+      ? tryMoney(row.commissionAmountInput) === null
+      : tryPct(row.commissionRateInput) === null;
+  }
+
+  function rowBaseAndVat(row: FeeHeadRateRow): { gross: bigint; vat: bigint } | null {
+    const base = tryMoney(row.amountInput);
+    if (base === null) return null;
+    if (row.vatRateInput.trim() === '') {
+      const vat = tryMoney(row.vatAmountInput);
+      if (vat === null) return null;
+      return { gross: base + vat, vat };
+    }
+    const bp = tryPct(row.vatRateInput);
+    if (bp === null) return null;
+    if (row.vatPercentMode === 'percent_inclusive') {
+      const gross = base;
+      const baseExVat = roundHalfUp(gross * 10000n, 10000n + BigInt(bp));
+      return { gross, vat: gross - baseExVat };
+    }
+    if (bp >= 10000) return null;
+    const gross = roundHalfUp(base * 10000n, 10000n - BigInt(bp));
+    return { gross, vat: mulBp(gross, bp) };
+  }
 
   function rowGrossPoisha(row: FeeHeadRateRow): bigint | null {
-    if (row.vatMode !== 'manual' || !validMoneyInput(row.amountInput)) return null;
-    if (!validMoneyInput(row.vatAmountInput)) return null;
-    try {
-      return parsePanelMoney(row.amountInput) + parsePanelMoney(row.vatAmountInput);
-    } catch {
-      return null;
-    }
+    return rowBaseAndVat(row)?.gross ?? null;
   }
-  // Read-only Commission (BDT): stored franchisor bps applied at the current Amount.
   function rowCommissionPoisha(row: FeeHeadRateRow): bigint | null {
-    if (!validMoneyInput(row.amountInput)) return null;
-    try {
-      return mulBp(parsePanelMoney(row.amountInput), row.commissionBp);
-    } catch {
-      return null;
+    const amounts = rowBaseAndVat(row);
+    if (!amounts) return null;
+    if (row.commissionRateInput.trim() === '') {
+      return tryMoney(row.commissionAmountInput);
     }
+    const bp = tryPct(row.commissionRateInput);
+    if (bp === null) return null;
+    const commBase = commissionBase === 'gross' ? amounts.gross : amounts.gross - amounts.vat;
+    return mulBp(commBase, bp);
   }
   function formatPoishaOrDash(value: bigint | null): string {
     return value === null ? '—' : formatPoishaToBdt(value);
   }
-  function vatModeLabel(mode: FeeHeadRateRow['vatMode']): string {
-    return mode === 'percent_of_gross'
-      ? messages.rates.percentOfGross
-      : mode === 'percent_inclusive'
-        ? messages.rates.percentInclusive
-        : messages.rates.vatBdt;
-  }
+
+  let feeHeadsInvalid = $derived(
+    feeHeadRows.some(
+      (row) =>
+        tryMoney(row.amountInput) === null || rowVatInvalid(row) || rowCommissionInvalid(row),
+    ),
+  );
   // Every active head must appear, or publication is refused by the database.
   let feeHeadsIncomplete = $derived(
     feeHeadRows.length === 0 || feeHeadRows.length < activeHeads.filter((h) => h.active).length,
+  );
+  let ratesInvalid = $derived(profileRatesInvalid || methodRowsInvalid);
+  let cannotPublish = $derived(
+    exceeds100Percent || ratesInvalid || feeHeadsInvalid || feeHeadsIncomplete,
   );
 
   function buildFeeRows(
@@ -180,26 +259,60 @@
         const rate =
           draftRates?.find((row) => row.fee_head_id === head.id) ??
           publishedRates?.find((row) => row.fee_head_id === head.id);
+        const vatIsManual = !rate || rate.vat_mode === 'manual';
+        const commMode = rate?.commission_mode ?? 'percent';
         return {
           fee_head_id: head.id,
           code: head.code,
           name: head.name,
           kind: head.kind,
           amountInput: rate ? formatPoishaToBdt(BigInt(rate.amount_poisha)) : '',
-          vatMode: rate?.vat_mode ?? 'manual',
-          vatBp: rate?.vat_bp ?? 0,
-          vatAmountInput: rate ? formatPoishaToBdt(BigInt(rate.vat_poisha)) : '0.00',
-          commissionBp: rate?.commission_bp ?? 0,
+          vatPercentMode:
+            rate?.vat_mode === 'percent_inclusive' ? 'percent_inclusive' : 'percent_of_gross',
+          vatRateInput: rate && !vatIsManual ? formatBpToPercent(rate.vat_bp) : '',
+          vatAmountInput: rate && vatIsManual ? formatPoishaToBdt(BigInt(rate.vat_poisha)) : '0.00',
+          commissionRateInput:
+            rate && commMode === 'percent' ? formatBpToPercent(rate.commission_bp) : '',
+          commissionAmountInput:
+            rate && commMode === 'fixed'
+              ? formatPoishaToBdt(BigInt(rate.commission_poisha ?? '0'))
+              : '0.00',
         };
       });
   }
-  let totalDeductionsBp = $derived(
-    (vatMode === 'manual' ? 0 : vatBp) + storedCommissionBp + maxMethodCharge,
-  );
-  let exceeds100Percent = $derived(ratesInvalid || totalDeductionsBp > 10000);
-  let cannotPublish = $derived(
-    exceeds100Percent || ratesInvalid || feeHeadsInvalid || feeHeadsIncomplete,
-  );
+
+  function buildMethodRows(
+    source: MethodRateItem[],
+    fallbackMethods: { id: string; code: string; name: string }[],
+  ): MethodRateRow[] {
+    const rows: MethodRateRow[] = [];
+    const seen = new Set<string>();
+    for (const mr of source) {
+      seen.add(mr.payment_method_id);
+      const mode = mr.charge_mode ?? 'percent';
+      rows.push({
+        payment_method_id: mr.payment_method_id,
+        code: mr.code,
+        name: mr.name,
+        rateInput: mode === 'percent' ? formatBpToPercent(mr.fee_bp) : '',
+        amountInput: mode === 'fixed' ? formatPoishaToBdt(BigInt(mr.charge_poisha ?? '0')) : '0.00',
+        charges_borne_by: mr.charges_borne_by === 'customer' ? 'customer' : 'business',
+      });
+    }
+    // Include methods that exist in the center but are not yet in the draft/published set.
+    for (const m of fallbackMethods) {
+      if (seen.has(m.id)) continue;
+      rows.push({
+        payment_method_id: m.id,
+        code: m.code,
+        name: m.name,
+        rateInput: '0',
+        amountInput: '0.00',
+        charges_borne_by: 'business',
+      });
+    }
+    return rows;
+  }
 
   async function loadData() {
     loading = true;
@@ -232,30 +345,43 @@
           publishedProfile?.fee_head_rates,
         );
 
+        const source = draftProfile ?? publishedProfile;
         if (draftProfile) {
           effectiveFrom = draftProfile.effective_from;
-          vatMode = draftProfile.vat_mode;
-          vatBp = draftProfile.vat_bp;
-          commissionBase = draftProfile.commission_base;
-          storedCommissionBp = draftProfile.commission_bp;
           draftNote = draftProfile.note ?? '';
-          methodRatesList = draftProfile.method_rates ?? [];
-        } else if (publishedProfile) {
-          effectiveFrom = getDhakaToday();
-          vatMode = publishedProfile.vat_mode;
-          vatBp = publishedProfile.vat_bp;
-          commissionBase = publishedProfile.commission_base;
-          storedCommissionBp = publishedProfile.commission_bp;
-          draftNote = '';
-          methodRatesList = publishedProfile.method_rates.map((mr) => ({ ...mr }));
         } else {
-          methodRatesList = methods.map((m) => ({
-            payment_method_id: m.id,
-            code: m.code,
-            name: m.name,
-            fee_bp: 150,
-            charges_borne_by: 'business',
-          }));
+          effectiveFrom = getDhakaToday();
+          draftNote = '';
+        }
+
+        if (source) {
+          if (source.vat_mode === 'manual') {
+            vatRateInput = '';
+            vatAmountInput = formatPoishaToBdt(BigInt(source.vat_poisha ?? '0'));
+            vatPercentMode = 'percent_of_gross';
+          } else {
+            vatAmountInput = '';
+            vatRateInput = formatBpToPercent(source.vat_bp);
+            vatPercentMode = source.vat_mode;
+          }
+          commissionBase = source.commission_base;
+          const commMode = source.commission_mode ?? 'percent';
+          if (commMode === 'fixed') {
+            commissionRateInput = '';
+            commissionAmountInput = formatPoishaToBdt(BigInt(source.commission_poisha ?? '0'));
+          } else {
+            commissionAmountInput = '';
+            commissionRateInput = formatBpToPercent(source.commission_bp);
+          }
+          methodRatesList = buildMethodRows(source.method_rates ?? [], []);
+        } else {
+          vatRateInput = '';
+          vatAmountInput = '0.00';
+          vatPercentMode = 'percent_of_gross';
+          commissionBase = 'gross_minus_vat';
+          commissionRateInput = '0';
+          commissionAmountInput = '';
+          methodRatesList = buildMethodRows([], methods);
         }
       }
     } catch (e) {
@@ -267,46 +393,63 @@
 
   async function saveDraft() {
     if (exceeds100Percent) {
-      errorMessage =
-        'Total deductions exceed 100% (10,000 basis points). Adjust rates before saving.';
+      errorMessage = 'Total deductions exceed 100%. Adjust rates before saving.';
       return;
     }
-    if (feeHeadsInvalid) {
-      errorMessage = 'Enter a valid amount and VAT for every fee head.';
+    if (ratesInvalid || feeHeadsInvalid) {
+      errorMessage = 'Enter a valid amount or percentage for every rate.';
       return;
     }
 
     saving = true;
     errorMessage = '';
     try {
-      // CLT-T-176: no commission fields from the center panel; the platform keeps them.
+      const vatIsManual = vatRateInput.trim() === '';
+      const vatBp = vatIsManual ? 0 : (tryPct(vatRateInput) ?? 0);
+      const vatPoisha = vatIsManual ? (tryMoney(vatAmountInput) ?? 0n).toString() : '0';
+
+      const commIsFixed = commissionRateInput.trim() === '';
+      const commBp = commIsFixed ? 0 : (tryPct(commissionRateInput) ?? 0);
+      const commPoisha = commIsFixed ? (tryMoney(commissionAmountInput) ?? 0n).toString() : '0';
+
       const payload = {
         draftId: draftProfile?.id,
         effectiveFrom,
-        vat: { mode: vatMode, rateBp: vatBp },
-        methodRates: methodRatesList.map((m) => ({
-          payment_method_id: m.payment_method_id,
-          fee_bp: m.fee_bp,
-          charges_borne_by: m.charges_borne_by,
-        })),
+        vat: {
+          mode: vatIsManual ? 'manual' : vatPercentMode,
+          rateBp: vatBp,
+          amountPoisha: vatPoisha,
+        },
+        commission: {
+          mode: commIsFixed ? 'fixed' : 'percent',
+          rateBp: commBp,
+          amountPoisha: commPoisha,
+          base: commissionBase,
+        },
+        methodRates: methodRatesList.map((m) => {
+          const isPercent = m.rateInput.trim() !== '';
+          return {
+            payment_method_id: m.payment_method_id,
+            charge_mode: isPercent ? 'percent' : 'fixed',
+            fee_bp: isPercent ? (tryPct(m.rateInput) ?? 0) : 0,
+            charge_poisha: isPercent ? '0' : (tryMoney(m.amountInput) ?? 0n).toString(),
+            charges_borne_by: m.charges_borne_by,
+          };
+        }),
         feeHeadRates: feeHeadRows.map((row) => {
-          if (row.vatMode === 'manual') {
-            return {
-              fee_head_id: row.fee_head_id,
-              amount_poisha: parsePanelMoney(row.amountInput).toString(),
-              vat_mode: 'manual' as const,
-              vat_bp: 0,
-              vat_poisha: parsePanelMoney(row.vatAmountInput).toString(),
-            };
-          }
-          // Stored percent-mode heads keep their mode and rate untouched; only Amount is
-          // editable for them.
+          const vatIsPercent = row.vatRateInput.trim() !== '';
+          const commIsPercent = row.commissionRateInput.trim() !== '';
           return {
             fee_head_id: row.fee_head_id,
-            amount_poisha: parsePanelMoney(row.amountInput).toString(),
-            vat_mode: row.vatMode,
-            vat_bp: row.vatBp,
-            vat_poisha: '0',
+            amount_poisha: (tryMoney(row.amountInput) ?? 0n).toString(),
+            vat_mode: vatIsPercent ? row.vatPercentMode : ('manual' as const),
+            vat_bp: vatIsPercent ? (tryPct(row.vatRateInput) ?? 0) : 0,
+            vat_poisha: vatIsPercent ? '0' : (tryMoney(row.vatAmountInput) ?? 0n).toString(),
+            commission_mode: commIsPercent ? 'percent' : 'fixed',
+            commission_bp: commIsPercent ? (tryPct(row.commissionRateInput) ?? 0) : 0,
+            commission_poisha: commIsPercent
+              ? '0'
+              : (tryMoney(row.commissionAmountInput) ?? 0n).toString(),
           };
         }),
         note: draftNote || undefined,
@@ -356,14 +499,26 @@
     }
   }
 
+  function publishedVatText(profile: RateProfileView): string {
+    return profile.vat_mode === 'manual'
+      ? formatPoishaToBdt(BigInt(profile.vat_poisha ?? '0'))
+      : `${formatBpToPercent(profile.vat_bp)}%`;
+  }
+  function publishedCommissionText(profile: RateProfileView): string {
+    if ((profile.commission_mode ?? 'percent') === 'fixed') {
+      return formatPoishaToBdt(BigInt(profile.commission_poisha ?? '0'));
+    }
+    return `${formatBpToPercent(profile.commission_bp)}% (${profile.commission_base})`;
+  }
+
   onMount(loadData);
 </script>
 
-<div class="p-6 max-w-5xl mx-auto w-full">
+<div class="p-6 max-w-6xl mx-auto w-full">
   <CouponHead
     tab="Admin"
     title="Rate Profiles & Rules"
-    subtitle="Configure versioned financial deductions, VAT modes, and channel charges."
+    subtitle="Set commission, VAT and payment method charges as a BDT amount or a percentage."
   />
 
   <div class="mb-6 flex items-center justify-end gap-3">
@@ -398,9 +553,9 @@
       class="mb-6 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 text-sm flex items-center justify-between"
     >
       <div>
-        <span class="font-semibold">Deduction Boundary Violation:</span> Total deductions equal {(
-          totalDeductionsBp / 100
-        ).toFixed(2)}%, which exceeds 100.00%. Entries cannot yield negative merchant net.
+        <span class="font-semibold">Deduction Boundary Violation:</span> Total percentage deductions
+        equal {(totalDeductionsBp / 100).toFixed(2)}%, which exceeds 100.00%. Entries cannot yield
+        negative merchant net.
       </div>
       <Chip variant="default" class="bg-amber-500/20 text-amber-900 border border-amber-500/30"
         >{(totalDeductionsBp / 100).toFixed(2)}%</Chip
@@ -425,19 +580,21 @@
 
       <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
         <div>
-          <span class="text-[var(--muted)] block">VAT Mode</span>
-          <span class="font-semibold capitalize text-[var(--ink)]"
-            >{publishedProfile.vat_mode.replace('_', ' ')}</span
-          >
-        </div>
-        <div>
-          <span class="text-[var(--muted)] block">VAT Rate</span>
-          <span class="font-semibold text-[var(--ink)]">{publishedProfile.vat_bp / 100}%</span>
+          <span class="text-[var(--muted)] block">VAT</span>
+          <span class="font-semibold text-[var(--ink)]">{publishedVatText(publishedProfile)}</span>
         </div>
         <div>
           <span class="text-[var(--muted)] block">Commission</span>
           <span class="font-semibold text-[var(--ink)]"
-            >{publishedProfile.commission_bp / 100}% ({publishedProfile.commission_base})</span
+            >{publishedCommissionText(publishedProfile)}</span
+          >
+        </div>
+        <div>
+          <span class="text-[var(--muted)] block">Commission Base</span>
+          <span class="font-semibold text-[var(--ink)]"
+            >{publishedProfile.commission_base === 'gross'
+              ? 'Gross total'
+              : 'Gross minus VAT'}</span
           >
         </div>
         <div>
@@ -475,24 +632,10 @@
           id="effective-date"
           type="date"
           bind:value={effectiveFrom}
-          class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+          class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
         />
         <p class="text-[11px] text-[var(--muted)] mt-1">
           Must be today or in the future; past dates will be rejected upon publishing.
-        </p>
-      </div>
-
-      <div>
-        <span class="block text-xs font-semibold uppercase tracking-wider text-[var(--muted)] mb-2"
-          >Commission (Platform-Set)</span
-        >
-        <p class="text-sm text-[var(--ink)]">
-          {storedCommissionBp / 100}% ({commissionBase === 'gross'
-            ? 'Gross Total'
-            : 'Gross Minus VAT'})
-        </p>
-        <p class="text-[11px] text-[var(--muted)] mt-1">
-          Set by the platform/franchisor and shown read-only.
         </p>
       </div>
 
@@ -507,18 +650,120 @@
           type="text"
           placeholder="e.g. Q4 Updated Gateway Rates"
           bind:value={draftNote}
-          class="w-full px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+          class="w-full min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
         />
       </div>
     </div>
 
-    <!-- Fee Head Rates Table (CLT-T-105, plan 024 §7 step 9) -->
+    <!-- Profile default VAT and Commission (dual-mode) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div class="rounded-xl border border-black/10 dark:border-white/10 p-4">
+        <h3 class="text-sm font-bold text-[var(--ink)] mb-1">VAT</h3>
+        <p class="text-[11px] text-[var(--muted)] mb-3">
+          Enter a fixed BDT amount or a percentage. Entering one clears the other.
+        </p>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="flex flex-col text-xs text-[var(--muted)]">
+            Amount (BDT)
+            <input
+              type="text"
+              inputmode="decimal"
+              data-testid="profile-vat-amount"
+              aria-label="Default VAT amount in BDT"
+              class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
+              value={vatAmountInput}
+              oninput={(e) => {
+                vatAmountInput = e.currentTarget.value;
+                if (vatAmountInput.trim() !== '') vatRateInput = '';
+              }}
+            />
+          </label>
+          <label class="flex flex-col text-xs text-[var(--muted)]">
+            Rate (%)
+            <input
+              type="text"
+              inputmode="decimal"
+              data-testid="profile-vat-rate"
+              aria-label="Default VAT rate as a percentage"
+              class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
+              value={vatRateInput}
+              oninput={(e) => {
+                vatRateInput = e.currentTarget.value;
+                if (vatRateInput.trim() !== '') vatAmountInput = '';
+              }}
+            />
+          </label>
+        </div>
+        {#if vatIsPercent}
+          <label class="mt-3 flex flex-col text-xs text-[var(--muted)]">
+            Percentage basis
+            <select
+              bind:value={vatPercentMode}
+              class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+            >
+              <option value="percent_of_gross">{messages.rates.percentOfGross}</option>
+              <option value="percent_inclusive">{messages.rates.percentInclusive}</option>
+            </select>
+          </label>
+        {/if}
+      </div>
+
+      <div class="rounded-xl border border-black/10 dark:border-white/10 p-4">
+        <h3 class="text-sm font-bold text-[var(--ink)] mb-1">Commission</h3>
+        <p class="text-[11px] text-[var(--muted)] mb-3">
+          Enter a fixed BDT amount or a percentage. Entering one clears the other.
+        </p>
+        <div class="grid grid-cols-2 gap-3">
+          <label class="flex flex-col text-xs text-[var(--muted)]">
+            Amount (BDT)
+            <input
+              type="text"
+              inputmode="decimal"
+              data-testid="profile-commission-amount"
+              aria-label="Default commission amount in BDT"
+              class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
+              value={commissionAmountInput}
+              oninput={(e) => {
+                commissionAmountInput = e.currentTarget.value;
+                if (commissionAmountInput.trim() !== '') commissionRateInput = '';
+              }}
+            />
+          </label>
+          <label class="flex flex-col text-xs text-[var(--muted)]">
+            Rate (%)
+            <input
+              type="text"
+              inputmode="decimal"
+              data-testid="profile-commission-rate"
+              aria-label="Default commission rate as a percentage"
+              class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm font-mono"
+              value={commissionRateInput}
+              oninput={(e) => {
+                commissionRateInput = e.currentTarget.value;
+                if (commissionRateInput.trim() !== '') commissionAmountInput = '';
+              }}
+            />
+          </label>
+        </div>
+        <label class="mt-3 flex flex-col text-xs text-[var(--muted)]">
+          Commission base
+          <select
+            bind:value={commissionBase}
+            class="mt-1 min-h-[44px] px-3 py-2 rounded-lg border border-black/10 dark:border-white/10 bg-white/50 text-sm"
+          >
+            <option value="gross_minus_vat">{messages.rates.grossMinusVat}</option>
+            <option value="gross">{messages.rates.grossTotal}</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <!-- Fee Head Rates Table -->
     <div class="mt-8 border-t border-black/10 dark:border-white/10 pt-6">
       <h3 class="text-sm font-bold text-[var(--ink)] mb-1">{messages.rates.feeHeadsTitle}</h3>
       <p class="text-[11px] text-[var(--muted)] mb-4">
-        A fee entry takes its amount and VAT from its head. Commission is set by the
-        platform/franchisor and shown read-only. A draft cannot publish until every active head has
-        a row.
+        Each head takes its amount, VAT and commission from its own row. Gross is Base + VAT; enter
+        a BDT amount or a percentage for VAT and commission (one clears the other).
       </p>
       {#if feeHeadRows.length === 0}
         <p class="text-xs text-[var(--muted)]">
@@ -526,57 +771,107 @@
         </p>
       {:else}
         <div class="overflow-x-auto">
-          <table class="w-full text-left text-xs">
+          <table class="w-full text-left text-xs" data-testid="fee-heads-table">
             <thead class="border-b border-black/10 dark:border-white/10 text-[var(--muted)]">
               <tr>
-                <th class="py-2 px-3 font-semibold">{messages.rates.feeHead}</th>
-                <th class="py-2 px-3 font-semibold">{messages.rates.amountBdt}</th>
-                <th class="py-2 px-3 font-semibold">{messages.rates.vatBdt}</th>
-                <th class="py-2 px-3 font-semibold">{messages.rates.gross}</th>
-                <th class="py-2 px-3 font-semibold">{messages.rates.commissionBdt}</th>
+                <th class="py-2 px-2 font-semibold">{messages.rates.feeHead}</th>
+                <th class="py-2 px-2 font-semibold">{messages.rates.amountBdt}</th>
+                <th class="py-2 px-2 font-semibold">VAT Amount (BDT)</th>
+                <th class="py-2 px-2 font-semibold">VAT Rate (%)</th>
+                <th class="py-2 px-2 font-semibold">{messages.rates.gross}</th>
+                <th class="py-2 px-2 font-semibold">Commission Amount (BDT)</th>
+                <th class="py-2 px-2 font-semibold">Commission Rate (%)</th>
+                <th class="py-2 px-2 font-semibold">{messages.rates.commissionBdt}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-black/5 dark:divide-white/5">
               {#each feeHeadRows as row (row.fee_head_id)}
                 <tr>
-                  <td class="py-3 px-3 font-medium text-[var(--ink)]">
+                  <td class="py-3 px-2 font-medium text-[var(--ink)]">
                     {row.name} <span class="font-mono text-[var(--muted)]">({row.code})</span>
                   </td>
-                  <td class="py-3 px-3">
+                  <td class="py-3 px-2">
                     <input
                       type="text"
                       inputmode="decimal"
-                      aria-label={`Amount in BDT for ${row.name}`}
+                      aria-label={`Base amount in BDT for ${row.name}`}
                       bind:value={row.amountInput}
-                      class="w-28 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      class="w-28 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
                     />
                   </td>
-                  <td class="py-3 px-3">
-                    {#if row.vatMode === 'manual'}
-                      <input
-                        type="text"
-                        inputmode="decimal"
-                        aria-label={`VAT amount in BDT for ${row.name}`}
-                        bind:value={row.vatAmountInput}
-                        class="w-24 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
-                      />
-                    {:else}
-                      <span
-                        class="font-mono text-[var(--muted)] whitespace-nowrap"
-                        data-testid="vat-readonly"
-                        aria-label={`VAT for ${row.name}`}
+                  <td class="py-3 px-2">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      data-testid={`head-vat-amount-${row.code}`}
+                      aria-label={`VAT amount in BDT for ${row.name}`}
+                      class="w-24 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      value={row.vatAmountInput}
+                      oninput={(e) => {
+                        row.vatAmountInput = e.currentTarget.value;
+                        if (row.vatAmountInput.trim() !== '') row.vatRateInput = '';
+                      }}
+                    />
+                  </td>
+                  <td class="py-3 px-2">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      data-testid={`head-vat-rate-${row.code}`}
+                      aria-label={`VAT rate as a percentage for ${row.name}`}
+                      class="w-24 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      value={row.vatRateInput}
+                      oninput={(e) => {
+                        row.vatRateInput = e.currentTarget.value;
+                        if (row.vatRateInput.trim() !== '') row.vatAmountInput = '';
+                      }}
+                    />
+                    {#if row.vatRateInput.trim() !== ''}
+                      <select
+                        aria-label={`VAT percentage basis for ${row.name}`}
+                        bind:value={row.vatPercentMode}
+                        class="mt-1 w-32 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-[11px]"
                       >
-                        {vatModeLabel(row.vatMode)}: {bpToPct(row.vatBp)}%
-                      </span>
+                        <option value="percent_of_gross">{messages.rates.percentOfGross}</option>
+                        <option value="percent_inclusive">{messages.rates.percentInclusive}</option>
+                      </select>
                     {/if}
                   </td>
-                  <td class="py-3 px-3 font-mono tabular-nums text-[var(--ink)]">
+                  <td class="py-3 px-2 font-mono tabular-nums text-[var(--ink)]">
                     {formatPoishaOrDash(rowGrossPoisha(row))}
                   </td>
+                  <td class="py-3 px-2">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      data-testid={`head-commission-amount-${row.code}`}
+                      aria-label={`Commission amount in BDT for ${row.name}`}
+                      class="w-24 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      value={row.commissionAmountInput}
+                      oninput={(e) => {
+                        row.commissionAmountInput = e.currentTarget.value;
+                        if (row.commissionAmountInput.trim() !== '') row.commissionRateInput = '';
+                      }}
+                    />
+                  </td>
+                  <td class="py-3 px-2">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      data-testid={`head-commission-rate-${row.code}`}
+                      aria-label={`Commission rate as a percentage for ${row.name}`}
+                      class="w-24 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                      value={row.commissionRateInput}
+                      oninput={(e) => {
+                        row.commissionRateInput = e.currentTarget.value;
+                        if (row.commissionRateInput.trim() !== '') row.commissionAmountInput = '';
+                      }}
+                    />
+                  </td>
                   <td
-                    class="py-3 px-3 font-mono tabular-nums text-[var(--muted)]"
+                    class="py-3 px-2 font-mono tabular-nums text-[var(--muted)]"
                     data-testid="commission-readonly"
-                    aria-label={`Commission in BDT for ${row.name}`}
+                    aria-label={`Computed commission in BDT for ${row.name}`}
                   >
                     {formatPoishaOrDash(rowCommissionPoisha(row))}
                   </td>
@@ -587,7 +882,7 @@
         </div>
         {#if feeHeadsInvalid}
           <p class="mt-2 text-xs text-red-600 dark:text-red-400">
-            Enter a valid amount and VAT for every fee head.
+            Enter a valid amount and VAT/commission for every fee head.
           </p>
         {/if}
       {/if}
@@ -601,38 +896,54 @@
           <thead class="border-b border-black/10 dark:border-white/10 text-[var(--muted)]">
             <tr>
               <th class="py-2 px-3 font-semibold">Channel</th>
-              <th class="py-2 px-3 font-semibold">Charge (Basis Points)</th>
-              <th class="py-2 px-3 font-semibold">Percentage</th>
+              <th class="py-2 px-3 font-semibold">Charge Amount (BDT)</th>
+              <th class="py-2 px-3 font-semibold">Charge Rate (%)</th>
               <th class="py-2 px-3 font-semibold">Charges Borne By</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-black/5 dark:divide-white/5">
-            {#each methodRatesList as mr}
+            {#each methodRatesList as mr (mr.payment_method_id)}
               <tr>
                 <td class="py-3 px-3 font-medium text-[var(--ink)]">
                   {mr.name} <span class="font-mono text-[var(--muted)]">({mr.code})</span>
                 </td>
                 <td class="py-3 px-3">
                   <input
-                    type="number"
-                    min="0"
-                    max="10000"
-                    aria-label={`Fee in basis points for ${mr.name}`}
-                    bind:value={mr.fee_bp}
-                    class="w-28 px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                    type="text"
+                    inputmode="decimal"
+                    data-testid={`method-charge-amount-${mr.code}`}
+                    aria-label={`Charge amount in BDT for ${mr.name}`}
+                    class="w-28 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                    value={mr.amountInput}
+                    oninput={(e) => {
+                      mr.amountInput = e.currentTarget.value;
+                      if (mr.amountInput.trim() !== '') mr.rateInput = '';
+                    }}
                   />
                 </td>
-                <td class="py-3 px-3 font-mono text-[var(--muted)]">
-                  {(mr.fee_bp / 100).toFixed(2)}%
+                <td class="py-3 px-3">
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    data-testid={`method-charge-rate-${mr.code}`}
+                    aria-label={`Charge rate as a percentage for ${mr.name}`}
+                    class="w-28 min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs font-mono"
+                    value={mr.rateInput}
+                    oninput={(e) => {
+                      mr.rateInput = e.currentTarget.value;
+                      if (mr.rateInput.trim() !== '') mr.amountInput = '';
+                    }}
+                  />
                 </td>
                 <td class="py-3 px-3">
                   <select
                     bind:value={mr.charges_borne_by}
+                    data-testid={`method-borne-${mr.code}`}
                     aria-label={`Charges borne by for ${mr.name}`}
-                    class="px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs"
+                    class="min-h-[44px] px-2 py-1 rounded border border-black/10 dark:border-white/10 bg-white/50 text-xs"
                   >
-                    <option value="business">Business Borne</option>
-                    <option value="customer">Customer Borne</option>
+                    <option value="business">{messages.rates.businessBorne}</option>
+                    <option value="customer">{messages.rates.customerBorne}</option>
                   </select>
                 </td>
               </tr>
@@ -640,6 +951,11 @@
           </tbody>
         </table>
       </div>
+      {#if methodRowsInvalid}
+        <p class="mt-2 text-xs text-red-600 dark:text-red-400">
+          Enter a valid charge amount or rate for every payment method.
+        </p>
+      {/if}
     </div>
   </Card>
 </div>
