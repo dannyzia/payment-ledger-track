@@ -1,0 +1,24 @@
+Output format is unaligned.
+migrations|20261223000028|dual_mode_rates
+migrations|20261223000029|platform_commission_dual_mode
+columns|fee_head_rates.commission_mode|text
+columns|fee_head_rates.commission_poisha|bigint
+columns|fee_head_rates.vat_poisha|bigint
+columns|method_rates.charge_mode|text
+columns|method_rates.charge_poisha|bigint
+columns|method_rates.charges_borne_by|text
+columns|rate_profiles.commission_mode|text
+columns|rate_profiles.commission_poisha|bigint
+columns|rate_profiles.vat_poisha|bigint
+fn|create_or_update_draft_rate_profile|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|fn_rate_profiles_seed_fee_head_rates|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|publish_rate_profile|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|rpc_clone_center_rates|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|rpc_create_center_commission_draft|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|rpc_create_expense|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|rpc_push_sync_op|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|rpc_supersede_entry|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+fn|rpc_supersede_expense|secdef=true|config=search_path=public, pg_temp|anon=false|authenticated=false|service_role=true|public=false
+trigger|trg_method_rates_center_writable|O
+trigger|trg_method_rates_draft_publish_lock|O
+backfill_mismatch|0

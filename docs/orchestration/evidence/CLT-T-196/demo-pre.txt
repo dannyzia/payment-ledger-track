@@ -1,0 +1,20 @@
+Output format is unaligned.
+entries|count|24|gross|6970000|vat|0|commission|2788000|charge|60895|net|4121105
+payables|5
+settlements|5
+settlement_payments|0
+statements|1
+statement_lines|0
+statement_payables|1
+audit_log|57
+sync_ops|24
+students|6
+fee_heads|5
+fee_dues|10
+expense_heads|4
+expense_entries|3
+profiles|3
+centers|1
+rate_profiles|3
+method_rates|15
+fee_head_rates|10

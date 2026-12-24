@@ -1,0 +1,32 @@
+=== MHK rate_profiles ===
+1|published|2026-01-01|manual|0|0|gross|percent|4200|0
+2|published|2026-12-24|manual|0|0|gross|percent|4200|0
+=== MHK fee_head_rates ===
+1|ADMISSION|0|manual|0|0|percent|4200|0
+1|TUITION_1|0|manual|0|0|percent|4200|0
+1|TUITION_2|0|manual|0|0|percent|4200|0
+1|HALF_1|0|manual|0|0|percent|4200|0
+1|HALF_2|0|manual|0|0|percent|4200|0
+2|ADMISSION|100000|manual|0|10000|percent|4000|0
+2|TUITION_1|0|manual|0|0|percent|4200|0
+2|TUITION_2|0|manual|0|0|percent|4200|0
+2|HALF_1|0|manual|0|0|percent|4200|0
+2|HALF_2|0|manual|0|0|percent|4200|0
+=== MHK method_rates ===
+1|bank_transfer|percent|0|0|business
+1|bkash|percent|115|0|business
+1|cash|percent|0|0|business
+1|mastercard|percent|150|0|business
+1|visa|percent|150|0|business
+2|bank_transfer|percent|0|0|business
+2|bkash|fixed|0|2000|customer
+2|cash|percent|0|0|business
+2|mastercard|percent|150|0|business
+2|visa|percent|150|0|business
+=== audit_log (rate rows) ===
+rate_profile.create|rate_profiles|1065ee77-3425-4f7f-b535-9df9b90421ab|{"status": "draft", "vat_bp": 0, "version": 2, "vat_mode": "manual", "vat_poisha": 0, "commission_bp": 4200, "effective_from": "2026-12-24", "commission_mode": "percent", "commission_poisha": 0}
+rate_profile.publish|rate_profiles|1065ee77-3425-4f7f-b535-9df9b90421ab|{"status": "published", "version": 2, "effective_from": "2026-12-24"}
+=== counts ===
+centers|2
+profiles|2
+students|1

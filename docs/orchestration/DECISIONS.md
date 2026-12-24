@@ -851,3 +851,33 @@ Outcome:
   4. Engine unchanged: commission = base x (bps/10000), net of VAT, per entry.
 Scope: rate panel UI, rates API write rules, Super Admin commission editor
 ```
+
+### CLT-D-062 — Center-Owned Dual-Mode Rates (Fixed BDT OR Percent for Commission, VAT, and Method Charge)
+
+```
+Status: CONFIRMED
+Date: 2026-12-23
+Decided by: Zia
+Supersedes: both CLT-D-061 entries (2026-12-20) — specifically reversing the
+  "platform-set / read-only commission" interpretation.
+Owner quote (chat, 2026-12-23): "Commission (Platform-Set) --- Exactly opposit of my
+  instruction. every rate is different for each center. THe center should be able to
+  either set a number or percetage (setting number should nullyfy % adn vice versa)
+  this is trure for commission, vat, Payment method rate."
+Outcome:
+  1. Every center owns and edits its own Commission, VAT, and Payment Method Charge
+     on `/admin/rates`.
+  2. For ALL THREE (commission, VAT, and payment method charge), the center enters
+     EITHER a fixed BDT amount OR a percentage (`%`). Entering one nullifies the other
+     (mutual exclusivity enforced in UI, Zod, calc engine, and Postgres CHECK constraints).
+  3. Option A approved for `/admin/super/rates`: keep it as an optional Super Admin
+     support/override screen (matching Plan 023's `Owner ⊆ SuperAdmin`), updated to
+     the same dual-mode rules.
+  4. Math semantics: Fee head `Gross = Base + VAT` (fixed bug in `resolveFeeSnapshot`);
+     percent commission applied to Base (`Gross - VAT`); fixed values stored as integer
+     poisha; percent values stored as integer basis points. No floats (Hard Rule 2).
+  5. `ENGINE_VERSION` remains `1` with backward-compatible optional fields defaulting
+     to `'percent'` so historical entries are untouched (Hard Rule 4).
+Scope: packages/calc, packages/shared, supabase migrations/RPCs, apps/web API/sync/UI,
+  docs/guides/dp-ledger-guide.html.
+```
